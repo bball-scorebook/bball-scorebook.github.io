@@ -1,3 +1,5 @@
+import { useCallback, useState } from 'react';
+import { TimeoutDialog } from './Possession.tsx';
 import type { LiveGame, Mark, Period, Side } from '../../live/game.ts';
 import {
   COACH_TECHS, MAX_PERSONAL, MAX_TECHS, PERIOD_LABELS, bonusFouls, canTakeTimeout, inBonusAgainst, lineFor, marksFor, timeoutBoxes,
@@ -12,7 +14,7 @@ export interface PanelActions {
   addFoul: (side: Side, jersey: string) => void;
   addTech: (side: Side, jersey: string) => void;
   togglePlayed: (side: Side, jersey: string) => void;
-  addTimeout: (side: Side) => void;
+  addTimeout: (side: Side, clock: string) => void;
   addCoachTech: (side: Side) => void;
   removeMark: (id: number) => void;
 }
@@ -51,9 +53,12 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
   const timeouts = timeoutBoxes(g, side);
   const canTimeout = canTakeTimeout(g, side);
   const coach = g.marks.filter(m => m.kind === 'coachTech' && m.side === side);
+  const [askClock, setAskClock] = useState(false);
+  const closeClock = useCallback(() => setAskClock(false), []);
 
   return (
     <section aria-label={name} className="rounded-xl border border-zinc-200 bg-white">
+      {askClock && <TimeoutDialog g={g} team={name} onCancel={closeClock} onRecord={clock => { act.addTimeout(side, clock); setAskClock(false); }} />}
       {/* Fixed grid: every item keeps its place for both teams, and the bonus
           message has its own reserved slot under the 5th team-foul box, so
           nothing shifts when it appears. */}
@@ -73,10 +78,10 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
             {timeouts.map((m, i) => {
               const ot = i === timeouts.length - 1;
               return m ? (
-                <button key={i} type="button" title={`Time-out (${P(m.period)}). Click to remove.`} onClick={() => act.removeMark(m.id)}
+                <button key={i} type="button" title={`Time-out (${P(m.period)}${m.clock ? `, ${m.clock} left` : ''}). Click to remove.`} onClick={() => act.removeMark(m.id)}
                   className="h-7 w-6 rounded border border-zinc-800 bg-zinc-800 text-[10px] font-bold text-white hover:bg-red-700">{P(m.period).replace(/(st|nd|rd|th)$/, '')}</button>
               ) : (
-                <button key={i} type="button" disabled={!canTimeout || (ot && g.period !== 5)} onClick={() => act.addTimeout(side)}
+                <button key={i} type="button" disabled={!canTimeout || (ot && g.period !== 5)} onClick={() => setAskClock(true)}
                   title={ot ? 'Overtime only' : canTimeout ? `Add time-out ${i + 1}` : undefined}
                   className={`h-7 w-6 rounded border text-[10px] ${ot ? 'border-zinc-500 bg-zinc-200' : 'border-zinc-300 bg-white'} enabled:hover:border-accent enabled:hover:bg-accent-soft disabled:opacity-60`}>{ot ? 'OT' : ''}</button>
               );

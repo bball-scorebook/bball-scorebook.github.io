@@ -197,10 +197,11 @@ function Teams({ g, onChange }: { g: LiveGame; onChange: (g: LiveGame) => void }
   ];
   return (
     <section className="mt-3 grid gap-4 rounded-xl border border-zinc-200 bg-white p-3 md:grid-cols-2">
+      <p className="text-xs text-zinc-500 md:col-span-2">School is the school's name only, without the mascot (Norup, not Norup Knights). The mascot and uniform color have their own boxes.</p>
       {sides.map(t => (
         <fieldset key={t.side} className="grid gap-2 sm:grid-cols-3">
           <legend className="mb-1 text-sm font-semibold">{t.title}</legend>
-          <label className="text-sm"><span className="mb-1 block text-zinc-600">School</span>
+          <label className="text-sm"><span className="mb-1 block text-zinc-600">School <span className="text-xs text-zinc-500">(name only)</span></span>
             <input value={t.side === 'us' ? g.usName : g.themName} maxLength={t.side === 'us' ? 60 : 80} placeholder={t.school}
               onChange={e => onChange(t.side === 'us' ? { ...g, usName: e.target.value } : { ...g, themName: e.target.value })} className={field} /></label>
           <label className="text-sm"><span className="mb-1 block text-zinc-600">Mascot</span>
@@ -311,7 +312,7 @@ function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
     addFoul: (s, j) => apply(x => G.addFoul(x, s, j)),
     addTech: (s, j) => apply(x => G.addTech(x, s, j)),
     togglePlayed: (s, j) => apply(x => G.togglePlayed(x, s, j)),
-    addTimeout: s => apply(x => G.addTimeout(x, s)),
+    addTimeout: (s, c) => apply(x => G.addTimeout(x, s, c)),
     addCoachTech: s => apply(x => G.addCoachTech(x, s)),
     removeMark: id => apply(x => G.removeMark(x, id)),
   };

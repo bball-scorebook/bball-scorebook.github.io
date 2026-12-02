@@ -35,7 +35,7 @@ export type Mark =
   | (Base & { kind: 'foul'; jersey: string })
   | (Base & { kind: 'tech'; jersey: string })
   | (Base & { kind: 'played'; jersey: string })
-  | (Base & { kind: 'timeout' })
+  | (Base & { kind: 'timeout'; clock?: string })
   | (Base & { kind: 'coachTech' })
   | (Base & { kind: 'pob'; clock: string; ap?: PossessionKind });
 
@@ -225,8 +225,30 @@ export function canTakeTimeout(g: LiveGame, side: Side): boolean {
   return g.period === 5 ? b.some(x => !x) : b.slice(0, TIMEOUT_BOXES - 1).some(x => !x);
 }
 
-export function addTimeout(g: LiveGame, side: Side): LiveGame {
-  return canTakeTimeout(g, side) ? push(g, { kind: 'timeout', side }) : g;
+/** Record a time-out with the time left on the clock when it was called (e.g. "2:41"). */
+export function addTimeout(g: LiveGame, side: Side, clock?: string): LiveGame {
+  if (!canTakeTimeout(g, side)) return g;
+  const ok = clock !== undefined && validClock(g.period, clock);
+  return push(g, ok ? { kind: 'timeout', side, clock } : { kind: 'timeout', side });
+}
+
+/** A clock reading that fits the period (0:00 up to the full period). */
+export function validClock(period: Period, clock: string): boolean {
+  const secs = clockSeconds(clock);
+  return secs !== null && secs <= PERIOD_MINUTES[period] * 60;
+}
+
+/**
+ * The most recent clock time entered this period (possession entries and time-outs),
+ * used to start the clock wheels near the right time and to warn if time goes up.
+ */
+export function lastClockThisPeriod(g: LiveGame): string | undefined {
+  for (let i = g.marks.length - 1; i >= 0; i--) {
+    const m = g.marks[i];
+    if (m.period !== g.period) continue;
+    if ((m.kind === 'pob' || m.kind === 'timeout') && m.clock) return m.clock;
+  }
+  return undefined;
 }
 
 export function addCoachTech(g: LiveGame, side: Side): LiveGame {
@@ -485,7 +507,12 @@ export function parseSheetRecord(v: unknown): SheetRecord | undefined {
       case 'fg': if (jersey && (m.value === 2 || m.value === 3)) marks.push({ ...base, kind: 'fg', jersey, value: m.value }); break;
       case 'ft': if (jersey) marks.push({ ...base, kind: 'ft', jersey, made: m.made === true }); break;
       case 'foul': case 'tech': case 'played': if (jersey) marks.push({ ...base, kind: m.kind, jersey }); break;
-      case 'timeout': case 'coachTech': marks.push({ ...base, kind: m.kind }); break;
+      case 'timeout': {
+        const clock = typeof m.clock === 'string' && validClock(base.period, m.clock) ? m.clock : null;
+        marks.push(clock ? { ...base, kind: 'timeout', clock } : { ...base, kind: 'timeout' });
+        break;
+      }
+      case 'coachTech': marks.push({ ...base, kind: 'coachTech' }); break;
       case 'pob': {
         const clock = typeof m.clock === 'string' && clockSeconds(m.clock) !== null ? m.clock : null;
         const ap = m.ap === 'tip' || m.ap === 'start' || m.ap === 'jump' ? m.ap : undefined;

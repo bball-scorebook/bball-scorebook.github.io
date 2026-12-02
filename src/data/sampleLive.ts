@@ -27,7 +27,7 @@ export function sampleLiveGame(id: string, date: string, ours: string[], opponen
         if (x < 0.38) { g = G.addFieldGoal(g, side, j); if (r() < 0.22) g = G.cycleFieldGoal(g, last()); }
         else if (x < 0.52) { g = G.addFreeThrow(g, side, j); if (r() < 0.62) g = G.cycleFreeThrow(g, last()); }
         else if (x < 0.63) g = G.addFoul(g, side, j);
-        else if (x < 0.65 && p === 3) g = G.addTimeout(g, side);
+        else if (x < 0.65 && p === 3) g = G.addTimeout(g, side, `${5 - Math.floor(i / 3)}:${String((i * 17) % 60).padStart(2, '0')}`);
       }
       if (i === 6) { g = G.callJumpBall(g); g = G.recordJumpInbound(g, `${G.PERIOD_MINUTES[p] - 2}:${String(12 + p * 7).padStart(2, '0')}`); }
     }

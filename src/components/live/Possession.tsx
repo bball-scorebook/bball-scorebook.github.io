@@ -73,11 +73,11 @@ function ClockPicker({ maxMin, m, s, setM, setS }: { maxMin: number; m: number; 
   );
 }
 
-/** Default wheel time: the last entry this period, or just under a full period. */
+/** Default wheel time: the last clock entered this period (jump ball or time-out), or just under a full period. */
 function defaultClock(g: LiveGame): { m: number; s: number } {
   const maxMin = G.PERIOD_MINUTES[g.period] - 1;
-  const last = G.possessionEntries(g).filter(e => e.period === g.period).at(-1);
-  const secs = last ? G.clockSeconds(last.clock) : null;
+  const last = G.lastClockThisPeriod(g);
+  const secs = last ? G.clockSeconds(last) : null;
   if (secs === null || secs >= (maxMin + 1) * 60) return { m: maxMin, s: 59 };
   return { m: Math.floor(secs / 60), s: secs % 60 };
 }
@@ -90,8 +90,8 @@ export function PossessionPanel({ g, apply, names }: { g: LiveGame; apply: (f: (
 
   const maxMin = G.PERIOD_MINUTES[g.period] - 1;
   const clockText = `${clock.m}:${String(clock.s).padStart(2, '0')}`;
-  const last = G.possessionEntries(g).filter(e => e.period === g.period).at(-1);
-  const lastSecs = last ? G.clockSeconds(last.clock) : null;
+  const last = G.lastClockThisPeriod(g);
+  const lastSecs = last ? G.clockSeconds(last) : null;
   const later = step.kind === 'jump' && lastSecs !== null && clock.m * 60 + clock.s > lastSecs;
   const big = 'w-full rounded-xl px-4 py-3 text-lg font-bold leading-tight text-white';
 
@@ -130,7 +130,7 @@ export function PossessionPanel({ g, apply, names }: { g: LiveGame; apply: (f: (
               setM={f => setClock(c => ({ ...c, m: f(c.m) }))} setS={f => setClock(c => ({ ...c, s: f(c.s) }))} />
             <span className="max-w-[11rem] text-xs text-zinc-600">Time left when the ball was in-bounded (0–{maxMin} min).</span>
           </div>
-          {later && <p role="alert" className="mb-2 rounded bg-orange-100 px-2 py-1 text-sm text-orange-900">More time than the last entry this period ({last?.clock}); the clock only runs down.</p>}
+          {later && <p role="alert" className="mb-2 rounded bg-orange-100 px-2 py-1 text-sm text-orange-900">More time than the last entry this period ({last}); the clock only runs down.</p>}
           <button type="button" className={`${big} bg-accent`} onClick={() => apply(x => G.recordJumpInbound(x, clockText))}>
             {names[step.side]} has in-bounded the ball
           </button>
@@ -144,6 +144,41 @@ export function PossessionPanel({ g, apply, names }: { g: LiveGame; apply: (f: (
         </>
       )}
     </section>
+  );
+}
+
+/** Time-out: the scorekeeper sets the time left on the same wheels, then records it. */
+export function TimeoutDialog({ g, team, onRecord, onCancel }: { g: LiveGame; team: string; onRecord: (clock: string) => void; onCancel: () => void }) {
+  const [clock, setClock] = useState(() => defaultClock(g));
+  const maxMin = G.PERIOD_MINUTES[g.period] - 1;
+  const clockText = `${Math.min(clock.m, maxMin)}:${String(clock.s).padStart(2, '0')}`;
+  const last = G.lastClockThisPeriod(g);
+  const lastSecs = last ? G.clockSeconds(last) : null;
+  const later = lastSecs !== null && clock.m * 60 + clock.s > lastSecs;
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('[role=listbox]')?.focus();
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [onCancel]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onCancel}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby="timeout-title" onClick={e => e.stopPropagation()}
+        className="w-full max-w-sm rounded-2xl bg-white p-4 shadow-xl">
+        <p id="timeout-title" className="text-2xl font-extrabold">Time-out: {team}</p>
+        <p className="text-sm text-zinc-600">{G.PERIOD_LABELS[g.period]}{g.period < 5 ? ' period' : ''} · time left when it was called (0–{maxMin} min)</p>
+        <div className="my-3 flex justify-center">
+          <ClockPicker maxMin={maxMin} m={Math.min(clock.m, maxMin)} s={clock.s}
+            setM={f => setClock(c => ({ ...c, m: f(c.m) }))} setS={f => setClock(c => ({ ...c, s: f(c.s) }))} />
+        </div>
+        {later && <p role="alert" className="mb-2 rounded bg-orange-100 px-2 py-1 text-sm text-orange-900">More time than the last entry this period ({last}); the clock only runs down.</p>}
+        <button type="button" onClick={() => onRecord(clockText)} className="w-full rounded-xl bg-accent px-4 py-3 text-lg font-bold text-white">
+          Record time-out at {clockText}
+        </button>
+        <button type="button" onClick={onCancel} className="mt-2 w-full text-sm font-semibold text-zinc-600 underline">Cancel</button>
+      </div>
+    </div>
   );
 }
 

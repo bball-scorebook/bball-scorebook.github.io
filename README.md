@@ -68,7 +68,10 @@ foul sends the other team to the line for two shots.
   matches the laptop's. On the PDF, POB entries 1-20 go on the home team's sheet; the visitors' strip holds 21-40.
 - **Team fouls** in the 5th period carry into overtime for the bonus (overtime is
   an extension of the last period, NFHS). Time-outs fill boxes 1-4 in regulation;
-  the shaded 5th box is for overtime only.
+  the shaded 5th box is for overtime only. Clicking a time-out box opens the same
+  clock wheels as a jump ball to record the time left; the scoresheet shows the
+  period on the first line (1P) and the time on the second (2:41); overtime
+  time-outs show only the time.
 - **Scoresheets (PDF):** both teams' pages drawn in the printed layout and filled
   in (`src/export/sheetPdf.ts`), with or without player names. Works offline.
 - **Saved record:** submitting also saves the full click record with jersey numbers

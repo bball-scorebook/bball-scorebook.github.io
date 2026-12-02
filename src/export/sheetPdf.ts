@@ -286,8 +286,14 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
 
   // Footer: time-outs (period of each), team fouls, team totals, FT percent
   const fy = BOT, fh2 = FH / 2, tox = cx.PLAYER[0], tow = (X0 + LW - tox) / 5;
+  // Time-outs: the period on the first line ("1P") and the time left on the second ("2:41").
+  // Overtime time-outs show only the time. Older games without a time show just the period.
   G.timeoutBoxes(g, side).forEach((m, i) => {
-    if (m) p.write(tox + i * tow + tow / 2, fy + 6, G.PERIOD_LABELS[m.period], 9, true, 'center');
+    if (!m) return;
+    const cxm = tox + i * tow + tow / 2;
+    if (m.period === 5) p.write(cxm, fy + 8, m.clock ?? 'OT', 9, true, 'center');
+    else if (m.clock) { p.write(cxm, fy + 13, periodTag(m.period), 8.5, true, 'center'); p.write(cxm, fy + 3.5, m.clock, 8.5, true, 'center'); }
+    else p.write(cxm, fy + 8, periodTag(m.period), 9, true, 'center');
   });
   for (let per = 0; per < 5; per++) {
     const [bx, w] = cx[PERIOD_COLS[per]];

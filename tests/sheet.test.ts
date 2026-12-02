@@ -73,3 +73,23 @@ test('team letters: school by default, then mascot, then uniform color; H and V 
   assert.deepEqual(G.teamLetters(G.fromSheetRecord(saved, { id: 'x', date: g.date, site: 'home' })), { us: 'H', them: 'O' });
   assert.equal(G.parseSheetRecord({ ...saved, letters: { us: 'Hawks', them: 'O' } })!.letters, undefined);
 });
+
+test('time-outs keep the time left on the clock', () => {
+  let g = practiceGame('t', new Date('2027-01-08T18:00:00'));
+  g = G.addTimeout(g, 'us', '2:41');
+  assert.equal(G.timeoutBoxes(g, 'us')[0]?.clock, '2:41');
+  assert.equal(G.lastClockThisPeriod(g), '2:41', 'the wheels start from the last time entered');
+  g = G.addTimeout(g, 'them', '9:99');
+  assert.equal(G.timeoutBoxes(g, 'them')[0]?.clock, undefined, 'an impossible time is not stored');
+  assert.equal(G.validClock(0, '4:00'), true);
+  assert.equal(G.validClock(0, '4:01'), false, 'periods 1-3 run 4:00');
+  assert.equal(G.validClock(3, '5:59'), true, 'periods 4-5 run 6:00');
+
+  g = G.setPeriod(g, 5);
+  g = G.addTimeout(g, 'us', '1:05');
+  assert.deepEqual(G.timeoutBoxes(g, 'us')[4], { id: g.nextId - 1, side: 'us', period: 5, kind: 'timeout', clock: '1:05' });
+  assert.equal(G.validClock(5, '3:00'), true);
+
+  const saved = G.parseSheetRecord(JSON.parse(JSON.stringify(G.toSheetRecord(g))))!;
+  assert.deepEqual(saved.marks.filter(m => m.kind === 'timeout').map(m => (m as G.TimeoutMark).clock), ['2:41', undefined, '1:05']);
+});
