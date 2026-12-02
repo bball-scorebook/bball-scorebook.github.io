@@ -67,55 +67,71 @@ export interface LiveGame {
   coaches?: Record<Side, string>;
   scorer?: string;
   timer?: string;
-  /** How the teams are marked on the POB strip: by color, mascot or school initial. */
-  teamIdBy?: TeamIdBy;
-  /** Each team's color and mascot words, kept for both so switching the choice loses nothing. */
+  /** Each team's mascot and uniform color, typed in setup (the school is usName / themName). */
   teamWords?: Partial<Record<'color' | 'mascot', Record<Side, string>>>;
-  /** Letters saved with a submitted sheet, used when the website rebuilds it. */
+  /** The scorekeeper's locked-in choice for the POB strip's team letters, and the letters. */
+  teamIdBy?: TeamIdBy;
   letters?: Record<Side, string>;
 }
 
 // ------------------------------------------------------------------ team letters
 
-export type TeamIdBy = 'color' | 'mascot' | 'school';
-export const TEAM_ID_CHOICES: { by: TeamIdBy; label: string; example: Record<Side, string> }[] = [
-  { by: 'color', label: 'Color initial', example: { us: 'e.g. Blue', them: 'e.g. White' } },
-  { by: 'mascot', label: 'Mascot initial', example: { us: 'e.g. Knights', them: 'e.g. Hawks' } },
-  { by: 'school', label: 'School initial', example: { us: '', them: '' } },
+/** How the POB strip identifies the teams; homeVisitor is the fallback when no initial tells them apart. */
+export type TeamIdBy = 'school' | 'mascot' | 'color' | 'homeVisitor';
+export type TeamWordKind = Exclude<TeamIdBy, 'homeVisitor'>;
+/** Setup tabs, in order: school first (the default), then mascot, then uniform color. */
+export const TEAM_ID_TABS: { by: TeamWordKind; label: string; noun: string; plural: string }[] = [
+  { by: 'school', label: 'School', noun: 'school', plural: 'schools' },
+  { by: 'mascot', label: 'Mascot', noun: 'mascot', plural: 'mascots' },
+  { by: 'color', label: 'Uniform color', noun: 'uniform color', plural: 'uniform colors' },
 ];
 
-/** The words the letters come from: the team names for school, otherwise the typed color or mascot. */
-export function teamIdWords(g: LiveGame, by: TeamIdBy): Record<Side, string> {
+/** The two words a tab uses: the school names, or the typed mascots or uniform colors. */
+export function teamIdWords(g: LiveGame, by: TeamWordKind): Record<Side, string> {
   if (by === 'school') return { us: g.usName, them: g.themName };
-  return g.teamWords?.[by] ?? { us: '', them: '' };
+  return { us: g.teamWords?.[by]?.us ?? '', them: g.teamWords?.[by]?.them ?? '' };
 }
+
+export const firstLetter = (w: string) => w.toUpperCase().match(/[A-Z0-9]/)?.[0] ?? '';
+export const homeVisitorLetters = (site: LiveGame['site']): Record<Side, string> =>
+  site === 'home' ? { us: 'H', them: 'V' } : { us: 'V', them: 'H' };
 
 export type LetterProblem = 'missing' | 'same';
 
-/**
- * Pick a letter for each team: the first letter of its word; if both teams start the
- * same, the initials of each word ("Pine Ridge" -> PR), then the first two letters.
- * If the words are blank or still match, the strip falls back to H (home) and V (visitors).
- */
-export function lettersFor(words: Record<Side, string>, site: LiveGame['site']): { letters: Record<Side, string>; problem?: LetterProblem } {
-  const clean = (w: string) => w.toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean);
-  const options = (w: string) => {
-    const parts = clean(w), joined = parts.join('');
-    return parts.length ? [joined[0], parts.map(x => x[0]).join('').slice(0, 2), joined.slice(0, 2)] : [];
-  };
-  const a = options(words.us), b = options(words.them);
-  const fallback = site === 'home' ? { us: 'H', them: 'V' } : { us: 'V', them: 'H' };
-  if (!a.length || !b.length) return { letters: fallback, problem: 'missing' };
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return { letters: { us: a[i], them: b[i] } };
-  return { letters: fallback, problem: 'same' };
+/** The letters one choice gives, or why it can't be used (a team's word is blank, or both start alike). */
+export function optionLetters(g: LiveGame, by: TeamIdBy): { letters: Record<Side, string>; problem?: LetterProblem } {
+  if (by === 'homeVisitor') return { letters: homeVisitorLetters(g.site) };
+  const w = teamIdWords(g, by);
+  const letters = { us: firstLetter(w.us), them: firstLetter(w.them) };
+  if (!letters.us || !letters.them) return { letters, problem: 'missing' };
+  return letters.us === letters.them ? { letters, problem: 'same' } : { letters };
+}
+
+/** Home and Visitor is offered only when school, mascot and uniform color all start alike for both teams. */
+export const allInitialsMatch = (g: LiveGame) => TEAM_ID_TABS.every(t => optionLetters(g, t.by).problem === 'same');
+
+/** Lock in a choice; refused (game unchanged) when that choice can't tell the teams apart. */
+export function lockTeamLetters(g: LiveGame, by: TeamIdBy): LiveGame {
+  if (by === 'homeVisitor' && !allInitialsMatch(g)) return g;
+  const o = optionLetters(g, by);
+  return o.problem ? g : { ...g, teamIdBy: by, letters: o.letters };
+}
+export const unlockTeamLetters = (g: LiveGame): LiveGame => ({ ...g, teamIdBy: undefined, letters: undefined });
+
+/** Locked in, and still what the chosen option gives (a school, mascot or color edited afterwards needs a new lock). */
+export function teamLettersLocked(g: LiveGame): boolean {
+  if (!g.teamIdBy || !g.letters) return false;
+  const o = optionLetters(g, g.teamIdBy);
+  return !o.problem && o.letters.us === g.letters.us && o.letters.them === g.letters.them
+    && (g.teamIdBy !== 'homeVisitor' || allInitialsMatch(g));
 }
 
 /** The letters shown in each POB box, on the laptop and on the PDF. */
-export function teamLetterInfo(g: LiveGame): { letters: Record<Side, string>; problem?: LetterProblem } {
-  if (!g.teamIdBy && g.letters) return { letters: g.letters };
-  return lettersFor(teamIdWords(g, g.teamIdBy ?? 'school'), g.site);
+export function teamLetters(g: LiveGame): Record<Side, string> {
+  if (g.letters) return g.letters;
+  const school = optionLetters(g, 'school');
+  return school.problem ? homeVisitorLetters(g.site) : school.letters;
 }
-export const teamLetters = (g: LiveGame) => teamLetterInfo(g).letters;
 
 /** Minutes in each period: periods 1-3 run 4:00, periods 4-5 run 6:00, overtime 3:00. */
 export const PERIOD_MINUTES = [4, 4, 4, 6, 6, 3] as const;

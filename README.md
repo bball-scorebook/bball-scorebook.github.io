@@ -59,11 +59,13 @@ foul sends the other team to the line for two shots.
   ball at start of quarter" at full time (periods 1-3: 4:00, 4-5: 6:00).
   Overtime (3:00) starts with a new jump ball, which resets the arrow (NFHS).
   Every entry fills the POB strip and log automatically.
-  Setup asks how the strip marks the two teams: color, mascot or school initial.
-  If both start alike it tries initials ("Pine Ridge" → PR), then two letters,
-  then falls back to H (home) and V (visitors). The letters are saved with the
-  submitted sheet, so the website's PDF matches the laptop's. On the PDF, POB
-  entries 1-20 go on the home team's sheet; the visitors' strip holds 21-40.
+  Setup collects each team's school, mascot and uniform color, then asks how the
+  strip identifies the teams: tabs for School (default), Mascot and Uniform color
+  show both teams' words and initials. A tab where both start alike shows a
+  warning; if all three match, the strip uses H (Home) and V (Visitor). The
+  scorekeeper locks the choice in before scoring starts; each game starts
+  unlocked. The letters are saved with the submitted sheet, so the website's PDF
+  matches the laptop's. On the PDF, POB entries 1-20 go on the home team's sheet; the visitors' strip holds 21-40.
 - **Team fouls** in the 5th period carry into overtime for the bonus (overtime is
   an extension of the last period, NFHS). Time-outs fill boxes 1-4 in regulation;
   the shaded 5th box is for overtime only.

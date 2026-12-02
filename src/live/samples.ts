@@ -25,7 +25,8 @@ export const PRACTICE_ROSTERS: Record<'us' | 'them', RosterEntry[]> = {
 export function practiceGame(id: string, now: Date): LiveGame {
   let g: LiveGame = {
     ...newGame(id, now), usName: PRACTICE_US, themName: PRACTICE_THEM,
-    teamIdBy: 'mascot', teamWords: { mascot: { us: PRACTICE_US.split(' ').at(-1)!, them: PRACTICE_THEM.split(' ').at(-1)! } },
+    // Both schools start with P, so the POB question has something to resolve.
+    teamWords: { mascot: { us: 'Hawks', them: 'Owls' }, color: { us: 'White', them: 'Black' } },
   };
   g = setRoster(g, 'us', PRACTICE_ROSTERS.us);
   return setRoster(g, 'them', PRACTICE_ROSTERS.them);

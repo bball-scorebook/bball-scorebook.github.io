@@ -149,10 +149,6 @@ function Setup({ g, onDone, onChange }: { g: LiveGame; onDone: () => void; onCha
       <div className="mt-4 grid gap-3 rounded-xl border border-zinc-200 bg-white p-3 sm:grid-cols-4">
         <label className="text-sm"><span className="mb-1 block text-zinc-600">Date</span>
           <input type="date" value={g.date} onChange={e => onChange({ ...g, date: e.target.value })} className="w-full rounded-md border border-zinc-300 px-2 py-1.5" /></label>
-        <label className="text-sm"><span className="mb-1 block text-zinc-600">Our team</span>
-          <input value={g.usName} maxLength={60} placeholder="e.g. Norup" onChange={e => onChange({ ...g, usName: e.target.value })} className="w-full rounded-md border border-zinc-300 px-2 py-1.5" /></label>
-        <label className="text-sm"><span className="mb-1 block text-zinc-600">Opponent</span>
-          <input value={g.themName} maxLength={80} placeholder="School or team" onChange={e => onChange({ ...g, themName: e.target.value })} className="w-full rounded-md border border-zinc-300 px-2 py-1.5" /></label>
         <fieldset className="text-sm"><legend className="mb-1 text-zinc-600">Where</legend>
           <div className="flex gap-2">
             {(['home', 'away'] as const).map(s => (
@@ -163,6 +159,7 @@ function Setup({ g, onDone, onChange }: { g: LiveGame; onDone: () => void; onCha
           </div>
         </fieldset>
       </div>
+      <Teams g={g} onChange={onChange} />
       <TeamLetters g={g} onChange={onChange} />
       <div className="mt-3 grid gap-3 rounded-xl border border-zinc-200 bg-white p-3 sm:grid-cols-4">
         <label className="text-sm"><span className="mb-1 block text-zinc-600">{g.usName || 'Our team'} coach</span>
@@ -179,53 +176,121 @@ function Setup({ g, onDone, onChange }: { g: LiveGame; onDone: () => void; onCha
         <RosterEditor title={g.usName || 'Our team'} roster={draft.us} onChange={us => setDraft(d => ({ ...d, us }))} />
         <RosterEditor title={g.themName || 'Opponent'} roster={draft.them} onChange={them => setDraft(d => ({ ...d, them }))} />
       </div>
-      <button type="button" onClick={finish} className="mt-5 rounded-lg bg-accent px-6 py-3 text-lg font-semibold text-white">Start scoring</button>
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <button type="button" onClick={finish} disabled={!G.teamLettersLocked(g)} className="rounded-lg bg-accent px-6 py-3 text-lg font-semibold text-white disabled:opacity-40">Start scoring</button>
+        {!G.teamLettersLocked(g) && <span className="text-sm text-zinc-600">Lock in the POB team letters first.</span>}
+      </div>
     </main>
   );
 }
 
-/** Pregame question: how the POB strip marks the two teams. */
-function TeamLetters({ g, onChange }: { g: LiveGame; onChange: (g: LiveGame) => void }) {
-  const by = g.teamIdBy;
-  const info = G.teamLetterInfo(g);
-  const names = { us: g.usName || 'Our team', them: g.themName || 'Opponent' };
-  const choice = G.TEAM_ID_CHOICES.find(c => c.by === by);
-  const setWord = (side: Side, value: string) => {
-    if (by !== 'color' && by !== 'mascot') return;
-    const cur = G.teamIdWords(g, by);
-    onChange({ ...g, teamWords: { ...g.teamWords, [by]: { ...cur, [side]: value } } });
+/** Each team's school, mascot and uniform color (the POB question reads these). */
+function Teams({ g, onChange }: { g: LiveGame; onChange: (g: LiveGame) => void }) {
+  const field = 'w-full rounded-md border border-zinc-300 px-2 py-1.5';
+  const setWord = (kind: 'mascot' | 'color', side: Side, value: string) => {
+    const cur = G.teamIdWords(g, kind);
+    onChange({ ...g, teamWords: { ...g.teamWords, [kind]: { ...cur, [side]: value } } });
   };
-  const words = by ? G.teamIdWords(g, by) : undefined;
+  const sides = [
+    { side: 'us' as const, title: 'Our team', school: 'e.g. Norup', mascot: 'e.g. Knights', color: 'e.g. White' },
+    { side: 'them' as const, title: 'Opponent', school: 'e.g. Pine Ridge', mascot: 'e.g. Hawks', color: 'e.g. Blue' },
+  ];
+  return (
+    <section className="mt-3 grid gap-4 rounded-xl border border-zinc-200 bg-white p-3 md:grid-cols-2">
+      {sides.map(t => (
+        <fieldset key={t.side} className="grid gap-2 sm:grid-cols-3">
+          <legend className="mb-1 text-sm font-semibold">{t.title}</legend>
+          <label className="text-sm"><span className="mb-1 block text-zinc-600">School</span>
+            <input value={t.side === 'us' ? g.usName : g.themName} maxLength={t.side === 'us' ? 60 : 80} placeholder={t.school}
+              onChange={e => onChange(t.side === 'us' ? { ...g, usName: e.target.value } : { ...g, themName: e.target.value })} className={field} /></label>
+          <label className="text-sm"><span className="mb-1 block text-zinc-600">Mascot</span>
+            <input value={G.teamIdWords(g, 'mascot')[t.side]} maxLength={30} placeholder={t.mascot} onChange={e => setWord('mascot', t.side, e.target.value)} className={field} /></label>
+          <label className="text-sm"><span className="mb-1 block text-zinc-600">Uniform color</span>
+            <input value={G.teamIdWords(g, 'color')[t.side]} maxLength={30} placeholder={t.color} onChange={e => setWord('color', t.side, e.target.value)} className={field} /></label>
+        </fieldset>
+      ))}
+    </section>
+  );
+}
+
+const Badge = ({ letter }: { letter: string }) => (
+  <span className="inline-flex h-7 min-w-7 items-center justify-center rounded border border-zinc-400 bg-zinc-100 px-1 font-bold">{letter || '–'}</span>
+);
+
+/** Pregame question: how the POB strip identifies the two teams, locked in by the scorekeeper. */
+function TeamLetters({ g, onChange }: { g: LiveGame; onChange: (g: LiveGame) => void }) {
+  const [tab, setTab] = useState<G.TeamWordKind>(g.teamIdBy && g.teamIdBy !== 'homeVisitor' ? g.teamIdBy : 'school');
+  const names = { us: g.usName || 'Our team', them: g.themName || 'Opponent' };
+  const locked = G.teamLettersLocked(g);
+  const title = <h2 id="team-letters" className="text-sm font-semibold">How should the two teams be identified on the possession (POB) strip?</h2>;
+
+  if (locked) {
+    const how = g.teamIdBy === 'homeVisitor' ? 'Home and Visitor' : `${G.TEAM_ID_TABS.find(t => t.by === g.teamIdBy)?.label} initial`;
+    return (
+      <section className="mt-3 rounded-xl border border-emerald-300 bg-emerald-50 p-3" aria-labelledby="team-letters">
+        {title}
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          <span className="font-semibold text-emerald-900">✓ Locked in: {how}</span>
+          {(['us', 'them'] as const).map(side => <span key={side} className="inline-flex items-center gap-1.5"><Badge letter={g.letters![side]} />{names[side]}</span>)}
+          <button type="button" onClick={() => onChange(G.unlockTeamLetters(g))} className="ml-auto rounded-md border border-zinc-300 bg-white px-3 py-1 font-semibold hover:bg-zinc-100">Change</button>
+        </div>
+      </section>
+    );
+  }
+
+  const meta = G.TEAM_ID_TABS.find(t => t.by === tab)!;
+  const words = G.teamIdWords(g, tab);
+  const opt = G.optionLetters(g, tab);
+  const allMatch = G.allInitialsMatch(g);
+  const stale = !!g.teamIdBy;   // locked earlier, then a school, mascot or color changed
   return (
     <section className="mt-3 rounded-xl border border-zinc-200 bg-white p-3" aria-labelledby="team-letters">
-      <h2 id="team-letters" className="text-sm font-semibold">How should the two teams be identified on the possession (POB) strip?</h2>
-      <div role="radiogroup" aria-labelledby="team-letters" className="mt-2 flex flex-wrap gap-2">
-        {G.TEAM_ID_CHOICES.map(c => (
-          <label key={c.by} className={`cursor-pointer rounded-md border px-3 py-1.5 text-sm font-medium ${by === c.by ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 hover:bg-zinc-50'}`}>
-            <input type="radio" name="team-id-by" className="sr-only" checked={by === c.by} onChange={() => onChange({ ...g, teamIdBy: c.by })} />{c.label}
-          </label>
-        ))}
+      {title}
+      {stale && <p className="mt-1 text-xs font-medium text-orange-800">A school, mascot or uniform color changed after you locked the letters. Check them and lock in again.</p>}
+      <div role="tablist" aria-labelledby="team-letters" className="mt-2 flex border-b border-zinc-300">
+        {G.TEAM_ID_TABS.map(t => {
+          const p = G.optionLetters(g, t.by).problem;
+          return (
+            <button key={t.by} type="button" role="tab" aria-selected={tab === t.by} onClick={() => setTab(t.by)}
+              className={`-mb-px rounded-t-md border px-4 py-1.5 text-sm font-semibold ${tab === t.by ? 'border-zinc-300 border-b-white bg-white text-zinc-900' : 'border-transparent text-zinc-500 hover:text-zinc-800'}`}>
+              {t.label}{p === 'same' && <span className="ml-1 text-orange-700" title="Both teams start with the same letter">⚠</span>}
+            </button>
+          );
+        })}
       </div>
-      {(by === 'color' || by === 'mascot') && words && (
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+      <div role="tabpanel" className="pt-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           {(['us', 'them'] as const).map(side => (
-            <label key={side} className="text-sm"><span className="mb-1 block text-zinc-600">{names[side]} {by}</span>
-              <input value={words[side]} maxLength={30} placeholder={choice?.example[side]} onChange={e => setWord(side, e.target.value)}
-                className="w-full rounded-md border border-zinc-300 px-2 py-1.5" /></label>
+            <div key={side} className="text-sm">
+              <span className="mb-1 block text-zinc-600">{names[side]} {meta.noun}</span>
+              <div className="flex items-center gap-2">
+                <input readOnly value={words[side]} placeholder="Not filled in" aria-label={`${names[side]} ${meta.noun}`}
+                  className="w-full rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-zinc-800" />
+                <Badge letter={opt.letters[side]} />
+              </div>
+            </div>
           ))}
         </div>
-      )}
-      <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" aria-live="polite">
-        <span className="text-zinc-600">{by ? 'Strip letters:' : 'Until you choose, the strip uses school initials:'}</span>
-        {(['us', 'them'] as const).map(side => (
-          <span key={side} className="inline-flex items-center gap-1.5">
-            <span className="inline-flex h-7 min-w-7 items-center justify-center rounded border border-zinc-400 bg-zinc-100 px-1 font-bold">{info.letters[side]}</span>{names[side]}
-          </span>
-        ))}
-      </p>
-      {info.problem === 'missing' && by && by !== 'school' && <p className="mt-1 text-xs text-zinc-500">Type both teams' {by === 'color' ? 'colors' : 'mascots'}; until then the strip uses H (home) and V (visitors).</p>}
-      {info.problem === 'missing' && (by === 'school' || !by) && <p className="mt-1 text-xs text-zinc-500">Type both team names above; until then the strip uses H (home) and V (visitors).</p>}
-      {info.problem === 'same' && <p className="mt-1 text-xs font-medium text-orange-800">Both teams start with the same letters, so the strip uses H (home) and V (visitors). Pick another option or a different word (e.g. Navy instead of Blue).</p>}
+        {opt.problem === 'missing' && <p className="mt-2 text-sm text-zinc-600">Fill in both teams' {meta.plural} above to use this.</p>}
+        {opt.problem === 'same' && !allMatch && (
+          <p className="mt-2 rounded bg-orange-100 px-2 py-1 text-sm font-medium text-orange-900">
+            Both {meta.plural} start with {opt.letters.us}, so the strip couldn't tell the teams apart. Try {G.TEAM_ID_TABS.filter(t => t.by !== tab).map(t => t.label).join(' or ')}.
+          </p>
+        )}
+        {!opt.problem && (
+          <button type="button" onClick={() => onChange(G.lockTeamLetters(g, tab))} className="mt-3 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-semibold text-white">
+            Lock in {opt.letters.us} and {opt.letters.them}
+          </button>
+        )}
+        {allMatch && (
+          <div className="mt-2 rounded bg-orange-100 px-3 py-2 text-sm text-orange-900">
+            <p className="font-medium">School, mascot and uniform color all start with the same letter for both teams, so the strip will use H (Home) and V (Visitor).</p>
+            <button type="button" onClick={() => onChange(G.lockTeamLetters(g, 'homeVisitor'))} className="mt-2 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-semibold text-white">
+              Lock in {G.homeVisitorLetters(g.site).us} and {G.homeVisitorLetters(g.site).them}
+            </button>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -358,7 +423,7 @@ export function LivePage() {
 function LiveGameScreen({ id }: { id: string }) {
   const [g, setG] = useState<LiveGame | null>(() => loadGame(id));
   const [history, setHistory] = useState<LiveGame[]>([]);
-  const [setup, setSetup] = useState(() => { const x = loadGame(id); return !x || (x.rosters.us.length === 0 && x.rosters.them.length === 0); });
+  const [setup, setSetup] = useState(() => { const x = loadGame(id); return !x || (x.rosters.us.length === 0 && x.rosters.them.length === 0) || !G.teamLettersLocked(x); });
   const [saveFailed, setSaveFailed] = useState(false);
 
   // Refs hold the latest game and undo history so rapid clicks never act on a stale copy.

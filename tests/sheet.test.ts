@@ -36,26 +36,40 @@ test('POB boxes read like 1P - 4:00, and OT for overtime', () => {
   assert.deepEqual([0, 1, 4, 5].map(p => periodTag(p as G.Period)), ['1P', '2P', '5P', 'OT']);
 });
 
-test('team letters: color, mascot or school initial, kept distinct', () => {
-  const w = (us: string, them: string) => ({ us, them });
-  assert.deepEqual(G.lettersFor(w('Blue', 'White'), 'home').letters, { us: 'B', them: 'W' });
-  assert.deepEqual(G.lettersFor(w('Norup', 'Pine Ridge'), 'home').letters, { us: 'N', them: 'P' });
-  assert.deepEqual(G.lettersFor(w('Practice Hawks', 'Practice Owls'), 'home').letters, { us: 'PH', them: 'PO' }, 'same first letter: use initials');
-  assert.deepEqual(G.lettersFor(w('Blue', 'Black'), 'home').letters, { us: 'H', them: 'V' }, 'B, B, then BL vs BL: fall back to home/visitors');
-  assert.equal(G.lettersFor(w('Blue', 'Black'), 'home').problem, 'same');
-  assert.deepEqual(G.lettersFor(w('Gold', 'Green'), 'away'), { letters: { us: 'GO', them: 'GR' } });
-  assert.deepEqual(G.lettersFor(w('Blue', ''), 'away'), { letters: { us: 'V', them: 'H' }, problem: 'missing' });
-
+test('team letters: school by default, then mascot, then uniform color; H and V only when all three match', () => {
   let g = practiceGame('t', new Date('2027-01-08T18:00:00'));
-  assert.deepEqual(G.teamLetters(g), { us: 'H', them: 'O' }, 'practice game marks by mascot');
-  g = { ...g, teamIdBy: 'color', teamWords: { ...g.teamWords, color: { us: 'Red', them: 'Gray' } } };
-  assert.deepEqual(G.teamLetters(g), { us: 'R', them: 'G' });
-  g = { ...g, teamIdBy: 'school' };
-  assert.deepEqual(G.teamLetters(g), { us: 'PH', them: 'PO' });
+  // Practice schools both start with P; mascots and colors differ.
+  assert.equal(G.optionLetters(g, 'school').problem, 'same');
+  assert.deepEqual(G.optionLetters(g, 'mascot'), { letters: { us: 'H', them: 'O' } });
+  assert.deepEqual(G.optionLetters(g, 'color'), { letters: { us: 'W', them: 'B' } });
+  assert.equal(G.teamLettersLocked(g), false, 'a new game starts unlocked');
+  assert.equal(G.lockTeamLetters(g, 'school'), g, 'a clashing choice cannot be locked');
+  assert.equal(G.lockTeamLetters(g, 'homeVisitor'), g, 'H/V only when all three match');
+
+  g = G.lockTeamLetters(g, 'mascot');
+  assert.equal(G.teamLettersLocked(g), true);
+  assert.deepEqual(G.teamLetters(g), { us: 'H', them: 'O' });
+
+  // Editing the locked option afterwards needs a new lock.
+  const edited = { ...g, teamWords: { ...g.teamWords, mascot: { us: 'Hornets', them: 'Ospreys' } } };
+  assert.equal(G.teamLettersLocked(edited), true, 'same letters: still fine');
+  const changed = { ...g, teamWords: { ...g.teamWords, mascot: { us: 'Falcons', them: 'Owls' } } };
+  assert.equal(G.teamLettersLocked(changed), false);
+
+  // All three match: Home and Visitor.
+  let same: G.LiveGame = { ...practiceGame('u', new Date('2027-01-08T18:00:00')), usName: 'Berkley', themName: 'Birmingham',
+    teamWords: { mascot: { us: 'Bears', them: 'Bulldogs' }, color: { us: 'Blue', them: 'Black' } } };
+  assert.equal(G.allInitialsMatch(same), true);
+  same = G.lockTeamLetters(same, 'homeVisitor');
+  assert.deepEqual(G.teamLetters(same), { us: 'H', them: 'V' });
+  assert.deepEqual(G.homeVisitorLetters('away'), { us: 'V', them: 'H' });
+
+  // Not locked (older games): school initials, or H/V when they match.
+  assert.deepEqual(G.teamLetters({ ...g, teamIdBy: undefined, letters: undefined }), { us: 'H', them: 'V' });
 
   // The letters travel with the saved record so the website's PDF matches the laptop's.
-  const saved = G.parseSheetRecord(JSON.parse(JSON.stringify(G.toSheetRecord({ ...g, teamIdBy: 'color' }))))!;
-  assert.deepEqual(saved.letters, { us: 'R', them: 'G' });
-  assert.deepEqual(G.teamLetters(G.fromSheetRecord(saved, { id: 'x', date: g.date, site: 'home' })), { us: 'R', them: 'G' });
-  assert.equal(G.parseSheetRecord({ ...saved, letters: { us: 'Red', them: 'G' } })!.letters, undefined);
+  const saved = G.parseSheetRecord(JSON.parse(JSON.stringify(G.toSheetRecord(g))))!;
+  assert.deepEqual(saved.letters, { us: 'H', them: 'O' });
+  assert.deepEqual(G.teamLetters(G.fromSheetRecord(saved, { id: 'x', date: g.date, site: 'home' })), { us: 'H', them: 'O' });
+  assert.equal(G.parseSheetRecord({ ...saved, letters: { us: 'Hawks', them: 'O' } })!.letters, undefined);
 });
