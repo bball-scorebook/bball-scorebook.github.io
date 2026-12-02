@@ -24,4 +24,4 @@ jobs:
           if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$PROJECT_REF" ]; then
             echo "Set the SUPABASE_ACCESS_TOKEN secret and SUPABASE_PROJECT_REF variable first (see docs/SETUP.md)." && exit 1
           fi
-          supabase functions deploy scorebook-scan --project-ref "$PROJECT_REF" --use-api
+          supabase functions deploy scorebook-scan --project-ref "$PROJECT_REF" --use-api --yes
