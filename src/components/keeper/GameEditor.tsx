@@ -199,7 +199,7 @@ export function GameEditor({ initial, title, onSave, onCancel }: {
             <p className="mt-2 text-xs text-zinc-600">
               Reads the marks in the period columns: 2 and 3 for baskets, a filled dot for a made free throw, a circled X for a miss.
               The line drawn in the 2ND QTR column splits periods 2 and 3; 3RD QTR is period 4 and 4TH QTR is period 5.
-              Periods played is not read. The 5th-period team fouls come from the tally at the bottom of the page.
+              Periods played counts the strokes through QUARTERS PLAYED (an X in 2Q is two). The 5th-period team fouls come from the tally at the bottom of the page.
             </p>
           )}
         </fieldset>

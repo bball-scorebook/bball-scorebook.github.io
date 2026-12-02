@@ -39,8 +39,9 @@ foul sends the other team to the line for two shots.
   columns (2, 3; a filled dot = made free throw, a circled X = missed), because the scoring
   summary is usually blank there. The hand-drawn line in the 2ND QTR column splits periods
   2 and 3; 3RD QTR = period 4, 4TH QTR = period 5. Team fouls: rows 1st-4th Q = periods
-  1-4, the tally at the bottom = period 5. Quarters played is not read, so periods played
-  stays 0 (points and fouls per period then count only games where it was recorded);
+  1-4, the tally at the bottom = period 5. Periods played = strokes through QUARTERS
+  PLAYED (1Q = period 1; in 2Q a / = period 2, a \\ = period 3, an X = both; 3Q = period 4;
+  4Q = period 5). Points and fouls per period count only games where periods played was recorded;
 - edit or delete games.
 
 ## Live scoring

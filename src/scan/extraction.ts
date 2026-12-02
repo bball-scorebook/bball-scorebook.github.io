@@ -91,14 +91,13 @@ const PERIOD_LABEL: Record<typeof OLDER_PERIOD_KEYS[number], string> = { p1: 'P1
 /**
  * The older book: points come from the marks in the period columns (2, 3,
  * filled dot = made free throw, circled X = missed), not the scoring summary,
- * which is usually blank there. Quarters played is not read, so periods played
- * stays 0 for the scorekeeper to fill in if known. Nothing is silently fixed:
+ * which is usually blank there. Periods played = strokes through the QUARTERS
+ * PLAYED boxes (the 2Q box holds periods 2 and 3). Nothing is silently fixed:
  * unread cells become 0 and are listed, and every written total that disagrees
  * with the marks is noted.
  */
 export function sideFromOlderScan(scan: OlderPageScan, who: 'Our team' | 'Opponent'): { side: DraftSide; notes: string[] } {
   const notes: string[] = scan.warnings.map(w => `${who}: ${w}`);
-  notes.push(`${who}: older book — periods played is not read from QUARTERS PLAYED, so it is left at 0. Fill it in by hand if you know it.`);
   if (!scan.secondQuarterSplit) notes.push(`${who}: no line splits the 2ND QTR column, so all of its marks were put in period 2. Check periods 2 and 3.`);
   const periodPoints = OLDER_PERIOD_KEYS.map(() => 0);
   const players: PlayerLine[] = [];
@@ -116,7 +115,10 @@ export function sideFromOlderScan(scan: OlderPageScan, who: 'Our team' | 'Oppone
     });
     if (unread.length) notes.push(`${who} #${jersey}: could not read every mark in ${unread.join(', ')}; unread marks set to 0.`);
     if (p.personalFouls === null) notes.push(`${who} #${jersey}: could not read personal fouls; set to 0.`);
-    const line: PlayerLine = { jersey, periods: 0, fouls: z(p.personalFouls), techs: z(p.technicals), fg2, fg3, fta, ftm };
+    const q = p.quartersPlayed;
+    if (q.q1 === null || q.q2 === null || q.q3 === null || q.q4 === null) notes.push(`${who} #${jersey}: could not read every QUARTERS PLAYED box; periods played counts only the strokes read.`);
+    const periodsPlayed = z(q.q1) + z(q.q2) + z(q.q3) + z(q.q4);
+    const line: PlayerLine = { jersey, periods: Math.min(5, periodsPlayed), fouls: z(p.personalFouls), techs: z(p.technicals), fg2, fg3, fta, ftm };
     if (p.writtenPoints !== null && p.writtenPoints !== linePoints(line)) {
       notes.push(`${who} #${jersey}: TP is written as ${p.writtenPoints}, but the marks in the period columns make ${linePoints(line)}.`);
     }

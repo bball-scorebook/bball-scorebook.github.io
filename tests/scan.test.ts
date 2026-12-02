@@ -169,10 +169,12 @@ test('the scan function only imports files it can bundle', () => {
 import { parseOlderPageScan, sideFromOlderScan, OLDER_PAGE_SCAN_SCHEMA, type OlderPageScan } from '../src/scan/extraction.ts';
 
 type Marks = Partial<Record<'p1' | 'p2' | 'p3' | 'p4' | 'p5' | 'ot', [number, number, number, number]>>;
-const oldRow = (jersey: string, marks: Marks, writtenPoints: number | null, fouls = 0) => {
+type Quarters = [number, number, number, number];
+const oldRow = (jersey: string, marks: Marks, writtenPoints: number | null, fouls = 0, quarters: Quarters = [0, 1, 0, 0]) => {
   const cell = (m?: [number, number, number, number]) => ({ twos: m?.[0] ?? 0, threes: m?.[1] ?? 0, ftMade: m?.[2] ?? 0, ftMissed: m?.[3] ?? 0 });
   return {
     jersey, personalFouls: fouls, technicals: 0,
+    quartersPlayed: { q1: quarters[0], q2: quarters[1], q3: quarters[2], q4: quarters[3] },
     periods: { p1: cell(marks.p1), p2: cell(marks.p2), p3: cell(marks.p3), p4: cell(marks.p4), p5: cell(marks.p5), ot: cell(marks.ot) },
     summary: { fg2: null, fg3: null, fta: null, ftm: null }, writtenPoints,
   };
@@ -186,7 +188,7 @@ const norupPage = (over: Partial<OlderPageScan> = {}): OlderPageScan => ({
     oldRow('4', { p3: [1, 0, 0, 0] }, 2),
     oldRow('14', { p1: [1, 0, 0, 0], p4: [1, 0, 1, 1], p5: [0, 1, 0, 0] }, 8, 1),
     oldRow('20', { p3: [1, 0, 0, 0] }, 2, 1),
-    oldRow('23', { p2: [3, 0, 0, 0], p3: [0, 0, 1, 1] }, 7, 3),
+    oldRow('23', { p2: [3, 0, 0, 0], p3: [0, 0, 1, 1] }, 7, 3, [0, 2, 1, 1]),
     oldRow('32', { p4: [1, 0, 0, 0], p5: [1, 0, 0, 0] }, 4, 2),
     oldRow('35', { p5: [1, 0, 0, 0] }, 2, 1),
     oldRow('43', { p4: [1, 0, 0, 0] }, 2, 2),
@@ -199,13 +201,14 @@ const norupPage = (over: Partial<OlderPageScan> = {}): OlderPageScan => ({
 
 test('older book: points, free throws and period scores come from the period marks', () => {
   const { side, notes } = sideFromOlderScan(norupPage(), 'Our team');
-  assert.equal(notes.length, 1, notes.join('\n'));
-  assert.match(notes[0], /periods played is not read/);
+  assert.deepEqual(notes, []);
   assert.equal(side.score, 31);
   assert.deepEqual(side.periods?.points, [2, 6, 7, 7, 9], 'no overtime column used, so 5 periods');
   assert.deepEqual(side.periods?.teamFouls, [3, 2, 1, 1, 7], '5th period from the tally');
   const p14 = side.players.find(l => l.jersey === '14')!;
-  assert.deepEqual({ fg2: p14.fg2, fg3: p14.fg3, fta: p14.fta, ftm: p14.ftm, periods: p14.periods }, { fg2: 2, fg3: 1, fta: 2, ftm: 1, periods: 0 });
+  assert.deepEqual({ fg2: p14.fg2, fg3: p14.fg3, fta: p14.fta, ftm: p14.ftm }, { fg2: 2, fg3: 1, fta: 2, ftm: 1 });
+  assert.equal(side.players.find(l => l.jersey === '2')!.periods, 1, 'one slash through 2Q');
+  assert.equal(side.players.find(l => l.jersey === '23')!.periods, 4, 'an X in 2Q counts as two, plus 3Q and 4Q');
   assert.equal(side.players.reduce((s, l) => s + linePoints(l), 0), 31);
 });
 
@@ -213,6 +216,7 @@ test('older book: disagreements with what was written are noted, never fixed', (
   const p = norupPage({ secondQuarterSplit: false, runningScore: 33, teamFoulsByPeriod: [3, 2, 1, 1, null] });
   p.players[3] = { ...p.players[3], writtenPoints: 9, summary: { fg2: 3, fg3: null, fta: null, ftm: null } };
   p.players[0] = { ...p.players[0], periods: { ...p.players[0].periods, p3: { twos: null, threes: 0, ftMade: 0, ftMissed: 0 } } };
+  p.players[2] = { ...p.players[2], quartersPlayed: { q1: 0, q2: null, q3: 0, q4: 0 } };
   const { side, notes } = sideFromOlderScan(p, 'Our team');
   const all = notes.join('\n');
   assert.match(all, /no line splits the 2ND QTR column/);
@@ -221,6 +225,7 @@ test('older book: disagreements with what was written are noted, never fixed', (
   assert.match(all, /#14: the scoring summary says FG2 3, but the period marks make 2/);
   assert.match(all, /#2: could not read every mark in P3/);
   assert.match(all, /no 5th-period team-foul tally/);
+  assert.match(all, /#4: could not read every QUARTERS PLAYED box/);
   assert.match(all, /TEAM TOTALS TP is written as 31, but the period marks make 29/);
   assert.equal(side.score, 31, 'the final score box is used as written');
 });
@@ -241,13 +246,14 @@ test('older book: a scanned game fills a draft that passes the checks', () => {
 
 test('older book: model output is cleaned and the schema has no name field', () => {
   const s = parseOlderPageScan({
-    players: [{ jersey: '12', name: 'Ben', personalFouls: 9, periods: { p1: { twos: 2, threes: 0, ftMade: -1, ftMissed: 0 } } }],
+    players: [{ jersey: '12', name: 'Ben', personalFouls: 9, quartersPlayed: { q1: 2, q2: 2, q3: 1 }, periods: { p1: { twos: 2, threes: 0, ftMade: -1, ftMissed: 0 } } }],
     teamFoulsByPeriod: [6, 2, 1, 1, 12], finalScore: 31,
   });
   assert.ok(!('name' in s.players[0]));
   assert.equal(s.players[0].personalFouls, null);
   assert.equal(s.players[0].periods.p1.ftMade, null);
   assert.equal(s.players[0].periods.p5.twos, null, 'missing cells are unread, not zero');
+  assert.deepEqual(s.players[0].quartersPlayed, { q1: null, q2: 2, q3: 1, q4: null }, 'only 2Q may hold two strokes');
   assert.deepEqual(s.teamFoulsByPeriod, [null, 2, 1, 1, null], 'periods 1-4 have 5 boxes; the tally caps at 10');
   assert.doesNotMatch(JSON.stringify(OLDER_PAGE_SCAN_SCHEMA), /"name"/);
 });
