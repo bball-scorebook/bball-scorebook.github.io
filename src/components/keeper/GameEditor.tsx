@@ -44,7 +44,6 @@ function ScanButton({ label, onFile, busy }: { label: string; onFile: (f: File) 
       <input
         type="file"
         accept="image/*"
-        capture="environment"
         className="sr-only"
         disabled={busy}
         onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }}
