@@ -73,7 +73,7 @@ export interface LiveGame {
   teamIdBy?: TeamIdBy;
   letters?: Record<Side, string>;
   /** The saved team we keep the book for (see OurTeam), if this game uses one. */
-  ourTeam?: { id: string; name: string; season?: string; program?: Program };
+  ourTeam?: { id: string; name: string; season?: string; program?: Program; level?: Level };
   /** A new school year started since the last team was used: setup asks whether this is a new team. */
   needsTeam?: boolean;
   /** Our team's home and away uniform colors; the game's color follows Home/Away. */
@@ -86,6 +86,10 @@ export interface LiveGame {
  * follows Home/Away. A new season is a new team, e.g. "Norup Hawks Boys BBall 26-27".
  */
 export type Program = 'Boys' | 'Girls';
+/** Team level: grade 7 or 8 for now (shown as "7th Grade" / "8th Grade"). */
+export type Level = '7' | '8';
+export const LEVELS: { value: Level; label: string }[] = [{ value: '7', label: '7th Grade' }, { value: '8', label: '8th Grade' }];
+export const levelLabel = (l?: Level) => LEVELS.find(x => x.value === l)?.label ?? '';
 
 export interface OurTeam {
   id: string;
@@ -93,6 +97,7 @@ export interface OurTeam {
   name: string;
   season?: string;
   program?: Program;
+  level?: Level;
   school: string;
   mascot: string;
   colors: { home: string; away: string };
@@ -125,14 +130,15 @@ export function seasonChoices(dateISO: string): [string, string] {
 export const isCurrentTeam = (t: Pick<OurTeam, 'usedAt'>, gameDate: string) =>
   !!t.usedAt && schoolYearOf(t.usedAt) === schoolYearOf(gameDate);
 
-export const ourTeamName = (p: { school: string; mascot: string; program?: Program; season?: string }) =>
-  [p.school.trim(), p.mascot.trim(), p.program ? `${p.program} BBall` : 'BBall', p.season ?? ''].filter(Boolean).join(' ');
+/** e.g. "Norup Hawks 8th Grade Boys BBall 26-27". */
+export const ourTeamName = (p: { school: string; mascot: string; level?: Level; program?: Program; season?: string }) =>
+  [p.school.trim(), p.mascot.trim(), levelLabel(p.level), p.program ? `${p.program} BBall` : 'BBall', p.season ?? ''].filter(Boolean).join(' ');
 
 /** Our side is ready to score: a practice game, or a team with every detail filled in. */
 export function ourTeamReady(g: LiveGame): boolean {
   if (g.needsTeam) return false;
   if (!g.ourTeam) return true;
-  return !!(g.usName.trim() && g.teamWords?.mascot?.us?.trim() && g.ourColors?.home.trim() && g.ourColors?.away.trim() && g.ourTeam.season && g.ourTeam.program);
+  return !!(g.usName.trim() && g.teamWords?.mascot?.us?.trim() && g.ourColors?.home.trim() && g.ourColors?.away.trim() && g.ourTeam.season && g.ourTeam.program && g.ourTeam.level);
 }
 
 const withOurColor = (g: LiveGame, color: string): LiveGame =>
@@ -141,7 +147,7 @@ const withOurColor = (g: LiveGame, color: string): LiveGame =>
 /** Fill in our side from a saved team. The POB letter choice is not carried over. */
 export function applyOurTeam(g: LiveGame, t: OurTeam): LiveGame {
   let next: LiveGame = {
-    ...g, needsTeam: undefined, ourTeam: { id: t.id, name: t.name, season: t.season, program: t.program }, usName: t.school, ourColors: { ...t.colors },
+    ...g, needsTeam: undefined, ourTeam: { id: t.id, name: t.name, season: t.season, program: t.program, level: t.level }, usName: t.school, ourColors: { ...t.colors },
     teamWords: { ...g.teamWords, mascot: { us: t.mascot, them: g.teamWords?.mascot?.them ?? '' } },
   };
   next = withOurColor(next, t.colors[g.site]);
@@ -174,12 +180,13 @@ export function setOurColor(g: LiveGame, which: 'home' | 'away', value: string):
 export function ourTeamFromGame(g: LiveGame, prev: OurTeam | null, now: Date): OurTeam | null {
   if (!g.ourTeam) return null;
   const school = g.usName.trim(), mascot = (g.teamWords?.mascot?.us ?? '').trim();
-  const { season, program } = g.ourTeam;
+  const { season, program, level } = g.ourTeam;
   return {
     id: g.ourTeam.id,
-    name: school && season ? ourTeamName({ school, mascot, program, season }) : g.ourTeam.name.trim() || school || 'Our team',
+    name: school && season ? ourTeamName({ school, mascot, level, program, season }) : g.ourTeam.name.trim() || school || 'Our team',
     ...(season ? { season } : {}),
     ...(program ? { program } : {}),
+    ...(level ? { level } : {}),
     school,
     mascot,
     colors: { home: (g.ourColors?.home ?? '').trim(), away: (g.ourColors?.away ?? '').trim() },

@@ -60,8 +60,8 @@ foul sends the other team to the line for two shots.
   Overtime (3:00) starts with a new jump ball, which resets the arrow (NFHS).
   Every entry fills the POB strip and log automatically.
   **Our team:** setup starts with a pick list of the teams we keep the book for,
-  saved on this laptop. A new team needs school, mascot, Boys/Girls, season and
-  home and away uniform colors; its name is built from those ("Norup Hawks Boys
+  saved on this laptop. A new team needs school, mascot, grade (7th/8th), Boys/Girls, season and
+  home and away uniform colors; its name is built from those ("Norup Hawks 8th Grade Boys
   BBall 26-27"). Season offers two choices from the game date: Aug-Dec 2026 gives
   26 or 26-27; Jan-Jul 2027 gives 26-27 or 27. New games start with the team used
   most recently, but only within the same school year (Aug-Jul); otherwise setup

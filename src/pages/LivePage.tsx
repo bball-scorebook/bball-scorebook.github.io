@@ -223,12 +223,12 @@ function Teams({ g, onChange, onPick }: { g: LiveGame; onChange: (g: LiveGame) =
   const ourColors = { home: g.ourColors?.home ?? (g.site === 'home' ? color.us : ''), away: g.ourColors?.away ?? (g.site === 'away' ? color.us : '') };
   // A saved team shows only a summary; its details open for a new team, on request, or when something is missing.
   const incomplete = !g.usName.trim() || !mascot.us.trim() || !ourColors.home.trim() || !ourColors.away.trim()
-    || (!!g.ourTeam && (!g.ourTeam.season || !g.ourTeam.program));
+    || (!!g.ourTeam && (!g.ourTeam.season || !g.ourTeam.program || !g.ourTeam.level));
   // Season: the two labels for the game's date, plus the team's own if it's from another year.
   const seasons = [...G.seasonChoices(g.date), ...(g.ourTeam?.season && !G.seasonChoices(g.date).includes(g.ourTeam.season) ? [g.ourTeam.season] : [])];
-  const setPart = (part: { season?: string; program?: G.Program }) => g.ourTeam && onChange({ ...g, ourTeam: { ...g.ourTeam, ...part } });
+  const setPart = (part: { season?: string; program?: G.Program; level?: G.Level }) => g.ourTeam && onChange({ ...g, ourTeam: { ...g.ourTeam, ...part } });
   const draftName = g.ourTeam?.season && g.usName.trim()
-    ? G.ourTeamName({ school: g.usName, mascot: mascot.us, program: g.ourTeam.program, season: g.ourTeam.season }) : '';
+    ? G.ourTeamName({ school: g.usName, mascot: mascot.us, level: g.ourTeam.level, program: g.ourTeam.program, season: g.ourTeam.season }) : '';
   const toggle = (label: string, on: boolean, click: () => void) => (
     <button key={label} type="button" aria-pressed={on} onClick={click}
       className={`flex-1 rounded-md border px-3 py-1.5 font-medium ${on ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 hover:bg-zinc-50'}`}>{label}</button>
@@ -269,9 +269,11 @@ function Teams({ g, onChange, onPick }: { g: LiveGame; onChange: (g: LiveGame) =
           <label className="text-sm"><span className={lab}>Mascot</span>
             <input value={mascot.us} maxLength={30} placeholder="e.g. Knights" onChange={e => setWord('mascot', 'us', e.target.value)} className={field} /></label>
           {g.ourTeam && <>
+            <div className="text-sm"><span className={lab}>Grade</span>
+              <div className="flex gap-2">{G.LEVELS.map(l => toggle(l.label, g.ourTeam!.level === l.value, () => setPart({ level: l.value })))}</div></div>
             <div className="text-sm"><span className={lab}>Team</span>
               <div className="flex gap-2">{(['Boys', 'Girls'] as const).map(p => toggle(p, g.ourTeam!.program === p, () => setPart({ program: p })))}</div></div>
-            <div className="text-sm"><span className={lab}>Season</span>
+            <div className="text-sm sm:col-span-2"><span className={lab}>Season</span>
               <div className="flex gap-2">{seasons.map(x => toggle(x, g.ourTeam!.season === x, () => setPart({ season: x })))}</div></div>
           </>}
           <label className="text-sm"><span className={lab}>Home uniform color{today('home')}</span>

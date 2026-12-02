@@ -299,7 +299,7 @@ test('seasons: two choices from the game date; a new school year asks for a new 
   // A girls "27" team used in March 2027 is not assumed for an August 2027 game.
   assert.equal(isCurrentTeam({ usedAt: '2027-03-10T22:00:00Z' }, '2027-08-20'), false);
   assert.equal(isCurrentTeam({ usedAt: '2026-12-02T22:00:00Z' }, '2027-02-05'), true, 'same school year');
-  assert.equal(ourTeamName({ school: 'Norup', mascot: 'Hawks', program: 'Girls', season: '27' }), 'Norup Hawks Girls BBall 27');
+  assert.equal(ourTeamName({ school: 'Norup', mascot: 'Hawks', level: '7', program: 'Girls', season: '27' }), 'Norup Hawks 7th Grade Girls BBall 27');
 });
 
 test('our team is ready only with every detail; a new school year waits for a choice', () => {
@@ -307,11 +307,14 @@ test('our team is ready only with every detail; a new school year waits for a ch
   assert.equal(ourTeamReady(g), false);
   g = { ...g, usName: 'Norup', teamWords: { mascot: { us: 'Hawks', them: '' } } };
   g = setOurColor(setOurColor(g, 'home', 'White'), 'away', 'Navy');
-  assert.equal(ourTeamReady(g), false, 'season and boys/girls still needed');
+  assert.equal(ourTeamReady(g), false, 'grade, season and boys/girls still needed');
   g = { ...g, ourTeam: { ...g.ourTeam!, season: '26-27', program: 'Boys' } };
+  assert.equal(ourTeamReady(g), false, 'grade still needed');
+  g = { ...g, ourTeam: { ...g.ourTeam!, level: '8' } };
   assert.equal(ourTeamReady(g), true);
   const kept = ourTeamFromGame(g, null, new Date('2026-12-05T18:00:00'))!;
-  assert.equal(kept.name, 'Norup Hawks Boys BBall 26-27', 'the name is built from the details');
+  assert.equal(kept.name, 'Norup Hawks 8th Grade Boys BBall 26-27', 'the name is built from the details');
+  assert.equal(kept.level, '8');
   assert.equal(ourTeamReady({ ...newGame('h', new Date()), needsTeam: true }), false);
   assert.equal(ourTeamReady(newGame('p', new Date())), true, 'practice games have no saved team');
 });
