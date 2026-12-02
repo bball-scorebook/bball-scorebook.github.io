@@ -15,9 +15,13 @@ export interface GameView {
   sample?: boolean;
 }
 
-/** Page id for a game: the database id, or `<sample team>~<game>` for invented sample games. */
+/**
+ * Page id for a game: the database id, or `<sample team>-<game>` for invented
+ * sample games. Only letters, digits and dashes, so chat apps and email keep
+ * the whole link clickable.
+ */
 export const gamePageId = (team: Pick<Team, 'slug' | 'sample'>, game: Pick<Game, 'id'>) =>
-  team.sample ? `${team.slug}~${game.id}` : game.id;
+  team.sample ? `${team.slug}-${game.id}` : game.id;
 
 /** Short link for sharing; GitHub Pages' 404 page turns it into the app's hash route. */
 export const gamePageUrl = (pageId: string, origin = typeof window !== 'undefined' ? window.location.origin : 'https://bball-scorebook.github.io') =>
@@ -26,17 +30,15 @@ export const gamePageUrl = (pageId: string, origin = typeof window !== 'undefine
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function findSampleGame(pageId: string): GameView | undefined {
-  const [slug, id] = pageId.split('~');
-  const team = SAMPLE_TEAMS.find(t => t.slug === slug);
-  for (const season of team?.seasons ?? []) {
-    const game = season.games.find(g => g.id === id);
-    if (team && game) return { game, team: { slug: team.slug, name: team.name }, seasonLabel: season.label, sample: true };
+  const want = pageId.toLowerCase();
+  for (const team of SAMPLE_TEAMS) for (const season of team.seasons) for (const game of season.games) {
+    if (gamePageId(team, game) === want) return { game, team: { slug: team.slug, name: team.name }, seasonLabel: season.label, sample: true };
   }
   return undefined;
 }
 
 export async function getGame(pageId: string): Promise<GameView | undefined> {
-  if (pageId.includes('~')) return findSampleGame(pageId);
+  if (pageId.toLowerCase().startsWith('sample')) return findSampleGame(pageId);
   if (!UUID.test(pageId) || !supabase) return undefined;
   const { data, error } = await supabase.schema('scorebook').from('games')
     .select('*, seasons(label, teams(slug, name))').eq('id', pageId).maybeSingle();

@@ -49,11 +49,13 @@ test('game page ids and links', () => {
   const team = SAMPLE_TEAMS[0];
   const game = team.seasons[0].games.at(-1)!;
   const id = gamePageId(team, game);
-  assert.equal(id, `${team.slug}~${game.id}`);
+  assert.equal(id, `${team.slug}-${game.id}`);
+  assert.match(id, /^[a-z0-9-]+$/, 'sample links use only letters, digits and dashes');
   const view = findSampleGame(id);
   assert.equal(view?.game.id, game.id);
   assert.ok(view?.game.sheet, 'the sample live game carries its scoresheet record');
-  assert.equal(findSampleGame('sample~nope'), undefined);
+  assert.equal(findSampleGame('sample-nope'), undefined);
+  assert.equal(findSampleGame(id.toUpperCase())?.game.id, game.id);
   assert.equal(gamePageId({ slug: 'smith', sample: false }, { id: 'abc' }), 'abc');
   assert.equal(gamePageUrl('1234', 'https://bball-scorebook.github.io'), 'https://bball-scorebook.github.io/game/1234');
 });
