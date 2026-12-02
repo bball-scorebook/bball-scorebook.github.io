@@ -251,3 +251,37 @@ test('saved record: no names, survives the round trip, and junk is dropped', () 
   assert.deepEqual(junk?.marks, []);
   assert.equal(parseSheetRecord({ version: 2 }), undefined);
 });
+
+import { applyOurTeam, ourTeamFromGame, setOurColor, setSite, startNewOurTeam, teamIdWords, type OurTeam } from '../src/live/game.ts';
+
+test('our team: picking a saved team fills our side; the uniform color follows Home/Away', () => {
+  const team: OurTeam = {
+    id: 'boys-26', name: 'Norup Hawks Boys BBall 26-27', school: 'Norup', mascot: 'Hawks',
+    colors: { home: 'White', away: 'Navy' }, roster: [{ jersey: '12', name: 'Sam' }, { jersey: '3', name: 'Lee' }],
+    link: { teamId: 't1', seasonId: 's1' }, usedAt: '2026-12-01T00:00:00Z',
+  };
+  let g = { ...newGame('g', new Date('2027-01-08T18:00:00')), themName: 'Pine Ridge' };
+  g = applyOurTeam(g, team);
+  assert.equal(g.usName, 'Norup');
+  assert.deepEqual(teamIdWords(g, 'mascot'), { us: 'Hawks', them: '' });
+  assert.equal(teamIdWords(g, 'color').us, 'White', 'home game: home uniform');
+  assert.equal(g.rosters.us.length, 2);
+  assert.equal(g.teamIdBy, undefined, 'POB letters are never carried over');
+
+  g = setSite(g, 'away');
+  assert.equal(teamIdWords(g, 'color').us, 'Navy', 'away game: away uniform');
+  g = setOurColor(g, 'home', 'Gold');
+  assert.equal(teamIdWords(g, 'color').us, 'Navy', 'editing the home color does not change an away game');
+  g = setOurColor(g, 'away', 'Black');
+  assert.equal(teamIdWords(g, 'color').us, 'Black');
+
+  const kept = ourTeamFromGame(g, team, new Date('2027-01-08T18:05:00'))!;
+  assert.deepEqual(kept.colors, { home: 'Gold', away: 'Black' });
+  assert.deepEqual(kept.link, team.link, 'the website team and season stay linked');
+  assert.equal(kept.name, 'Norup Hawks Boys BBall 26-27');
+
+  const fresh = startNewOurTeam(g, 'girls-27');
+  assert.equal(fresh.usName, '');
+  assert.equal(fresh.rosters.us.length, 0);
+  assert.equal(ourTeamFromGame({ ...fresh, usName: 'Norup' }, null, new Date())!.name, 'Norup', 'an unnamed team is named after its school');
+});

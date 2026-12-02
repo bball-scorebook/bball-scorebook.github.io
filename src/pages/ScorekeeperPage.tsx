@@ -9,7 +9,7 @@ import { blankDraft, draftFromGame, draftToGame, type Draft } from '../scan/draf
 import { GameEditor } from '../components/keeper/GameEditor.tsx';
 import { TeamSettings, type TeamForm } from '../components/keeper/TeamSettings.tsx';
 import { shortDate } from '../components/format.ts';
-import { loadGame, saveGame as saveLive } from '../live/storage.ts';
+import { linkOurTeam, loadGame, loadOurTeam, saveGame as saveLive } from '../live/storage.ts';
 import { SharePanel } from '../components/SharePanel.tsx';
 import { gamePageUrl } from '../data/games.ts';
 import { toDraft } from '../live/game.ts';
@@ -84,7 +84,9 @@ function Dashboard({ liveId }: { liveId?: string }) {
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not load teams.'); }
   }, [teamId, seasonId]);
 
-  useEffect(() => { reload(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // A live game from a saved team goes to the website team and season it went to last time.
+  const ourTeam = live?.ourTeam ? loadOurTeam(live.ourTeam.id) : null;
+  useEffect(() => { reload(ourTeam?.link?.teamId, ourTeam?.link?.seasonId); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const team = teams?.find(t => t.id === teamId);
   const season = team?.seasons.find(s => s.id === seasonId);
@@ -116,6 +118,7 @@ function Dashboard({ liveId }: { liveId?: string }) {
           const saved = await saveGame(view.seasonId, draftToGame(d), view.gameId);
           if (live && !view.gameId) {
             saveLive({ ...live, submittedAt: new Date().toISOString(), submittedGameId: saved.id });
+            if (live.ourTeam) linkOurTeam(live.ourTeam.id, { teamId, seasonId: view.seasonId });
             setShared({ url: gamePageUrl(saved.id), label: `${d.site === 'away' ? '@' : 'vs.'} ${d.opponent.trim()}, ${d.ourScore}–${d.oppScore}` });
             navigate('/scorekeeper', { replace: true });
           }
@@ -143,7 +146,8 @@ function Dashboard({ liveId }: { liveId?: string }) {
           <h2 className="font-bold">Submit the live game</h2>
           <p className="num mt-1 text-sm text-zinc-700">
             {shortDate(live.date)} · {live.usName || 'Our team'} {toDraft(live).ourScore}–{toDraft(live).oppScore} {live.themName || 'Opponent'}.
-            Choose the team and season below, then review and save. Only jersey numbers are sent.
+            {ourTeam?.link && ourTeam.link.teamId === teamId ? <> {ourTeam.name}'s games go to the team and season chosen below (same as last time).</> : <> Choose the team and season below{live.ourTeam ? ` for ${live.ourTeam.name}` : ''}; next time it will be picked for you.</>}
+            {' '}Review, then save. Only jersey numbers are sent.
           </p>
           <button type="button" disabled={!season} onClick={() => season && setView({ kind: 'game', seasonId: season.id, draft: toDraft(live) })}
             className="mt-3 rounded-lg bg-accent px-4 py-2 font-semibold text-white disabled:opacity-40">Review and save to {team?.name ?? '…'}{season ? ` (${season.label})` : ''}</button>

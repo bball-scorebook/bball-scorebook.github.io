@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { LiveGame, Period, RosterEntry, Side } from '../live/game.ts';
 import * as G from '../live/game.ts';
-import { deleteGame, listGames, loadGame, newId, saveGame } from '../live/storage.ts';
+import { deleteGame, forgetOurTeam, listGames, listOurTeams, loadGame, loadOurTeam, newId, saveGame, saveOurTeam } from '../live/storage.ts';
 import { practiceGame } from '../live/samples.ts';
 import { TeamPanel, type PanelActions } from '../components/live/TeamPanel.tsx';
 import { PobStrip, PossessionPanel } from '../components/live/Possession.tsx';
@@ -74,7 +74,13 @@ function GameList() {
         submitting sends jersey numbers only.
       </p>
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => { const g = G.newGame(newId(), new Date()); saveGame(g); navigate(`/live/${g.id}`); }}
+        <button type="button" onClick={() => {
+          // New games start with the team we scored for most recently (its roster too); the POB letters start blank.
+          const last = listOurTeams()[0];
+          const blank = G.newGame(newId(), new Date());
+          const g = last ? G.applyOurTeam(blank, last) : G.startNewOurTeam(blank, newId());
+          saveGame(g); navigate(`/live/${g.id}`);
+        }}
           className="rounded-lg bg-accent px-5 py-3 text-lg font-semibold text-white">+ New game</button>
         <button type="button" onClick={() => { const g = practiceGame(newId(), new Date()); saveGame(g); navigate(`/live/${g.id}`); }}
           className="rounded-lg border border-zinc-300 bg-white px-4 py-3 font-semibold text-zinc-800 hover:bg-zinc-100">Practice game (sample rosters)</button>
@@ -139,9 +145,13 @@ function Setup({ g, onDone, onChange }: { g: LiveGame; onDone: () => void; onCha
   const finish = () => {
     let next = G.setRoster(g, 'us', draft.us);
     next = G.setRoster(next, 'them', draft.them);
+    // Keep our team (school, mascot, colors, roster) on this laptop for next game.
+    const saved = next.ourTeam ? G.ourTeamFromGame(next, loadOurTeam(next.ourTeam.id), new Date()) : null;
+    if (saved) { saveOurTeam(saved); next = { ...next, ourTeam: { id: saved.id, name: saved.name } }; }
     onChange(next);
     onDone();
   };
+  const pick = (next: LiveGame) => { onChange(next); setDraft(d => ({ ...d, us: next.rosters.us })); };
   return (
     <main className="mx-auto max-w-5xl px-4 py-6">
       <Link to="/live" className="text-sm font-medium text-zinc-500 hover:text-zinc-800">Live scoring</Link>
@@ -153,13 +163,13 @@ function Setup({ g, onDone, onChange }: { g: LiveGame; onDone: () => void; onCha
           <div className="flex gap-2">
             {(['home', 'away'] as const).map(s => (
               <label key={s} className={`flex-1 cursor-pointer rounded-md border px-3 py-1.5 text-center font-medium ${g.site === s ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300'}`}>
-                <input type="radio" name="site" className="sr-only" checked={g.site === s} onChange={() => onChange({ ...g, site: s })} />{s === 'home' ? 'Home' : 'Away'}
+                <input type="radio" name="site" className="sr-only" checked={g.site === s} onChange={() => onChange(G.setSite(g, s))} />{s === 'home' ? 'Home' : 'Away'}
               </label>
             ))}
           </div>
         </fieldset>
       </div>
-      <Teams g={g} onChange={onChange} />
+      <Teams g={g} onChange={onChange} onPick={pick} />
       <TeamLetters g={g} onChange={onChange} />
       <div className="mt-3 grid gap-3 rounded-xl border border-zinc-200 bg-white p-3 sm:grid-cols-4">
         <label className="text-sm"><span className="mb-1 block text-zinc-600">{g.usName || 'Our team'} coach</span>
@@ -184,32 +194,67 @@ function Setup({ g, onDone, onChange }: { g: LiveGame; onDone: () => void; onCha
   );
 }
 
-/** Each team's school, mascot and uniform color (the POB question reads these). */
-function Teams({ g, onChange }: { g: LiveGame; onChange: (g: LiveGame) => void }) {
+/**
+ * Our team (picked from the teams saved on this laptop) and the opponent: school,
+ * mascot and uniform color. Our team keeps a home and an away color; the one worn
+ * today follows Home/Away. The POB question reads these.
+ */
+function Teams({ g, onChange, onPick }: { g: LiveGame; onChange: (g: LiveGame) => void; onPick: (g: LiveGame) => void }) {
+  const [saved, setSaved] = useState(() => listOurTeams());
   const field = 'w-full rounded-md border border-zinc-300 px-2 py-1.5';
+  const lab = 'mb-1 block text-zinc-600';
+  const mascot = G.teamIdWords(g, 'mascot'), color = G.teamIdWords(g, 'color');
   const setWord = (kind: 'mascot' | 'color', side: Side, value: string) => {
     const cur = G.teamIdWords(g, kind);
     onChange({ ...g, teamWords: { ...g.teamWords, [kind]: { ...cur, [side]: value } } });
   };
-  const sides = [
-    { side: 'us' as const, title: 'Our team', school: 'e.g. Norup', mascot: 'e.g. Knights', color: 'e.g. White' },
-    { side: 'them' as const, title: 'Opponent', school: 'e.g. Pine Ridge', mascot: 'e.g. Hawks', color: 'e.g. Blue' },
-  ];
+  const current = g.ourTeam ? saved.find(t => t.id === g.ourTeam!.id) : undefined;
+  const choose = (v: string) => {
+    if (v === 'new') return onPick(G.startNewOurTeam(g, newId()));
+    const t = saved.find(x => x.id === v);
+    if (t) onPick(G.applyOurTeam(g, t));
+  };
+  const today = (which: 'home' | 'away') => g.site === which
+    ? <span className="ml-1 rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">today</span> : null;
   return (
     <section className="mt-3 grid gap-4 rounded-xl border border-zinc-200 bg-white p-3 md:grid-cols-2">
       <p className="text-xs text-zinc-500 md:col-span-2">School is the school's name only, without the mascot (Norup, not Norup Knights). The mascot and uniform color have their own boxes.</p>
-      {sides.map(t => (
-        <fieldset key={t.side} className="grid gap-2 sm:grid-cols-3">
-          <legend className="mb-1 text-sm font-semibold">{t.title}</legend>
-          <label className="text-sm"><span className="mb-1 block text-zinc-600">School <span className="text-xs text-zinc-500">(name only)</span></span>
-            <input value={t.side === 'us' ? g.usName : g.themName} maxLength={t.side === 'us' ? 60 : 80} placeholder={t.school}
-              onChange={e => onChange(t.side === 'us' ? { ...g, usName: e.target.value } : { ...g, themName: e.target.value })} className={field} /></label>
-          <label className="text-sm"><span className="mb-1 block text-zinc-600">Mascot</span>
-            <input value={G.teamIdWords(g, 'mascot')[t.side]} maxLength={30} placeholder={t.mascot} onChange={e => setWord('mascot', t.side, e.target.value)} className={field} /></label>
-          <label className="text-sm"><span className="mb-1 block text-zinc-600">Uniform color</span>
-            <input value={G.teamIdWords(g, 'color')[t.side]} maxLength={30} placeholder={t.color} onChange={e => setWord('color', t.side, e.target.value)} className={field} /></label>
-        </fieldset>
-      ))}
+      <fieldset className="grid content-start gap-2 sm:grid-cols-2">
+        <legend className="mb-1 text-sm font-semibold">Our team</legend>
+        <label className="text-sm"><span className={lab}>Team we're keeping the book for</span>
+          <select value={g.ourTeam ? (current ? g.ourTeam.id : 'unsaved') : 'practice'} onChange={e => choose(e.target.value)} className={`${field} bg-white`}>
+            {!g.ourTeam && <option value="practice" disabled>Practice game (not saved)</option>}
+            {g.ourTeam && !current && <option value="unsaved" disabled>New team (saved when scoring starts)</option>}
+            {saved.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+            <option value="new">+ New team…</option>
+          </select></label>
+        <label className="text-sm"><span className={lab}>Team name (with the season)</span>
+          <input value={g.ourTeam?.name ?? ''} disabled={!g.ourTeam} maxLength={60} placeholder="e.g. Norup Hawks Boys BBall 26-27"
+            onChange={e => g.ourTeam && onChange({ ...g, ourTeam: { ...g.ourTeam, name: e.target.value } })} className={`${field} disabled:bg-zinc-50`} /></label>
+        <label className="text-sm"><span className={lab}>School <span className="text-xs text-zinc-500">(name only)</span></span>
+          <input value={g.usName} maxLength={60} placeholder="e.g. Norup" onChange={e => onChange({ ...g, usName: e.target.value })} className={field} /></label>
+        <label className="text-sm"><span className={lab}>Mascot</span>
+          <input value={mascot.us} maxLength={30} placeholder="e.g. Knights" onChange={e => setWord('mascot', 'us', e.target.value)} className={field} /></label>
+        <label className="text-sm"><span className={lab}>Home uniform color{today('home')}</span>
+          <input value={g.ourColors?.home ?? (g.site === 'home' ? color.us : '')} maxLength={30} placeholder="e.g. White" onChange={e => onChange(G.setOurColor(g, 'home', e.target.value))} className={field} /></label>
+        <label className="text-sm"><span className={lab}>Away uniform color{today('away')}</span>
+          <input value={g.ourColors?.away ?? (g.site === 'away' ? color.us : '')} maxLength={30} placeholder="e.g. Navy" onChange={e => onChange(G.setOurColor(g, 'away', e.target.value))} className={field} /></label>
+        <p className="text-xs text-zinc-500 sm:col-span-2">
+          Changes here are kept with the team on this laptop when scoring starts, roster included.
+          {current && saved.length > 1 && <> {' '}<button type="button" className="underline" onClick={() => {
+            if (window.confirm(`Remove "${current.name}" from this laptop's team list? Games already scored are not affected.`)) { forgetOurTeam(current.id); setSaved(listOurTeams()); }
+          }}>Remove this team from the list</button></>}
+        </p>
+      </fieldset>
+      <fieldset className="grid content-start gap-2 sm:grid-cols-2">
+        <legend className="mb-1 text-sm font-semibold">Opponent</legend>
+        <label className="text-sm sm:col-span-2"><span className={lab}>School <span className="text-xs text-zinc-500">(name only)</span></span>
+          <input value={g.themName} maxLength={80} placeholder="e.g. Pine Ridge" onChange={e => onChange({ ...g, themName: e.target.value })} className={field} /></label>
+        <label className="text-sm"><span className={lab}>Mascot</span>
+          <input value={mascot.them} maxLength={30} placeholder="e.g. Hawks" onChange={e => setWord('mascot', 'them', e.target.value)} className={field} /></label>
+        <label className="text-sm"><span className={lab}>Uniform color</span>
+          <input value={color.them} maxLength={30} placeholder="e.g. Blue" onChange={e => setWord('color', 'them', e.target.value)} className={field} /></label>
+      </fieldset>
     </section>
   );
 }

@@ -59,6 +59,12 @@ foul sends the other team to the line for two shots.
   ball at start of quarter" at full time (periods 1-3: 4:00, 4-5: 6:00).
   Overtime (3:00) starts with a new jump ball, which resets the arrow (NFHS).
   Every entry fills the POB strip and log automatically.
+  **Our team:** setup starts with a pick list of the teams we keep the book for,
+  saved on this laptop (name with the season, e.g. "Norup Hawks Boys BBall 26-27";
+  school; mascot; home and away uniform colors; roster). New games start with the
+  team used most recently; the uniform color follows Home/Away. Changes are kept
+  with the team when scoring starts. At submit, the website team and season used
+  last time for that team are picked automatically.
   Setup collects each team's school, mascot and uniform color, then asks how the
   strip identifies the teams: tabs for School (default), Mascot and Uniform color
   show both teams' words and initials. A tab where both start alike shows a

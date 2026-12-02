@@ -72,6 +72,79 @@ export interface LiveGame {
   /** The scorekeeper's locked-in choice for the POB strip's team letters, and the letters. */
   teamIdBy?: TeamIdBy;
   letters?: Record<Side, string>;
+  /** The saved team we keep the book for (see OurTeam), if this game uses one. */
+  ourTeam?: { id: string; name: string };
+  /** Our team's home and away uniform colors; the game's color follows Home/Away. */
+  ourColors?: { home: string; away: string };
+}
+
+/**
+ * A team we keep the book for, saved on this laptop with its roster (names never
+ * leave the laptop). Picking it in setup fills in our side; the uniform color
+ * follows Home/Away. A new season is a new team, e.g. "Norup Hawks Boys BBall 26-27".
+ */
+export interface OurTeam {
+  id: string;
+  name: string;
+  school: string;
+  mascot: string;
+  colors: { home: string; away: string };
+  roster: RosterEntry[];
+  /** The website team and season this team's games were last saved to, preselected at submit. */
+  link?: { teamId: string; seasonId: string };
+  usedAt: string;
+}
+
+// ------------------------------------------------------------------ our team
+
+const withOurColor = (g: LiveGame, color: string): LiveGame =>
+  ({ ...g, teamWords: { ...g.teamWords, color: { us: color, them: g.teamWords?.color?.them ?? '' } } });
+
+/** Fill in our side from a saved team. The POB letter choice is not carried over. */
+export function applyOurTeam(g: LiveGame, t: OurTeam): LiveGame {
+  let next: LiveGame = {
+    ...g, ourTeam: { id: t.id, name: t.name }, usName: t.school, ourColors: { ...t.colors },
+    teamWords: { ...g.teamWords, mascot: { us: t.mascot, them: g.teamWords?.mascot?.them ?? '' } },
+  };
+  next = withOurColor(next, t.colors[g.site]);
+  return setRoster(next, 'us', t.roster);
+}
+
+/** Start our side fresh for a team that isn't saved yet. */
+export function startNewOurTeam(g: LiveGame, id: string): LiveGame {
+  const next: LiveGame = {
+    ...g, ourTeam: { id, name: '' }, usName: '', ourColors: { home: '', away: '' },
+    teamWords: { ...g.teamWords, mascot: { us: '', them: g.teamWords?.mascot?.them ?? '' } },
+  };
+  return setRoster(withOurColor(next, ''), 'us', []);
+}
+
+/** Home or Away; our uniform color switches to the matching one. */
+export function setSite(g: LiveGame, site: LiveGame['site']): LiveGame {
+  const next = { ...g, site };
+  return g.ourColors ? withOurColor(next, g.ourColors[site]) : next;
+}
+
+/** Edit our home or away color; if it's the one worn today, the game's color changes too. */
+export function setOurColor(g: LiveGame, which: 'home' | 'away', value: string): LiveGame {
+  const ourColors = { home: g.ourColors?.home ?? '', away: g.ourColors?.away ?? '', [which]: value };
+  const next = { ...g, ourColors };
+  return which === g.site ? withOurColor(next, value) : next;
+}
+
+/** The saved team as this game now describes it (kept on the laptop when scoring starts). */
+export function ourTeamFromGame(g: LiveGame, prev: OurTeam | null, now: Date): OurTeam | null {
+  if (!g.ourTeam) return null;
+  return {
+    id: g.ourTeam.id,
+    name: g.ourTeam.name.trim() || g.usName.trim() || 'Our team',
+    school: g.usName.trim(),
+    mascot: (g.teamWords?.mascot?.us ?? '').trim(),
+    colors: { home: (g.ourColors?.home ?? '').trim(), away: (g.ourColors?.away ?? '').trim() },
+    roster: g.rosters.us.map(r => ({ ...r })),
+    ...(prev?.link ? { link: prev.link } : {}),
+    usedAt: now.toISOString(),
+  };
 }
 
 // ------------------------------------------------------------------ team letters

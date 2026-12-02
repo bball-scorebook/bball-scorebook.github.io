@@ -27,6 +27,7 @@ export function practiceGame(id: string, now: Date): LiveGame {
     ...newGame(id, now), usName: PRACTICE_US, themName: PRACTICE_THEM,
     // Both schools start with P, so the POB question has something to resolve.
     teamWords: { mascot: { us: 'Hawks', them: 'Owls' }, color: { us: 'White', them: 'Black' } },
+    ourColors: { home: 'White', away: 'Navy' },
   };
   g = setRoster(g, 'us', PRACTICE_ROSTERS.us);
   return setRoster(g, 'them', PRACTICE_ROSTERS.them);
