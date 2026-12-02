@@ -10,3 +10,9 @@ html { -webkit-text-size-adjust: 100%; }
 body { @apply bg-zinc-50 text-zinc-900 antialiased; }
 .num { font-variant-numeric: tabular-nums; }
 :focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+
+/* Red officials bar: a slow pulse of its glow, so it reads as urgent without flashing. */
+@keyframes officials {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(220 38 38 / 0.7); }
+  50% { box-shadow: 0 0 0 10px rgb(220 38 38 / 0); }
+}

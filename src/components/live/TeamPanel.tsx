@@ -1,6 +1,8 @@
 import { useCallback, useState } from 'react';
 import { TimeoutDialog } from './Possession.tsx';
+import { disqualified, eligibility, foulCount, violations } from '../../live/rules.ts';
 import type { LiveGame, Mark, Period, Side } from '../../live/game.ts';
+import * as G from '../../live/game.ts';
 import {
   COACH_TECHS, MAX_PERSONAL, MAX_TECHS, PERIOD_LABELS, bonusFouls, canTakeTimeout, inBonusAgainst, lineFor, marksFor, timeoutBoxes,
 } from '../../live/game.ts';
@@ -15,6 +17,7 @@ export interface PanelActions {
   addTech: (side: Side, jersey: string) => void;
   togglePlayed: (side: Side, jersey: string) => void;
   addTimeout: (side: Side, clock: string) => void;
+  toggleInjured: (side: Side, jersey: string) => void;
   addCoachTech: (side: Side) => void;
   removeMark: (id: number) => void;
 }
@@ -53,6 +56,7 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
   const timeouts = timeoutBoxes(g, side);
   const canTimeout = canTakeTimeout(g, side);
   const coach = g.marks.filter(m => m.kind === 'coachTech' && m.side === side);
+  const illegalSet = new Set(violations(g, side).map(v => v.jersey));
   const [askClock, setAskClock] = useState(false);
   const closeClock = useCallback(() => setAskClock(false), []);
 
@@ -65,7 +69,7 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
       <header className="grid grid-cols-[minmax(0,10rem)_auto_auto] items-start justify-start gap-x-5 gap-y-1 border-b border-zinc-100 px-3 py-2">
         <h2 className="col-start-1 row-start-1 self-center truncate text-lg font-bold" title={name}>{name}</h2>
         <div className="col-start-2 row-start-1" aria-label={`Team fouls this period: ${tf}`}>
-          <div className="mb-0.5 text-[11px] font-semibold uppercase text-zinc-500">Team fouls · {g.period === 5 ? '5th + OT' : P(g.period)}</div>
+          <div className="mb-0.5 text-[11px] font-semibold uppercase text-zinc-500">Team fouls · {P(g.period)}</div>
           <div className="flex gap-0.5">
             {Array.from({ length: TEAM_FOUL_BOXES }, (_, i) => (
               <span key={i} className={`num flex h-5 w-4 items-center justify-center rounded-sm border text-[9px] ${i < tf ? 'border-zinc-800 bg-zinc-800 text-white' : 'border-zinc-300 text-zinc-400'} ${i === BONUS_FOUL - 1 ? 'ring-2 ring-zinc-800' : ''}`}>{i + 1}</span>
@@ -73,7 +77,8 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
           </div>
         </div>
         <div className="col-start-3 row-start-1">
-          <div className="mb-0.5 text-[11px] font-semibold uppercase text-zinc-500">Time-outs</div>
+          <div className="mb-0.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase text-zinc-500">Time-outs
+            {!canTimeout && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">None left</span>}</div>
           <div className="flex gap-0.5">
             {timeouts.map((m, i) => {
               const ot = i === timeouts.length - 1;
@@ -117,19 +122,30 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100">
-            {g.rosters[side].map(r => {
+            {G.present(g, side).map(r => {
               const line = lineFor(g, side, r.jersey);
+              const dq = disqualified(g, side, r.jersey);
+              const injured = g.marks.some(m => m.kind === 'injury' && m.side === side && m.jersey === r.jersey);
+              const fouls = foulCount(g, side, r.jersey);
+              const illegal = illegalSet.has(r.jersey);
+              const elig = eligibility(g, side, r.jersey);
               const ms = marksFor(g, side, r.jersey);
               const here = ms.filter(m => m.period === g.period);
               const fgs = here.filter((m): m is Extract<Mark, { kind: 'fg' }> => m.kind === 'fg');
               const fts = here.filter((m): m is Extract<Mark, { kind: 'ft' }> => m.kind === 'ft');
-              const out = line.fouls >= MAX_PERSONAL;
               const playedNow = line.playedIn.includes(g.period);
+              const rowTone = dq ? 'bg-red-50 text-zinc-500' : injured ? 'bg-zinc-100 text-zinc-500' : fouls === MAX_PERSONAL - 1 ? 'bg-amber-50' : '';
               return (
-                <tr key={r.jersey} className={out ? 'bg-zinc-100 text-zinc-500' : ''}>
+                <tr key={r.jersey} className={`${rowTone} ${illegal ? 'outline outline-2 -outline-offset-2 outline-red-600' : ''}`}>
                   <th scope="row" className="px-2 py-1 text-left align-middle">
-                    <div className="text-base font-bold leading-tight">#{r.jersey}</div>
+                    <div className={`text-base font-bold leading-tight ${dq ? 'line-through decoration-red-600 decoration-2' : ''}`}>#{r.jersey}</div>
                     {r.name && <div className="max-w-[6.5rem] truncate text-[11px] font-normal text-zinc-500">{r.name}</div>}
+                    {dq && <div className="mt-0.5 inline-block rounded bg-red-600 px-1 text-[10px] font-extrabold uppercase text-white">{dq.why}</div>}
+                    {!dq && fouls === MAX_PERSONAL - 1 && <div className="mt-0.5 inline-block rounded bg-amber-400 px-1 text-[10px] font-extrabold uppercase text-amber-950">{fouls} fouls</div>}
+                    {illegal && <div className="mt-0.5 inline-block rounded bg-red-600 px-1 text-[10px] font-extrabold uppercase text-white">Illegal</div>}
+                    <button type="button" onClick={() => { if (injured || window.confirm(`Mark #${r.jersey} injured? They leave the roster from the next period on.`)) act.toggleInjured(side, r.jersey); }}
+                      className={`mt-0.5 block text-[10px] ${injured ? 'rounded bg-zinc-600 px-1 font-extrabold uppercase text-white' : 'text-zinc-400 underline hover:text-zinc-700'}`}
+                      title={injured ? 'Injured: off the roster from the next period. Click to undo.' : 'Mark injured'}>{injured ? 'Injured' : 'injured?'}</button>
                   </th>
                   <td className="px-1 py-1 align-middle">
                     <button type="button" onClick={() => act.togglePlayed(side, r.jersey)} aria-pressed={playedNow}
@@ -139,6 +155,9 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
                         <span key={p} className={`flex h-5 w-4 items-center justify-center rounded-sm border text-[9px] ${line.playedIn.includes(p as Period) ? 'border-zinc-800 bg-zinc-800 text-white' : 'border-zinc-300 text-zinc-400'} ${p === g.period ? 'ring-2 ring-accent' : ''}`}>{p + 1}</span>
                       ))}
                     </button>
+                    {!playedNow && !elig.ok && (
+                      <div className="mt-0.5 max-w-[7.5rem] text-[10px] font-bold leading-tight text-red-700" title={`Not allowed in the ${P(g.period)}: ${elig.reason}`}>✕ Not eligible: {elig.reason}</div>
+                    )}
                   </td>
                   <td className="px-1 py-1 align-middle">
                     <Boxes marks={ms.filter(m => m.kind === 'foul')} max={MAX_PERSONAL} label="Foul" onAdd={() => act.addFoul(side, r.jersey)} onRemove={act.removeMark} />

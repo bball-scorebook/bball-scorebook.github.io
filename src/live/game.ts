@@ -26,6 +26,8 @@ export interface RosterEntry {
   jersey: string;
   /** Local only; never exported. */
   name: string;
+  /** Not here today (absent or injured before the game): off the game-day roster. */
+  absent?: boolean;
 }
 
 interface Base { id: number; side: Side; period: Period }
@@ -37,6 +39,8 @@ export type Mark =
   | (Base & { kind: 'played'; jersey: string })
   | (Base & { kind: 'timeout'; clock?: string })
   | (Base & { kind: 'coachTech' })
+  /** Injured during the game: off the roster from the next period on (COMSAC: injuries relax the limits). */
+  | (Base & { kind: 'injury'; jersey: string })
   | (Base & { kind: 'pob'; clock: string; ap?: PossessionKind });
 
 /**
@@ -76,6 +80,12 @@ export interface LiveGame {
   ourTeam?: { id: string; name: string; season?: string; program?: Program; level?: Level };
   /** A new school year started since the last team was used: setup asks whether this is a new team. */
   needsTeam?: boolean;
+  /** 8-10 player teams: extenuating circumstances explained to the opposing coach before the game. */
+  extenuating?: Partial<Record<Side, boolean>>;
+  /** Alerts the scorekeeper has dealt with ("Officials told" / "Done"). */
+  acked?: string[];
+  /** The warnings demo: shows the trigger buttons. */
+  demo?: boolean;
   /** Our team's home and away uniform colors; the game's color follows Home/Away. */
   ourColors?: { home: string; away: string };
 }
@@ -151,7 +161,7 @@ export function applyOurTeam(g: LiveGame, t: OurTeam): LiveGame {
     teamWords: { ...g.teamWords, mascot: { us: t.mascot, them: g.teamWords?.mascot?.them ?? '' } },
   };
   next = withOurColor(next, t.colors[g.site]);
-  return setRoster(next, 'us', t.roster);
+  return setRoster(next, 'us', t.roster.map(r => ({ jersey: r.jersey, name: r.name })));
 }
 
 /** Start our side fresh for a team that isn't saved yet. */
@@ -190,7 +200,7 @@ export function ourTeamFromGame(g: LiveGame, prev: OurTeam | null, now: Date): O
     school,
     mascot,
     colors: { home: (g.ourColors?.home ?? '').trim(), away: (g.ourColors?.away ?? '').trim() },
-    roster: g.rosters.us.map(r => ({ ...r })),
+    roster: g.rosters.us.map(r => ({ jersey: r.jersey, name: r.name })),
     ...(prev?.link ? { link: prev.link } : {}),
     usedAt: now.toISOString(),
   };
@@ -314,8 +324,21 @@ export function addFoul(g: LiveGame, side: Side, jersey: string): LiveGame {
 
 export function addTech(g: LiveGame, side: Side, jersey: string): LiveGame {
   if (count(g, side, jersey, 'tech') >= MAX_TECHS) return g;
-  return push(ensurePlayed(g, side, jersey), { kind: 'tech', side, jersey });
+  // A technical can happen on the bench, so it doesn't mark the player as having played.
+  return push(g, { kind: 'tech', side, jersey });
 }
+
+/** Mark or clear an injury: the player leaves the roster from the next period on. */
+export function toggleInjured(g: LiveGame, side: Side, jersey: string): LiveGame {
+  const m = g.marks.find(x => x.kind === 'injury' && x.side === side && x.jersey === jersey);
+  return m ? without(g, m.id) : push(g, { kind: 'injury', side, jersey });
+}
+
+export const ackAlert = (g: LiveGame, key: string): LiveGame =>
+  (g.acked?.includes(key) ? g : { ...g, acked: [...(g.acked ?? []), key] });
+
+/** Players on the game-day roster (here today). */
+export const present = (g: LiveGame, side: Side) => g.rosters[side].filter(r => !r.absent);
 
 /** Tap PLAYED: mark or unmark the player as having played in the current period. */
 export function togglePlayed(g: LiveGame, side: Side, jersey: string): LiveGame {
@@ -483,7 +506,7 @@ export function lineFor(g: LiveGame, side: Side, jersey: string): LiveLine {
   };
 }
 
-const markPoints = (m: Mark) => (m.kind === 'fg' ? m.value : m.kind === 'ft' && m.made ? 1 : 0);
+export const markPoints = (m: Mark) => (m.kind === 'fg' ? m.value : m.kind === 'ft' && m.made ? 1 : 0);
 
 export const score = (g: LiveGame, side: Side) => g.marks.filter(m => m.side === side).reduce((s, m) => s + markPoints(m), 0);
 
@@ -497,12 +520,8 @@ export const periodPoints = (g: LiveGame, side: Side): number[] =>
 export const teamFouls = (g: LiveGame, side: Side, period: Period) =>
   g.marks.filter(m => m.side === side && m.period === period && (m.kind === 'foul' || m.kind === 'tech')).length;
 
-/**
- * Team fouls that count toward the bonus. Overtime is an extension of the last
- * regulation period (NFHS), so the 5th period's fouls carry into overtime.
- */
-export const bonusFouls = (g: LiveGame, side: Side, period: Period = g.period) =>
-  period === 5 ? teamFouls(g, side, 4) + teamFouls(g, side, 5) : teamFouls(g, side, period);
+/** Team fouls toward the bonus: every period starts at zero, overtime too (COMSAC 6e: "Fouls reset"). */
+export const bonusFouls = (g: LiveGame, side: Side, period: Period = g.period) => teamFouls(g, side, period);
 
 /** True when the side has reached the 5th team foul this period, so the other team shoots two. */
 export const inBonusAgainst = (g: LiveGame, side: Side, period: Period = g.period) => bonusFouls(g, side, period) >= BONUS_FOUL;
@@ -515,26 +534,6 @@ export function runningScore(g: LiveGame, side: Side): { total: number; jersey: 
     if (m.side !== side) continue;
     const p = markPoints(m);
     if (p > 0 && 'jersey' in m) { total += p; out.push({ total, jersey: m.jersey, period: m.period }); }
-  }
-  return out;
-}
-
-export interface Alert { level: 'info' | 'warn' | 'stop'; text: string }
-
-/** Things the scorekeeper should tell the officials about. */
-export function alerts(g: LiveGame): Alert[] {
-  const out: Alert[] = [];
-  for (const side of ['us', 'them'] as Side[]) {
-    const team = side === 'us' ? (g.usName || 'Our team') : (g.themName || 'Opponent');
-    const other = side === 'us' ? (g.themName || 'Opponent') : (g.usName || 'Our team');
-    if (inBonusAgainst(g, side)) out.push({ level: 'warn', text: `${team}: ${bonusFouls(g, side)} team fouls ${g.period === 5 ? 'in the 5th and overtime' : 'this period'}. ${other} shoots two on every foul.` });
-    for (const r of g.rosters[side]) {
-      const f = count(g, side, r.jersey, 'foul');
-      if (f >= MAX_PERSONAL) out.push({ level: 'stop', text: `${team} #${r.jersey} has ${MAX_PERSONAL} fouls and is out of the game.` });
-      else if (f === MAX_PERSONAL - 1) out.push({ level: 'info', text: `${team} #${r.jersey} has ${f} fouls.` });
-    }
-    const reg = timeoutBoxes(g, side).slice(0, TIMEOUT_BOXES - 1).filter(Boolean).length;
-    if (g.period < REGULATION && reg === TIMEOUT_BOXES - 1) out.push({ level: 'info', text: `${team} has used its last regulation time-out.` });
   }
   return out;
 }
@@ -563,7 +562,7 @@ export function toDraft(g: LiveGame): Draft {
     site: g.site,
     ourScore: score(g, 'us'),
     oppScore: score(g, 'them'),
-    players: g.rosters.us
+    players: present(g, 'us')
       .map(r => lineFor(g, 'us', r.jersey))
       .map(({ jersey, periods, fouls, techs, fg2, fg3, fta, ftm }) => ({ jersey, periods, fouls, techs, fg2, fg3, fta, ftm })),
     oppTotals: totalsFor(g, 'them'),
@@ -577,7 +576,7 @@ export function toDraft(g: LiveGame): Draft {
 export function setRoster(g: LiveGame, side: Side, roster: RosterEntry[]): LiveGame {
   const seen = new Set<string>();
   const clean = roster
-    .map(r => ({ jersey: r.jersey.replace(/\D/g, '').slice(0, 2), name: r.name.slice(0, 40) }))
+    .map(r => ({ jersey: r.jersey.replace(/\D/g, '').slice(0, 2), name: r.name.slice(0, 40), ...(r.absent ? { absent: true } : {}) }))
     .filter(r => r.jersey && !seen.has(r.jersey) && (seen.add(r.jersey), true));
   return { ...g, rosters: { ...g.rosters, [side]: clean } };
 }

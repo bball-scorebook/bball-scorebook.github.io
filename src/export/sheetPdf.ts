@@ -241,7 +241,9 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   }
 
   // Player rows
-  const roster = g.rosters[side].slice(0, N);
+  // Only players here today go on the sheet.
+  const here = G.present(g, side);
+  const roster = here.slice(0, N);
   let tot = { fg2: 0, fg3: 0, fta: 0, ftm: 0, pts: 0 };
   roster.forEach((r, i) => {
     const ry = YH - (i + 1) * ROW, half = ROW / 2;
@@ -297,8 +299,8 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   });
   for (let per = 0; per < 5; per++) {
     const [bx, w] = cx[PERIOD_COLS[per]];
-    // Overtime extends the 5th period, so its fouls continue in the 5th column.
-    const n = Math.min(10, per === 4 ? G.teamFouls(g, side, 4) + G.teamFouls(g, side, 5) : G.teamFouls(g, side, per as Period));
+    // Each period's team fouls in its own column; overtime fouls reset (COMSAC 6e) and are noted below.
+    const n = Math.min(10, G.teamFouls(g, side, per as Period));
     for (let k = 0; k < n; k++) p.slash(bx + (k % 5) * w / 5, k < 5 ? fy + fh2 : fy, w / 5, fh2);
   }
   const ty = fy + fh2;
@@ -307,7 +309,10 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   const otx = cx.OT[0];
   p.write(otx + 76, fy + 4.5, tot.fta ? `${tot.ftm}/${tot.fta} = ${Math.round((tot.ftm / tot.fta) * 100)}%` : '—', 9);
 
-  if (g.rosters[side].length > N) p.text(XR, 14, `${g.rosters[side].length - N} more players not shown (the sheet has ${N} rows).`, 6, false, LBL, 'right');
+  if (here.length > N) p.text(XR, 14, `${here.length - N} more players not shown (the sheet has ${N} rows).`, 6, false, LBL, 'right');
+  // Overtime team fouls (they start over at 0) go in the TEAM FOULS label box.
+  const otFouls = G.teamFouls(g, side, 5);
+  if (otFouls) p.write(X0 + LW + 38, fy + 3, `OT: ${otFouls}`, 7.5, true, 'center');
   p.text(X0, 14, `Filled in from live scoring · ${team || (side === 'us' ? 'Our team' : 'Opponent')} vs. ${side === 'us' ? g.themName : g.usName}`, 6, false, LBL);
 }
 

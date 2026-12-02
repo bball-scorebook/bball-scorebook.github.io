@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addCoachTech, addFieldGoal, addFoul, addFreeThrow, addTech, addTimeout, alerts, cycleFieldGoal, cycleFreeThrow,
+  addCoachTech, addFieldGoal, addFoul, addFreeThrow, addTech, addTimeout, cycleFieldGoal, cycleFreeThrow,
   inBonusAgainst, lineFor, newGame, periodPoints, runningScore, score, setPeriod, setRoster, teamFouls, toDraft, togglePlayed,
   type LiveGame,
 } from '../src/live/game.ts';
@@ -79,19 +79,8 @@ test('team fouls count by period, and the 5th puts the other team on the line', 
   g = addTech(g, 'them', '4');
   assert.equal(teamFouls(g, 'them', 0), 5);
   assert.equal(inBonusAgainst(g, 'them'), true);
-  assert.ok(alerts(g).some(a => /Norup shoots two/.test(a.text)));
   g = setPeriod(g, 1);
   assert.equal(inBonusAgainst(g, 'them'), false, 'team fouls start over each period');
-});
-
-test('alerts for foul trouble and the last regulation time-out', () => {
-  let g = start();
-  for (let i = 0; i < 4; i++) g = addFoul(g, 'us', '3');
-  assert.ok(alerts(g).some(a => a.level === 'info' && /#3 has 4 fouls/.test(a.text)));
-  g = addFoul(g, 'us', '3');
-  assert.ok(alerts(g).some(a => a.level === 'stop' && /#3 has 5 fouls/.test(a.text)));
-  for (let i = 0; i < 4; i++) g = addTimeout(g, 'us');
-  assert.ok(alerts(g).some(a => /last regulation time-out/.test(a.text)));
 });
 
 test('running score lists each point in order', () => {
@@ -199,16 +188,14 @@ test('clock strings', () => {
   assert.equal(clockSeconds('4:60'), null);
 });
 
-test('team fouls in the 5th period carry into overtime for the bonus', () => {
+test('team fouls reset for overtime (COMSAC 6e)', () => {
   let g = setPeriod(start(), 4);
   for (const j of ['10', '10', '4']) g = addFoul(g, 'them', j);
   g = setPeriod(g, 5);
-  assert.equal(bonusFouls(g, 'them'), 3);
-  g = addFoul(g, 'them', '4');
-  g = addFoul(g, 'them', '10');
-  assert.equal(bonusFouls(g, 'them'), 5);
-  assert.equal(inBonusAgainst(g, 'them'), true);
-  assert.equal(teamFouls(g, 'them', 5), 2, 'the overtime column itself still counts only overtime fouls');
+  assert.equal(bonusFouls(g, 'them'), 0);
+  for (const j of ['4', '10', '4', '10', '4']) g = addFoul(g, 'them', j);
+  assert.equal(inBonusAgainst(g, 'them'), true, '5 fouls in overtime itself');
+  assert.equal(teamFouls(g, 'them', 4), 3);
 });
 
 import { canTakeTimeout, timeoutBoxes } from '../src/live/game.ts';

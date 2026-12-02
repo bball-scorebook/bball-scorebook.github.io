@@ -6,6 +6,9 @@ import { deleteGame, forgetOurTeam, listGames, listOurTeams, loadGame, loadOurTe
 import { practiceGame } from '../live/samples.ts';
 import { TeamPanel, type PanelActions } from '../components/live/TeamPanel.tsx';
 import { PobStrip, PossessionPanel } from '../components/live/Possession.tsx';
+import { OfficialsBar, StatusBadges, TableCard } from '../components/live/Alerts.tsx';
+import { tierFor } from '../live/rules.ts';
+import { DemoPanel, demoGame } from '../components/live/Demo.tsx';
 import { scoresheetPdf, sheetFileName, warmUpPdf } from '../export/sheetPdf.ts';
 import { shortDate } from '../components/format.ts';
 
@@ -86,8 +89,10 @@ function GameList() {
           className="rounded-lg bg-accent px-5 py-3 text-lg font-semibold text-white">+ New game</button>
         <button type="button" onClick={() => { const g = practiceGame(newId(), new Date()); saveGame(g); navigate(`/live/${g.id}`); }}
           className="rounded-lg border border-zinc-300 bg-white px-4 py-3 font-semibold text-zinc-800 hover:bg-zinc-100">Practice game (sample rosters)</button>
+        <button type="button" onClick={() => { const g = demoGame(newId(), new Date()); saveGame(g); navigate(`/live/${g.id}`); }}
+          className="rounded-lg border-2 border-red-600 bg-white px-4 py-3 font-semibold text-red-700 hover:bg-red-50">⚠ Try the warnings</button>
       </div>
-      <p className="mt-2 text-xs text-zinc-500">The practice game fills in two made-up teams of ten so you can try every click. Delete it when you're done.</p>
+      <p className="mt-2 text-xs text-zinc-500">The practice game fills in two made-up teams of ten so you can try every click. "Try the warnings" opens a practice game with buttons that set off each warning. Delete them when you're done.</p>
       <ul className="mt-6 divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white">
         {games.length === 0 && <li className="p-4 text-sm text-zinc-500">No games on this laptop yet.</li>}
         {games.map(g => (
@@ -113,19 +118,34 @@ function GameList() {
 
 // ------------------------------------------------------------------ setup
 
-function RosterEditor({ title, roster, onChange }: { title: string; roster: RosterEntry[]; onChange: (r: RosterEntry[]) => void }) {
+function RosterEditor({ title, roster, onChange, extenuating, onExtenuating }: {
+  title: string; roster: RosterEntry[]; onChange: (r: RosterEntry[]) => void;
+  extenuating: boolean; onExtenuating: (v: boolean) => void;
+}) {
   const rows = roster.length ? roster : [{ jersey: '', name: '' }];
   const set = (i: number, patch: Partial<RosterEntry>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const nums = rows.map(r => r.jersey).filter(Boolean);
   const dup = new Set(nums).size !== nums.length;
+  // COMSAC playing-time limits depend on the players here today.
+  const here = new Set(rows.filter(r => r.jersey && !r.absent).map(r => r.jersey)).size;
+  const tier = tierFor(here, extenuating);
   return (
     <div className="rounded-xl border border-zinc-200 bg-white p-3">
-      <h3 className="mb-2 font-semibold">{title}</h3>
+      <h3 className="font-semibold">{title}</h3>
+      <p className="mb-2 mt-0.5 text-sm"><strong>{here} here today</strong> <span className="text-zinc-600">· {tier.label}</span></p>
+      {tier.key === '8-10' && (
+        <label className="mb-2 flex items-start gap-2 rounded-md bg-zinc-50 p-2 text-sm">
+          <input type="checkbox" checked={extenuating} onChange={e => onExtenuating(e.target.checked)} className="mt-0.5" />
+          <span>Extenuating circumstances explained to the opposing coach before the game (1st-period players may play the 3rd).</span>
+        </label>
+      )}
       <table className="text-sm">
-        <thead className="text-xs text-zinc-500"><tr><th className="pr-2 text-left font-medium">No.</th><th className="text-left font-medium">Name (stays on this laptop)</th><th /></tr></thead>
+        <thead className="text-xs text-zinc-500"><tr><th className="pr-2 text-left font-medium" title="Uncheck anyone absent or injured today">Here</th><th className="pr-2 text-left font-medium">No.</th><th className="text-left font-medium">Name (stays on this laptop)</th><th /></tr></thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={i}>
+            <tr key={i} className={r.absent ? 'text-zinc-400' : ''}>
+              <td className="py-0.5 pr-2 text-center"><input type="checkbox" aria-label={`#${r.jersey || 'new'} here today`} checked={!r.absent}
+                onChange={e => set(i, { absent: !e.target.checked })} /></td>
               <td className="py-0.5 pr-2"><input aria-label="Jersey number" value={r.jersey} inputMode="numeric" maxLength={2}
                 onChange={e => set(i, { jersey: e.target.value.replace(/\D/g, '') })} className="w-14 rounded-md border border-zinc-300 px-2 py-1 text-right font-semibold" /></td>
               <td className="py-0.5"><input aria-label="Player name" value={r.name} maxLength={40} onChange={e => set(i, { name: e.target.value })}
@@ -138,6 +158,7 @@ function RosterEditor({ title, roster, onChange }: { title: string; roster: Rost
       </table>
       <button type="button" onClick={() => onChange([...rows, { jersey: '', name: '' }])} className="mt-2 text-sm font-semibold text-accent underline">Add player</button>
       {dup && <p className="mt-1 text-xs text-red-700">Each number can be used once; duplicates are dropped.</p>}
+      <p className="mt-1 text-xs text-zinc-500">Uncheck anyone absent or injured today; they stay on the team for next game.</p>
     </div>
   );
 }
@@ -185,8 +206,11 @@ function Setup({ g, onDone, onChange }: { g: LiveGame; onDone: () => void; onCha
         <p className="text-xs text-zinc-500 sm:col-span-4">Optional. These go on the printed scoresheets only and stay on this laptop.</p>
       </div>
       <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <RosterEditor title={g.usName || 'Our team'} roster={draft.us} onChange={us => setDraft(d => ({ ...d, us }))} />
-        <RosterEditor title={g.themName || 'Opponent'} roster={draft.them} onChange={them => setDraft(d => ({ ...d, them }))} />
+        {(['us', 'them'] as const).map(side => (
+          <RosterEditor key={side} title={side === 'us' ? g.usName || 'Our team' : g.themName || 'Opponent'} roster={draft[side]}
+            onChange={r => setDraft(d => ({ ...d, [side]: r }))}
+            extenuating={!!g.extenuating?.[side]} onExtenuating={v => onChange({ ...g, extenuating: { ...g.extenuating, [side]: v } })} />
+        ))}
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button type="button" onClick={finish} disabled={!G.teamLettersLocked(g) || !G.ourTeamReady(g)} className="rounded-lg bg-accent px-6 py-3 text-lg font-semibold text-white disabled:opacity-40">Start scoring</button>
@@ -404,12 +428,12 @@ function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
     togglePlayed: (s, j) => apply(x => G.togglePlayed(x, s, j)),
     addTimeout: (s, c) => apply(x => G.addTimeout(x, s, c)),
     addCoachTech: s => apply(x => G.addCoachTech(x, s)),
+    toggleInjured: (s, j) => apply(x => G.toggleInjured(x, s, j)),
     removeMark: id => apply(x => G.removeMark(x, id)),
   };
   const us = g.usName || 'Our team', them = g.themName || 'Opponent';
   const periods = G.periodCount(g);
   const pp = { us: G.periodPoints(g, 'us'), them: G.periodPoints(g, 'them') };
-  const alerts = G.alerts(g);
   const names = { us, them };
   const short = G.teamLetters(g);
   const arrow = G.possessionArrow(g);
@@ -445,6 +469,7 @@ function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
             </button>
           )}
           <ExportButton g={g} />
+          <StatusBadges g={g} />
           <span className={`ml-auto rounded-full px-2.5 py-1 text-xs font-semibold ${online ? 'bg-emerald-100 text-emerald-900' : 'bg-zinc-200 text-zinc-700'}`}>
             {online ? 'Online' : 'Offline · saving on this laptop'}
           </span>
@@ -453,14 +478,10 @@ function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
             className="rounded-lg bg-accent px-4 py-1.5 font-semibold text-white disabled:opacity-40">{g.submittedAt ? 'Submit again' : 'Submit game'}</button>
         </div>
         {saveFailed && <p role="alert" className="mt-2 rounded bg-red-100 px-2 py-1 text-sm text-red-900">This browser could not save the last change. Keep the paper book going and do not close this tab.</p>}
-        {alerts.length > 0 && (
-          <ul className="mt-2 flex flex-wrap gap-2" aria-live="polite">
-            {alerts.map((a, i) => (
-              <li key={i} className={`rounded px-2 py-1 text-sm font-medium ${a.level === 'stop' ? 'bg-red-100 text-red-900' : a.level === 'warn' ? 'bg-orange-100 text-orange-900' : 'bg-zinc-200 text-zinc-800'}`}>{a.text}</li>
-            ))}
-          </ul>
-        )}
+        <OfficialsBar g={g} onAck={key => apply(x => G.ackAlert(x, key))} />
       </div>
+      <TableCard g={g} onAck={key => apply(x => G.ackAlert(x, key))} />
+      {g.demo && <DemoPanel g={g} apply={apply} />}
 
       <div className="mt-3 flex flex-wrap items-start gap-4">
         <table className="num rounded-xl border border-zinc-200 bg-white text-sm">

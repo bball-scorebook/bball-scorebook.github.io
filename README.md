@@ -75,8 +75,21 @@ foul sends the other team to the line for two shots.
   scorekeeper locks the choice in before scoring starts; each game starts
   unlocked. The letters are saved with the submitted sheet, so the website's PDF
   matches the laptop's. On the PDF, POB entries 1-20 go on the home team's sheet; the visitors' strip holds 21-40.
-- **Team fouls** in the 5th period carry into overtime for the bonus (overtime is
-  an extension of the last period, NFHS). Time-outs fill boxes 1-4 in regulation;
+- **COMSAC playing time** (`src/live/rules.ts`): limits follow the players here today
+  (setup's "Here" checkboxes): 15+ players, 1 first-half period and 3 in the game;
+  11-14, 2 and 3, never the 1st and 3rd; 8-10 (and fewer), 2 and 4, never the 1st and
+  3rd unless extenuating circumstances were explained to the opposing coach (setup
+  checkbox). Overtime counts as the 5th period. An injury ("injured?" on a player's
+  row) takes the player off the roster from the next period, which can relax the
+  limits; fouling out does not. Scoring or fouling marks a player as played.
+  Technicals count toward 5 fouls; 2 technicals eject.
+- **Warnings:** a red bar ("Tell the officials", until "Officials told") for illegal
+  play, foul-outs, ejections and 2 coach technicals; then an orange card ("Done")
+  for the 5th team foul, running clock on/off at a 20-point lead, and the scoreboard
+  arrow. Badges for a running clock and a 15+ second-half lead (no backcourt press);
+  rows turn amber at 4 fouls and red when out; ineligible players show a red ✕.
+  "⚠ Try the warnings" on the live page opens a demo game with buttons for each.
+- **Team fouls** reset every period, overtime included (COMSAC 6e). Time-outs fill boxes 1-4 in regulation;
   the shaded 5th box is for overtime only. Clicking a time-out box opens the same
   clock wheels as a jump ball to record the time left; the scoresheet shows the
   period on the first line (1P) and the time on the second (2:41); overtime
