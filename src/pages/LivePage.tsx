@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { LiveGame, Period, RosterEntry, Side } from '../live/game.ts';
 import * as G from '../live/game.ts';
@@ -129,6 +129,26 @@ function RosterEditor({ title, roster, onChange, extenuating, onExtenuating }: {
   // COMSAC playing-time limits depend on the players here today.
   const here = new Set(rows.filter(r => r.jersey && !r.absent).map(r => r.jersey)).size;
   const tier = tierFor(here, extenuating);
+  // Keyboard entry: Enter in No. jumps to Name; Enter in Name goes to the next
+  // row's No. (adding a row at the end). Focus waits for the new row to render.
+  const tableRef = useRef<HTMLTableElement>(null);
+  const focusNext = useRef<{ row: number; field: 'jersey' | 'name' } | null>(null);
+  useEffect(() => {
+    const want = focusNext.current;
+    if (!want) return;
+    const el = tableRef.current?.querySelectorAll<HTMLInputElement>(`input[data-field="${want.field}"]`)[want.row];
+    if (el) { el.focus(); el.select(); focusNext.current = null; }
+  });
+  const addRow = () => { focusNext.current = { row: rows.length, field: 'jersey' }; onChange([...rows, { jersey: '', name: '' }]); };
+  const focusCell = (row: number, field: 'jersey' | 'name') =>
+    tableRef.current?.querySelectorAll<HTMLInputElement>(`input[data-field="${field}"]`)[row]?.focus();
+  const onEnter = (i: number, field: 'jersey' | 'name') => (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (field === 'jersey') focusCell(i, 'name');
+    else if (i === rows.length - 1) addRow();
+    else focusCell(i + 1, 'jersey');
+  };
   return (
     <div className="rounded-xl border border-zinc-200 bg-white p-3">
       <h3 className="font-semibold">{title}</h3>
@@ -139,24 +159,24 @@ function RosterEditor({ title, roster, onChange, extenuating, onExtenuating }: {
           <span>Extenuating circumstances explained to the opposing coach before the game (1st-period players may play the 3rd).</span>
         </label>
       )}
-      <table className="text-sm">
+      <table ref={tableRef} className="text-sm">
         <thead className="text-xs text-zinc-500"><tr><th className="pr-2 text-left font-medium" title="Uncheck anyone absent or injured today">Here</th><th className="pr-2 text-left font-medium">No.</th><th className="text-left font-medium">Name (stays on this laptop)</th><th /></tr></thead>
         <tbody>
           {rows.map((r, i) => (
             <tr key={i} className={r.absent ? 'text-zinc-400' : ''}>
               <td className="py-0.5 pr-2 text-center"><input type="checkbox" aria-label={`#${r.jersey || 'new'} here today`} checked={!r.absent}
                 onChange={e => set(i, { absent: !e.target.checked })} /></td>
-              <td className="py-0.5 pr-2"><input aria-label="Jersey number" value={r.jersey} inputMode="numeric" maxLength={2}
-                onChange={e => set(i, { jersey: e.target.value.replace(/\D/g, '') })} className="w-14 rounded-md border border-zinc-300 px-2 py-1 text-right font-semibold" /></td>
-              <td className="py-0.5"><input aria-label="Player name" value={r.name} maxLength={40} onChange={e => set(i, { name: e.target.value })}
-                onKeyDown={e => { if (e.key === 'Enter' && i === rows.length - 1) onChange([...rows, { jersey: '', name: '' }]); }}
+              <td className="py-0.5 pr-2"><input aria-label="Jersey number" data-field="jersey" value={r.jersey} inputMode="numeric" maxLength={2}
+                onChange={e => set(i, { jersey: e.target.value.replace(/\D/g, '') })} onKeyDown={onEnter(i, 'jersey')} className="w-14 rounded-md border border-zinc-300 px-2 py-1 text-right font-semibold" /></td>
+              <td className="py-0.5"><input aria-label="Player name" data-field="name" value={r.name} maxLength={40} onChange={e => set(i, { name: e.target.value })}
+                onKeyDown={onEnter(i, 'name')}
                 className="w-48 rounded-md border border-zinc-300 px-2 py-1" /></td>
               <td><button type="button" aria-label="Remove player" onClick={() => onChange(rows.filter((_, j) => j !== i))} className="px-2 text-zinc-400 hover:text-red-700">✕</button></td>
             </tr>
           ))}
         </tbody>
       </table>
-      <button type="button" onClick={() => onChange([...rows, { jersey: '', name: '' }])} className="mt-2 text-sm font-semibold text-accent underline">Add player</button>
+      <button type="button" onClick={addRow} className="mt-2 text-sm font-semibold text-accent underline">Add player</button>
       {dup && <p className="mt-1 text-xs text-red-700">Each number can be used once; duplicates are dropped.</p>}
       <p className="mt-1 text-xs text-zinc-500">Uncheck anyone absent or injured today; they stay on the team for next game.</p>
     </div>
