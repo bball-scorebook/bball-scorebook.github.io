@@ -207,10 +207,12 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   const tBoxes: [number, number, number][] = [[tx, y - 2 * RH, tw], [tx + tw, y - 2 * RH, tw], [tx, y - 3 * RH, 2 * tw]];
   tBoxes.slice(0, coachT).forEach(([bx, by, bw]) => p.slash(bx, by, bw, RH));
 
-  // Running score: slash every number reached
+  // Running score: slash only the totals the team reached, as a scorer does:
+  // a basket from 0 slashes 2, a three from 2 slashes 5, a free throw from 5 slashes 6.
   const labw = 40, gw = (XR - GX - labw) / 30;
   const total = G.score(g, side);
-  for (let n = 1; n <= Math.min(90, total); n++) {
+  for (const n of runningTotals(g, side)) {
+    if (n < 1 || n > 90) continue;
     const r = Math.floor((n - 1) / 30), k = (n - 1) % 30;
     p.slash(GX + labw + k * gw, y - (r + 1) * RH, gw, RH);
   }
@@ -223,16 +225,21 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   [0, 1, 2, 3].forEach((pi, i) => { if (played(pi)) p.write(GX + (i + 1) * sw - 6, y - 4 * RH + 4.5, String(cum[pi]), 9, true, 'right'); });
   p.write(GX + 5 * sw - 6, y - 4 * RH + 4.5, String(total), 9, true, 'right');
 
-  // POB strip: possession entries in order, heavy line at each new period
+  // POB strip: one strip for the game. Entries 1-20 go on the home team's sheet;
+  // the visitors' sheet holds only the spillover, entries 21-40. Each box reads
+  // like "1P - 4:00", with the in-bounding team's letter in the small section.
   const pl = 30, bw = (XR - X0 - pl) / 10, lw = 18;
   const short = { us: initial(g.usName, 'U'), them: initial(g.themName, 'T') };
   if (short.us === short.them) { short.us = 'U'; short.them = 'T'; }
-  G.possessionEntries(g).slice(0, 20).forEach((e, i, all) => {
+  const entries = G.possessionEntries(g);
+  pobForSheet(g, side).forEach((e, i) => {
     const r = Math.floor(i / 10), k = i % 10, bx = X0 + pl + k * bw, ry = Y5 - (r + 1) * PR;
     p.write(bx + lw / 2, ry + 5.5, short[e.side], 9, true, 'center');
-    p.write(bx + lw + (bw - lw) / 2, ry + 5.5, e.clock, 9, true, 'center');
-    if (i > 0 && all[i - 1].period !== e.period) { p.pen(2.4); p.line(bx + 1.2, ry, bx + 1.2, ry + PR, 2.4); p.unpen(); }
+    p.write(bx + lw + (bw - lw) / 2, ry + 5.5, `${periodTag(e.period)} - ${e.clock}`, 8.5, true, 'center');
   });
+  if (side !== homeSide(g) && entries.length > 40) {
+    p.text(XR, 6, `${entries.length - 40} more possession entries not shown (the two strips hold 40).`, 6, false, LBL, 'right');
+  }
 
   // Player rows
   const roster = g.rosters[side].slice(0, N);
@@ -300,6 +307,21 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
 }
 
 const initial = (name: string, fallback: string) => (name.trim().split(/\s+/).at(-1)?.[0] ?? fallback).toUpperCase();
+
+/** "1P" ... "5P", or "OT". */
+export const periodTag = (p: Period) => (p === 5 ? 'OT' : `${p + 1}P`);
+
+/** The home team's sheet carries the first 20 POB entries. */
+export const homeSide = (g: Pick<LiveGame, 'site'>): Side => (g.site === 'home' ? 'us' : 'them');
+
+/** The POB entries drawn on a team's sheet: 1-20 on the home sheet, 21-40 on the visitors'. */
+export const pobForSheet = (g: LiveGame, side: Side) => {
+  const entries = G.possessionEntries(g);
+  return side === homeSide(g) ? entries.slice(0, 20) : entries.slice(20, 40);
+};
+
+/** Each total a team reached, in order: the numbers a scorer slashes in the running score. */
+export const runningTotals = (g: LiveGame, side: Side): number[] => G.runningScore(g, side).map(r => r.total);
 
 /** Build the two-page PDF (our team, then the opponent). */
 export async function scoresheetPdf(g: LiveGame, opts: SheetOptions): Promise<JsPDF> {
