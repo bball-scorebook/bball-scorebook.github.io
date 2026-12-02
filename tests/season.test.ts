@@ -99,6 +99,18 @@ test('per-period rates and foul trouble', () => {
   assert.equal(p.foulTroubleGames, 1);
 });
 
+test('per-period rates skip games without periods played (older-book scans)', () => {
+  const season: Season = { id: 's', label: 's', games: [
+    game('g1', 'home', [line('7', { fg2: 4, periods: 2, fouls: 2 })], 1),
+    game('g2', 'home', [line('7', { fg2: 5, periods: 0, fouls: 3 })], 1),
+  ] };
+  const [p] = playerTotals(season, 'single', []);
+  assert.equal(p.games, 2);
+  assert.equal(p.points, 18);
+  assert.equal(p.pointsPerPeriod, 8 / 2, 'only the game with periods recorded');
+  assert.equal(p.foulsPerPeriod, 1);
+});
+
 test('game log joins home and away numbers, oldest first', () => {
   const season: Season = { id: 's', label: 's', games: [
     game('g2', 'away', [line('21', { fg2: 1 })], 1, { date: '2027-01-09' }),

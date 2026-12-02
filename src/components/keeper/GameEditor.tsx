@@ -4,6 +4,12 @@ import { linePoints } from '../../stats/season.ts';
 import { checkGame } from '../../stats/validate.ts';
 import { applyScan, blankLine, blankPeriods, blankTotals, draftToGame, type Draft } from '../../scan/draft.ts';
 import { scanPage } from '../../scan/api.ts';
+import type { BookLayout } from '../../scan/extraction.ts';
+
+const LAYOUT_KEY = 'scorebook-scan-layout';
+const savedLayout = (): BookLayout => {
+  try { return localStorage.getItem(LAYOUT_KEY) === 'older' ? 'older' : 'current'; } catch { return 'current'; }
+};
 
 const toInt = (s: string) => {
   const v = Number.parseInt(s, 10);
@@ -106,6 +112,11 @@ export function GameEditor({ initial, title, onSave, onCancel }: {
   const [busy, setBusy] = useState<'ours' | 'opp' | 'save' | null>(null);
   const [error, setError] = useState('');
   const [override, setOverride] = useState(false);
+  const [layout, setLayoutState] = useState<BookLayout>(savedLayout);
+  const setLayout = (l: BookLayout) => {
+    setLayoutState(l);
+    try { localStorage.setItem(LAYOUT_KEY, l); } catch { /* remembered for this visit only */ }
+  };
 
   const issues = useMemo(() => checkGame({ id: 'draft', ...draftToGame(d) }), [d]);
   const errors = issues.filter(i => i.level === 'error');
@@ -114,7 +125,7 @@ export function GameEditor({ initial, title, onSave, onCancel }: {
   const scan = async (file: File, which: 'ours' | 'opp') => {
     setBusy(which); setError('');
     try {
-      const result = await scanPage(file);
+      const result = await scanPage(file, layout);
       const applied = applyScan(d, result, which);
       setD(applied.draft);
       setNotes(n => [...n.filter(x => !x.startsWith(which === 'ours' ? 'Our team' : 'Opponent')), ...applied.notes]);
@@ -172,6 +183,27 @@ export function GameEditor({ initial, title, onSave, onCancel }: {
           </fieldset>
         </div>
       </Section>
+
+      {!d.sheet && (
+        <fieldset className="rounded-xl border border-zinc-200 bg-white px-4 py-3 text-sm">
+          <legend className="px-1 font-semibold text-zinc-700">Photos come from</legend>
+          <div className="flex flex-wrap gap-2">
+            {([['current', 'Norup scorebook (5 periods)'], ['older', 'Older book (4 quarters)']] as const).map(([v, label]) => (
+              <label key={v} className={`cursor-pointer rounded-md border px-3 py-1.5 font-medium ${layout === v ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300'}`}>
+                <input type="radio" name="layout" value={v} checked={layout === v} onChange={() => setLayout(v)} className="sr-only" />
+                {label}
+              </label>
+            ))}
+          </div>
+          {layout === 'older' && (
+            <p className="mt-2 text-xs text-zinc-600">
+              Reads the marks in the period columns: 2 and 3 for baskets, a filled dot for a made free throw, a circled X for a miss.
+              The line drawn in the 2ND QTR column splits periods 2 and 3; 3RD QTR is period 4 and 4TH QTR is period 5.
+              Periods played is not read. The 5th-period team fouls come from the tally at the bottom of the page.
+            </p>
+          )}
+        </fieldset>
+      )}
 
       <Section title="Our team" aside={<ScanButton label="Scan our page" busy={busy === 'ours'} onFile={f => scan(f, 'ours')} />}>
         <div className="overflow-x-auto">

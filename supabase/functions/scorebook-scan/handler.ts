@@ -4,6 +4,13 @@
 // numbers for the scorekeeper to review. Only signed-in scorebook editors may
 // call it. The photo is sent to OpenAI with store:false and is not saved here.
 import { PAGE_SCAN_SCHEMA, SCAN_INSTRUCTIONS, parsePageScan } from '../_shared/pageScan.ts';
+import { OLDER_PAGE_SCAN_SCHEMA, OLDER_SCAN_INSTRUCTIONS, parseOlderPageScan } from '../_shared/olderPageScan.ts';
+
+/** Which paper book the photo comes from: the Norup book (default) or the older 4-quarter book. */
+const LAYOUTS = {
+  current: { instructions: SCAN_INSTRUCTIONS, schema: PAGE_SCAN_SCHEMA, name: 'scorebook_page_v1', parse: parsePageScan },
+  older: { instructions: OLDER_SCAN_INSTRUCTIONS, schema: OLDER_PAGE_SCAN_SCHEMA, name: 'scorebook_older_page_v1', parse: parseOlderPageScan },
+} as const;
 
 // deno-lint-ignore no-explicit-any
 type Factory = (url: string, key: string, options: any) => any;
@@ -45,7 +52,9 @@ export function scanHandler(env: (name: string) => string | undefined, createCli
 
       const length = Number(request.headers.get('content-length') ?? '0');
       if (length > MAX_IMAGE_BYTES * 1.4 + 2048) return reply({ error: 'Photo is too large. Try again; the app shrinks photos before sending.' }, 413);
-      const body = await request.json().catch(() => null) as { image?: unknown; mime?: unknown } | null;
+      const body = await request.json().catch(() => null) as { image?: unknown; mime?: unknown; layout?: unknown } | null;
+      const layout = body?.layout === 'older' ? 'older' : 'current';
+      const book = LAYOUTS[layout];
       const mime = typeof body?.mime === 'string' ? body.mime : '';
       const image = typeof body?.image === 'string' ? body.image : '';
       if (!MIME.includes(mime) || !image || !/^[A-Za-z0-9+/]+=*$/.test(image)) return reply({ error: 'Send one JPEG, PNG or WebP photo.' }, 400);
@@ -65,11 +74,11 @@ export function scanHandler(env: (name: string) => string | undefined, createCli
           input: [{
             role: 'user',
             content: [
-              { type: 'input_text', text: SCAN_INSTRUCTIONS },
+              { type: 'input_text', text: book.instructions },
               { type: 'input_image', image_url: `data:${mime};base64,${image}`, detail: 'high' },
             ],
           }],
-          text: { format: { type: 'json_schema', name: 'scorebook_page_v1', strict: true, schema: PAGE_SCAN_SCHEMA } },
+          text: { format: { type: 'json_schema', name: book.name, strict: true, schema: book.schema } },
         }),
         signal: AbortSignal.timeout(45000),
       });
@@ -90,7 +99,7 @@ export function scanHandler(env: (name: string) => string | undefined, createCli
       if (json?.status !== 'completed' || !text) return reply({ error: 'OpenAI did not finish reading the photo. Try again.' }, 502);
       let parsed: unknown;
       try { parsed = JSON.parse(text); } catch { return reply({ error: 'OpenAI returned something unreadable. Try again.' }, 502); }
-      return reply({ scan: parsePageScan(parsed), model });
+      return reply({ layout, scan: book.parse(parsed), model });
     } catch {
       return reply({ error: 'Something went wrong reading the photo. Try again.' }, 500);
     }

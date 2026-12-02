@@ -34,6 +34,13 @@ foul sends the other team to the line for two shots.
 - **add a game**: photograph our page (and optionally the opponent's); the photo is
   read by OpenAI through the `scorebook-scan` Supabase function; review the numbers
   with the scoresheet checks from `src/stats/validate.ts`, correct, and save;
+- **older 4-quarter book** (games kept before the Norup book): pick "Older book" above
+  the scan buttons (remembered on that device). Points come from the marks in the period
+  columns (2, 3; a filled dot = made free throw, a circled X = missed), because the scoring
+  summary is usually blank there. The hand-drawn line in the 2ND QTR column splits periods
+  2 and 3; 3RD QTR = period 4, 4TH QTR = period 5. Team fouls: rows 1st-4th Q = periods
+  1-4, the tally at the bottom = period 5. Quarters played is not read, so periods played
+  stays 0 (points and fouls per period then count only games where it was recorded);
 - edit or delete games.
 
 ## Live scoring

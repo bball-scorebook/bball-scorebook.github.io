@@ -1,5 +1,5 @@
 import type { Game, PeriodLine, PlayerLine, Site, TeamTotals } from '../stats/types.ts';
-import { sideFromScan, type PageScan } from './extraction.ts';
+import { sideFromResult, type ScanResult } from './extraction.ts';
 import type { SheetRecord } from '../live/game.ts';
 
 /** The editable game on the scorekeeper's review screen. */
@@ -54,9 +54,9 @@ export function draftToGame(d: Draft): Omit<Game, 'id'> {
 }
 
 /** Fill the draft from one scanned page. Returns notes about anything to double-check. */
-export function applyScan(d: Draft, scan: PageScan, which: 'ours' | 'opp'): { draft: Draft; notes: string[] } {
-  const { side, notes } = sideFromScan(scan, which === 'ours' ? 'Our team' : 'Opponent');
-  const date = d.date || scan.date || '';
+export function applyScan(d: Draft, result: ScanResult, which: 'ours' | 'opp'): { draft: Draft; notes: string[] } {
+  const { side, notes } = sideFromResult(result, which === 'ours' ? 'Our team' : 'Opponent');
+  const date = d.date || (result.layout === 'current' ? result.scan.date : null) || '';
   if (which === 'ours') {
     return { draft: { ...d, date, ourScore: side.score, players: side.players, ourPeriods: side.periods ?? null }, notes };
   }

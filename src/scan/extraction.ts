@@ -1,6 +1,7 @@
 import { TEAM_FOUL_BOXES, type PeriodLine, type PlayerLine, type TeamTotals } from '../stats/types.ts';
 import { linePoints } from '../stats/season.ts';
 import type { PageScan } from '../../supabase/functions/_shared/pageScan.ts';
+import { OLDER_PERIOD_KEYS, type OlderPageScan } from '../../supabase/functions/_shared/olderPageScan.ts';
 
 /**
  * Turning a scanned page into a draft game for the scorekeeper to review.
@@ -9,6 +10,13 @@ import type { PageScan } from '../../supabase/functions/_shared/pageScan.ts';
  */
 export { PAGE_SCAN_SCHEMA, SCAN_INSTRUCTIONS, parsePageScan, MAX_TEAM_FOULS } from '../../supabase/functions/_shared/pageScan.ts';
 export type { PageScan, ScannedPlayer } from '../../supabase/functions/_shared/pageScan.ts';
+export { OLDER_PAGE_SCAN_SCHEMA, OLDER_SCAN_INSTRUCTIONS, parseOlderPageScan } from '../../supabase/functions/_shared/olderPageScan.ts';
+export type { OlderPageScan, OlderScannedPlayer } from '../../supabase/functions/_shared/olderPageScan.ts';
+
+/** Which paper book a photo came from. */
+export type BookLayout = 'current' | 'older';
+/** What the scan function sends back, tagged with the book it read. */
+export type ScanResult = { layout: 'current'; scan: PageScan } | { layout: 'older'; scan: OlderPageScan };
 
 // ------------------------------------------------------------------ to a draft
 
@@ -74,4 +82,78 @@ export function sideFromScan(scan: PageScan, who: 'Our team' | 'Opponent'): { si
     if (t[k] !== null && t[k] !== totals[k]) notes.push(`${who}: TEAM TOTALS ${k.toUpperCase()} is written as ${t[k]}, but the player rows add up to ${totals[k]}.`);
   }
   return { side: { score, players, totals, ...(periods ? { periods } : {}) }, notes };
+}
+
+// ------------------------------------------------------------------ older 4-quarter book
+
+const PERIOD_LABEL: Record<typeof OLDER_PERIOD_KEYS[number], string> = { p1: 'P1', p2: 'P2', p3: 'P3', p4: 'P4', p5: 'P5', ot: 'OT' };
+
+/**
+ * The older book: points come from the marks in the period columns (2, 3,
+ * filled dot = made free throw, circled X = missed), not the scoring summary,
+ * which is usually blank there. Quarters played is not read, so periods played
+ * stays 0 for the scorekeeper to fill in if known. Nothing is silently fixed:
+ * unread cells become 0 and are listed, and every written total that disagrees
+ * with the marks is noted.
+ */
+export function sideFromOlderScan(scan: OlderPageScan, who: 'Our team' | 'Opponent'): { side: DraftSide; notes: string[] } {
+  const notes: string[] = scan.warnings.map(w => `${who}: ${w}`);
+  notes.push(`${who}: older book — periods played is not read from QUARTERS PLAYED, so it is left at 0. Fill it in by hand if you know it.`);
+  if (!scan.secondQuarterSplit) notes.push(`${who}: no line splits the 2ND QTR column, so all of its marks were put in period 2. Check periods 2 and 3.`);
+  const periodPoints = OLDER_PERIOD_KEYS.map(() => 0);
+  const players: PlayerLine[] = [];
+  for (const p of scan.players) {
+    const jersey = (p.jersey ?? '').replace(/\D/g, '');
+    if (!jersey) { notes.push(`${who}: a player row with no readable jersey number was skipped.`); continue; }
+    const unread: string[] = [];
+    let fg2 = 0, fg3 = 0, ftm = 0, fta = 0;
+    OLDER_PERIOD_KEYS.forEach((k, i) => {
+      const c = p.periods[k];
+      if (c.twos === null || c.threes === null || c.ftMade === null || c.ftMissed === null) unread.push(PERIOD_LABEL[k]);
+      const t = z(c.twos), th = z(c.threes), m = z(c.ftMade), x = z(c.ftMissed);
+      fg2 += t; fg3 += th; ftm += m; fta += m + x;
+      periodPoints[i] += t * 2 + th * 3 + m;
+    });
+    if (unread.length) notes.push(`${who} #${jersey}: could not read every mark in ${unread.join(', ')}; unread marks set to 0.`);
+    if (p.personalFouls === null) notes.push(`${who} #${jersey}: could not read personal fouls; set to 0.`);
+    const line: PlayerLine = { jersey, periods: 0, fouls: z(p.personalFouls), techs: z(p.technicals), fg2, fg3, fta, ftm };
+    if (p.writtenPoints !== null && p.writtenPoints !== linePoints(line)) {
+      notes.push(`${who} #${jersey}: TP is written as ${p.writtenPoints}, but the marks in the period columns make ${linePoints(line)}.`);
+    }
+    const s = p.summary;
+    const fromMarks = { fg2, fg3, fta, ftm };
+    for (const k of ['fg2', 'fg3', 'fta', 'ftm'] as const) {
+      if (s[k] !== null && s[k] !== fromMarks[k]) notes.push(`${who} #${jersey}: the scoring summary says ${k.toUpperCase()} ${s[k]}, but the period marks make ${fromMarks[k]}.`);
+    }
+    players.push(line);
+  }
+
+  const lineSum = players.reduce((s, l) => s + linePoints(l), 0);
+  const score = scan.finalScore ?? scan.runningScore ?? scan.teamTotalPoints ?? lineSum;
+  if (scan.finalScore === null) notes.push(`${who}: FINAL SCORE box not read; using ${score}.`);
+  if (scan.runningScore !== null && scan.finalScore !== null && scan.runningScore !== scan.finalScore) {
+    notes.push(`${who}: running score reaches ${scan.runningScore}, but FINAL SCORE says ${scan.finalScore}.`);
+  }
+  if (scan.teamTotalPoints !== null && scan.teamTotalPoints !== lineSum) {
+    notes.push(`${who}: TEAM TOTALS TP is written as ${scan.teamTotalPoints}, but the period marks make ${lineSum}.`);
+  }
+
+  const teamFouls = scan.teamFoulsByPeriod.slice(0, 5).map((v, i) => Math.min(i < 4 ? 5 : TEAM_FOUL_BOXES, z(v)));
+  if (scan.teamFoulsByPeriod[4] === null) notes.push(`${who}: no 5th-period team-foul tally found at the bottom of the page; set to 0.`);
+  scan.teamFoulsByPeriod.slice(0, 4).forEach((v, i) => { if (v === null) notes.push(`${who}: team fouls for period ${i + 1} not read; set to 0.`); });
+  // Overtime appears only when the OVERTIME column has marks; its team fouls aren't on this sheet, so 0.
+  const overtime = periodPoints[5] > 0;
+  const periods: PeriodLine = { points: overtime ? periodPoints : periodPoints.slice(0, 5), teamFouls: overtime ? [...teamFouls, 0] : teamFouls };
+
+  const totals: TeamTotals = {
+    fg2: players.reduce((s, l) => s + l.fg2, 0), fg3: players.reduce((s, l) => s + l.fg3, 0),
+    fta: players.reduce((s, l) => s + l.fta, 0), ftm: players.reduce((s, l) => s + l.ftm, 0),
+    fouls: players.reduce((s, l) => s + l.fouls, 0), techs: players.reduce((s, l) => s + l.techs, 0),
+  };
+  return { side: { score, players, totals, periods }, notes };
+}
+
+/** Either book's scan, as one team's draft numbers plus notes. */
+export function sideFromResult(result: ScanResult, who: 'Our team' | 'Opponent'): { side: DraftSide; notes: string[] } {
+  return result.layout === 'older' ? sideFromOlderScan(result.scan, who) : sideFromScan(result.scan, who);
 }

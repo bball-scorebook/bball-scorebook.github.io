@@ -59,9 +59,9 @@ export interface PlayerTotals {
   readonly points: number;
   readonly ftPct: number | null;
   readonly ppg: number;
-  /** Points per period played, or null if no periods were recorded. */
+  /** Points per period played (only games where periods played was recorded), or null if none were. */
   readonly pointsPerPeriod: number | null;
-  /** Personal fouls per period played, or null if no periods were recorded. */
+  /** Personal fouls per period played (only games where periods played was recorded), or null if none were. */
   readonly foulsPerPeriod: number | null;
   /** Games in which the player had 4 or more personal fouls. */
   readonly foulTroubleGames: number;
@@ -71,12 +71,15 @@ export interface PlayerTotals {
 export const FOUL_TROUBLE = 4;
 
 export function playerTotals(season: Season, mode: JerseyMode, links: readonly PlayerLink[]): PlayerTotals[] {
-  const acc = new Map<string, { id: PlayerIdentity; gameIds: Set<string>; trouble: number; s: Omit<PlayerLine, 'jersey'> }>();
+  // perPeriod: points and fouls from games where periods played was recorded
+  // (older-book scans leave it at 0), so per-period rates aren't inflated.
+  const acc = new Map<string, { id: PlayerIdentity; gameIds: Set<string>; trouble: number; s: Omit<PlayerLine, 'jersey'>; perPeriod: { points: number; fouls: number } }>();
   for (const game of season.games) {
     for (const line of game.players) {
       if (!playedIn(line)) continue;
       const id = identify(line.jersey, game.site, mode, links);
-      const cur = acc.get(id.key) ?? { id, gameIds: new Set<string>(), trouble: 0, s: { periods: 0, fouls: 0, techs: 0, fg2: 0, fg3: 0, fta: 0, ftm: 0 } };
+      const cur = acc.get(id.key) ?? { id, gameIds: new Set<string>(), trouble: 0, s: { periods: 0, fouls: 0, techs: 0, fg2: 0, fg3: 0, fta: 0, ftm: 0 }, perPeriod: { points: 0, fouls: 0 } };
+      if (line.periods > 0) cur.perPeriod = { points: cur.perPeriod.points + linePoints(line), fouls: cur.perPeriod.fouls + line.fouls };
       cur.gameIds.add(game.id);
       if (line.fouls >= FOUL_TROUBLE) cur.trouble++;
       cur.s = {
@@ -86,13 +89,13 @@ export function playerTotals(season: Season, mode: JerseyMode, links: readonly P
       acc.set(id.key, cur);
     }
   }
-  return [...acc.values()].map(({ id, gameIds, trouble, s }) => {
+  return [...acc.values()].map(({ id, gameIds, trouble, s, perPeriod }) => {
     const points = linePoints(s);
     return {
       key: id.key, label: id.label, sortNumber: id.sortNumber, games: gameIds.size, ...s, points,
       ftPct: ftPct(s.ftm, s.fta), ppg: points / gameIds.size,
-      pointsPerPeriod: s.periods > 0 ? points / s.periods : null,
-      foulsPerPeriod: s.periods > 0 ? s.fouls / s.periods : null,
+      pointsPerPeriod: s.periods > 0 ? perPeriod.points / s.periods : null,
+      foulsPerPeriod: s.periods > 0 ? perPeriod.fouls / s.periods : null,
       foulTroubleGames: trouble,
     };
   });

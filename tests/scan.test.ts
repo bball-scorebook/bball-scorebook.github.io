@@ -121,6 +121,7 @@ test('function: extra allowed origins can be configured for testing', async () =
 });
 
 import { applyScan, blankDraft, draftToGame } from '../src/scan/draft.ts';
+import { linePoints } from '../src/stats/season.ts';
 import { checkGame } from '../src/stats/validate.ts';
 
 test('scanning both pages fills a draft that passes the scoresheet checks', () => {
@@ -132,8 +133,8 @@ test('scanning both pages fills a draft that passes the scoresheet checks', () =
     runningScore: 9,
   });
   let d = blankDraft('');
-  d = applyScan(d, ours, 'ours').draft;
-  d = applyScan(d, theirs, 'opp').draft;
+  d = applyScan(d, { layout: 'current', scan: ours }, 'ours').draft;
+  d = applyScan(d, { layout: 'current', scan: theirs }, 'opp').draft;
   const g = { id: 'new', ...draftToGame({ ...d, opponent: 'Eastview' }) };
   assert.equal(g.date, '2027-01-08', 'date taken from the sheet when not typed');
   assert.equal(g.ourScore, 13);
@@ -157,6 +158,110 @@ test('the scan function only imports files it can bundle', () => {
     const code = readFileSync(new URL(`../supabase/functions/scorebook-scan/${f}`, import.meta.url), 'utf8');
     for (const m of code.matchAll(/from '(\.[^']+)'/g)) assert.ok(!m[1].startsWith('../../'), `${f} imports ${m[1]} from outside supabase/functions`);
   }
-  const shared = readFileSync(new URL('../supabase/functions/_shared/pageScan.ts', import.meta.url), 'utf8');
-  assert.doesNotMatch(shared, /from '/, 'the shared scan file imports nothing');
+  for (const f of ['pageScan.ts', 'olderPageScan.ts']) {
+    const shared = readFileSync(new URL(`../supabase/functions/_shared/${f}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(shared, /from '/, `the shared scan file ${f} imports nothing`);
+  }
+});
+
+// ------------------------------------------------------------------ older 4-quarter book
+
+import { parseOlderPageScan, sideFromOlderScan, OLDER_PAGE_SCAN_SCHEMA, type OlderPageScan } from '../src/scan/extraction.ts';
+
+type Marks = Partial<Record<'p1' | 'p2' | 'p3' | 'p4' | 'p5' | 'ot', [number, number, number, number]>>;
+const oldRow = (jersey: string, marks: Marks, writtenPoints: number | null, fouls = 0) => {
+  const cell = (m?: [number, number, number, number]) => ({ twos: m?.[0] ?? 0, threes: m?.[1] ?? 0, ftMade: m?.[2] ?? 0, ftMissed: m?.[3] ?? 0 });
+  return {
+    jersey, personalFouls: fouls, technicals: 0,
+    periods: { p1: cell(marks.p1), p2: cell(marks.p2), p3: cell(marks.p3), p4: cell(marks.p4), p5: cell(marks.p5), ot: cell(marks.ot) },
+    summary: { fg2: null, fg3: null, fta: null, ftm: null }, writtenPoints,
+  };
+};
+
+/** Ben's older-book page (Norup, final 31): marks as written, [2s, 3s, FT made, FT missed]. */
+const norupPage = (over: Partial<OlderPageScan> = {}): OlderPageScan => ({
+  players: [
+    oldRow('2', { p3: [1, 0, 0, 0] }, 2),
+    oldRow('3', {}, 0, 3),
+    oldRow('4', { p3: [1, 0, 0, 0] }, 2),
+    oldRow('14', { p1: [1, 0, 0, 0], p4: [1, 0, 1, 1], p5: [0, 1, 0, 0] }, 8, 1),
+    oldRow('20', { p3: [1, 0, 0, 0] }, 2, 1),
+    oldRow('23', { p2: [3, 0, 0, 0], p3: [0, 0, 1, 1] }, 7, 3),
+    oldRow('32', { p4: [1, 0, 0, 0], p5: [1, 0, 0, 0] }, 4, 2),
+    oldRow('35', { p5: [1, 0, 0, 0] }, 2, 1),
+    oldRow('43', { p4: [1, 0, 0, 0] }, 2, 2),
+    oldRow('50', { p5: [1, 0, 0, 0] }, 2),
+  ],
+  secondQuarterSplit: true, finalScore: 31, teamTotalPoints: 31, runningScore: 31,
+  teamFoulsByPeriod: [3, 2, 1, 1, 7], warnings: [],
+  ...over,
+});
+
+test('older book: points, free throws and period scores come from the period marks', () => {
+  const { side, notes } = sideFromOlderScan(norupPage(), 'Our team');
+  assert.equal(notes.length, 1, notes.join('\n'));
+  assert.match(notes[0], /periods played is not read/);
+  assert.equal(side.score, 31);
+  assert.deepEqual(side.periods?.points, [2, 6, 7, 7, 9], 'no overtime column used, so 5 periods');
+  assert.deepEqual(side.periods?.teamFouls, [3, 2, 1, 1, 7], '5th period from the tally');
+  const p14 = side.players.find(l => l.jersey === '14')!;
+  assert.deepEqual({ fg2: p14.fg2, fg3: p14.fg3, fta: p14.fta, ftm: p14.ftm, periods: p14.periods }, { fg2: 2, fg3: 1, fta: 2, ftm: 1, periods: 0 });
+  assert.equal(side.players.reduce((s, l) => s + linePoints(l), 0), 31);
+});
+
+test('older book: disagreements with what was written are noted, never fixed', () => {
+  const p = norupPage({ secondQuarterSplit: false, runningScore: 33, teamFoulsByPeriod: [3, 2, 1, 1, null] });
+  p.players[3] = { ...p.players[3], writtenPoints: 9, summary: { fg2: 3, fg3: null, fta: null, ftm: null } };
+  p.players[0] = { ...p.players[0], periods: { ...p.players[0].periods, p3: { twos: null, threes: 0, ftMade: 0, ftMissed: 0 } } };
+  const { side, notes } = sideFromOlderScan(p, 'Our team');
+  const all = notes.join('\n');
+  assert.match(all, /no line splits the 2ND QTR column/);
+  assert.match(all, /running score reaches 33, but FINAL SCORE says 31/);
+  assert.match(all, /#14: TP is written as 9, but the marks .* make 8/);
+  assert.match(all, /#14: the scoring summary says FG2 3, but the period marks make 2/);
+  assert.match(all, /#2: could not read every mark in P3/);
+  assert.match(all, /no 5th-period team-foul tally/);
+  assert.match(all, /TEAM TOTALS TP is written as 31, but the period marks make 29/);
+  assert.equal(side.score, 31, 'the final score box is used as written');
+});
+
+test('older book: overtime marks add a 6th period', () => {
+  const p = norupPage();
+  p.players[1] = oldRow('3', { ot: [1, 0, 0, 0] }, 2, 3);
+  assert.deepEqual(sideFromOlderScan(p, 'Our team').side.periods?.points, [2, 6, 7, 7, 9, 2]);
+});
+
+test('older book: a scanned game fills a draft that passes the checks', () => {
+  let d = blankDraft('2026-11-20');
+  d = applyScan(d, { layout: 'older', scan: norupPage() }, 'ours').draft;
+  const g = { id: 'new', ...draftToGame({ ...d, opponent: 'Eastview', oppScore: 20 }) };
+  assert.equal(g.ourScore, 31);
+  assert.deepEqual(checkGame(g).filter(i => i.level === 'error'), []);
+});
+
+test('older book: model output is cleaned and the schema has no name field', () => {
+  const s = parseOlderPageScan({
+    players: [{ jersey: '12', name: 'Ben', personalFouls: 9, periods: { p1: { twos: 2, threes: 0, ftMade: -1, ftMissed: 0 } } }],
+    teamFoulsByPeriod: [6, 2, 1, 1, 12], finalScore: 31,
+  });
+  assert.ok(!('name' in s.players[0]));
+  assert.equal(s.players[0].personalFouls, null);
+  assert.equal(s.players[0].periods.p1.ftMade, null);
+  assert.equal(s.players[0].periods.p5.twos, null, 'missing cells are unread, not zero');
+  assert.deepEqual(s.teamFoulsByPeriod, [null, 2, 1, 1, null], 'periods 1-4 have 5 boxes; the tally caps at 10');
+  assert.doesNotMatch(JSON.stringify(OLDER_PAGE_SCAN_SCHEMA), /"name"/);
+});
+
+test('function: layout "older" sends the older-book instructions and schema', async () => {
+  let sent: any;
+  const fetcher = (async (_url: string, init: RequestInit) => { sent = JSON.parse(String(init.body)); return (openaiOk(norupPage()) as unknown as () => Promise<Response>)(); }) as unknown as typeof fetch;
+  const res = await scanHandler(env(), fakeClient({}), fetcher)(req({ ...photo, layout: 'older' }));
+  assert.equal(res.status, 200);
+  const json = await res.json() as { layout: string; scan: OlderPageScan };
+  assert.equal(json.layout, 'older');
+  assert.equal(json.scan.players.length, 10);
+  assert.equal(sent.text.format.name, 'scorebook_older_page_v1');
+  assert.match(sent.input[0].content[0].text, /FILLED-IN dot or circle is a MADE free throw/);
+  const plain = await (await scanHandler(env(), fakeClient({}), openaiOk(page()))(req(photo))).json() as { layout: string };
+  assert.equal(plain.layout, 'current', 'no layout means the Norup book');
 });
