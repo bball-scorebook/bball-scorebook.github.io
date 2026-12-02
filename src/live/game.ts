@@ -67,7 +67,55 @@ export interface LiveGame {
   coaches?: Record<Side, string>;
   scorer?: string;
   timer?: string;
+  /** How the teams are marked on the POB strip: by color, mascot or school initial. */
+  teamIdBy?: TeamIdBy;
+  /** Each team's color and mascot words, kept for both so switching the choice loses nothing. */
+  teamWords?: Partial<Record<'color' | 'mascot', Record<Side, string>>>;
+  /** Letters saved with a submitted sheet, used when the website rebuilds it. */
+  letters?: Record<Side, string>;
 }
+
+// ------------------------------------------------------------------ team letters
+
+export type TeamIdBy = 'color' | 'mascot' | 'school';
+export const TEAM_ID_CHOICES: { by: TeamIdBy; label: string; example: Record<Side, string> }[] = [
+  { by: 'color', label: 'Color initial', example: { us: 'e.g. Blue', them: 'e.g. White' } },
+  { by: 'mascot', label: 'Mascot initial', example: { us: 'e.g. Knights', them: 'e.g. Hawks' } },
+  { by: 'school', label: 'School initial', example: { us: '', them: '' } },
+];
+
+/** The words the letters come from: the team names for school, otherwise the typed color or mascot. */
+export function teamIdWords(g: LiveGame, by: TeamIdBy): Record<Side, string> {
+  if (by === 'school') return { us: g.usName, them: g.themName };
+  return g.teamWords?.[by] ?? { us: '', them: '' };
+}
+
+export type LetterProblem = 'missing' | 'same';
+
+/**
+ * Pick a letter for each team: the first letter of its word; if both teams start the
+ * same, the initials of each word ("Pine Ridge" -> PR), then the first two letters.
+ * If the words are blank or still match, the strip falls back to H (home) and V (visitors).
+ */
+export function lettersFor(words: Record<Side, string>, site: LiveGame['site']): { letters: Record<Side, string>; problem?: LetterProblem } {
+  const clean = (w: string) => w.toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const options = (w: string) => {
+    const parts = clean(w), joined = parts.join('');
+    return parts.length ? [joined[0], parts.map(x => x[0]).join('').slice(0, 2), joined.slice(0, 2)] : [];
+  };
+  const a = options(words.us), b = options(words.them);
+  const fallback = site === 'home' ? { us: 'H', them: 'V' } : { us: 'V', them: 'H' };
+  if (!a.length || !b.length) return { letters: fallback, problem: 'missing' };
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return { letters: { us: a[i], them: b[i] } };
+  return { letters: fallback, problem: 'same' };
+}
+
+/** The letters shown in each POB box, on the laptop and on the PDF. */
+export function teamLetterInfo(g: LiveGame): { letters: Record<Side, string>; problem?: LetterProblem } {
+  if (!g.teamIdBy && g.letters) return { letters: g.letters };
+  return lettersFor(teamIdWords(g, g.teamIdBy ?? 'school'), g.site);
+}
+export const teamLetters = (g: LiveGame) => teamLetterInfo(g).letters;
 
 /** Minutes in each period: periods 1-3 run 4:00, periods 4-5 run 6:00, overtime 3:00. */
 export const PERIOD_MINUTES = [4, 4, 4, 6, 6, 3] as const;
@@ -387,6 +435,8 @@ export interface SheetRecord {
   themName: string;
   rosters: Record<Side, { jersey: string }[]>;
   marks: Mark[];
+  /** The POB strip's team letters (one or two capital letters or digits). */
+  letters?: Record<Side, string>;
 }
 
 export function toSheetRecord(g: LiveGame): SheetRecord {
@@ -396,6 +446,7 @@ export function toSheetRecord(g: LiveGame): SheetRecord {
     themName: g.themName.trim(),
     rosters: { us: g.rosters.us.map(r => ({ jersey: r.jersey })), them: g.rosters.them.map(r => ({ jersey: r.jersey })) },
     marks: g.marks.map(m => ({ ...m })),
+    letters: teamLetters(g),
   };
 }
 
@@ -432,8 +483,13 @@ export function parseSheetRecord(v: unknown): SheetRecord | undefined {
     themName: typeof v.themName === 'string' ? v.themName.slice(0, 80) : '',
     rosters: { us: roster(v.rosters.us), them: roster(v.rosters.them) },
     marks,
+    ...(validLetters(v.letters) ? { letters: { us: v.letters.us, them: v.letters.them } } : {}),
   };
 }
+
+const validLetters = (v: unknown): v is Record<Side, string> =>
+  isObj(v) && typeof v.us === 'string' && typeof v.them === 'string'
+  && /^[A-Z0-9]{1,2}$/.test(v.us) && /^[A-Z0-9]{1,2}$/.test(v.them) && v.us !== v.them;
 
 /** Rebuild a game for drawing its sheets (no names). */
 export function fromSheetRecord(r: SheetRecord, meta: { id: string; date: string; site: 'home' | 'away' }): LiveGame {
@@ -441,5 +497,6 @@ export function fromSheetRecord(r: SheetRecord, meta: { id: string; date: string
     id: meta.id, createdAt: '', date: meta.date, site: meta.site, usName: r.usName, themName: r.themName,
     rosters: { us: r.rosters.us.map(x => ({ jersey: x.jersey, name: '' })), them: r.rosters.them.map(x => ({ jersey: x.jersey, name: '' })) },
     period: 0, marks: r.marks, nextId: r.marks.reduce((n, m) => Math.max(n, m.id + 1), 1),
+    ...(r.letters ? { letters: r.letters } : {}),
   };
 }

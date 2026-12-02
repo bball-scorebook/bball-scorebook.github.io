@@ -229,8 +229,7 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   // the visitors' sheet holds only the spillover, entries 21-40. Each box reads
   // like "1P - 4:00", with the in-bounding team's letter in the small section.
   const pl = 30, bw = (XR - X0 - pl) / 10, lw = 18;
-  const short = { us: initial(g.usName, 'U'), them: initial(g.themName, 'T') };
-  if (short.us === short.them) { short.us = 'U'; short.them = 'T'; }
+  const short = G.teamLetters(g);
   const entries = G.possessionEntries(g);
   pobForSheet(g, side).forEach((e, i) => {
     const r = Math.floor(i / 10), k = i % 10, bx = X0 + pl + k * bw, ry = Y5 - (r + 1) * PR;
@@ -306,7 +305,6 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   p.text(X0, 14, `Filled in from live scoring · ${team || (side === 'us' ? 'Our team' : 'Opponent')} vs. ${side === 'us' ? g.themName : g.usName}`, 6, false, LBL);
 }
 
-const initial = (name: string, fallback: string) => (name.trim().split(/\s+/).at(-1)?.[0] ?? fallback).toUpperCase();
 
 /** "1P" ... "5P", or "OT". */
 export const periodTag = (p: Period) => (p === 5 ? 'OT' : `${p + 1}P`);

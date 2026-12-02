@@ -113,7 +113,8 @@ end $$;
 
 -- Full click record from live scoring, for the filled-in scoresheets.
 -- Jersey numbers only: rosters hold {jersey} and nothing else, and only known
--- keys are allowed anywhere in the record.
+-- keys are allowed anywhere in the record. "letters" holds the POB strip's
+-- team letters: one or two capital letters or digits per team, nothing else.
 alter table scorebook.games add column if not exists sheet jsonb
   check (sheet is null or jsonb_typeof(sheet) = 'object');
 
@@ -125,7 +126,13 @@ set search_path = ''
 as $$
   select s is null or (
     jsonb_typeof(s) = 'object'
-    and not exists (select 1 from jsonb_object_keys(s) k where k not in ('version', 'usName', 'themName', 'rosters', 'marks'))
+    and not exists (select 1 from jsonb_object_keys(s) k where k not in ('version', 'usName', 'themName', 'rosters', 'marks', 'letters'))
+    and (s->'letters' is null or (
+      jsonb_typeof(s->'letters') = 'object'
+      and not exists (select 1 from jsonb_object_keys(s->'letters') k where k not in ('us', 'them'))
+      and not exists (
+        select 1 from jsonb_each(s->'letters') as l(key, val)
+        where jsonb_typeof(l.val) <> 'string' or (l.val #>> '{}') !~ '^[A-Z0-9]{1,2}$')))
     and (s->'rosters' is null or (
       jsonb_typeof(s->'rosters') = 'object'
       and not exists (select 1 from jsonb_object_keys(s->'rosters') k where k not in ('us', 'them'))

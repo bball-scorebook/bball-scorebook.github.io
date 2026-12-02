@@ -119,4 +119,7 @@ test('a saved game record may hold jersey numbers only', async () => {
   await assert.rejects(insert({ ...ok, rosters: { us: [{ jersey: '12', name: 'Maya' }], them: [] } }), /sheet_jersey_numbers_only/);
   await assert.rejects(insert({ ...ok, coaches: { us: 'Coach R' } }), /sheet_jersey_numbers_only/);
   await assert.rejects(insert({ ...ok, marks: [{ id: 1, side: 'us', period: 0, kind: 'fg', jersey: '12', value: 2, player: 'Maya' }] }), /sheet_jersey_numbers_only/);
+  await insert({ ...ok, letters: { us: 'N', them: 'EV' } });
+  await assert.rejects(insert({ ...ok, letters: { us: 'Norup', them: 'E' } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...ok, letters: { us: 'N', them: 'E', coach: 'R' } }), /sheet_jersey_numbers_only/);
 });

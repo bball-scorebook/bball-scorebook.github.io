@@ -5,7 +5,7 @@ import * as G from '../live/game.ts';
 import { deleteGame, listGames, loadGame, newId, saveGame } from '../live/storage.ts';
 import { practiceGame } from '../live/samples.ts';
 import { TeamPanel, type PanelActions } from '../components/live/TeamPanel.tsx';
-import { PobStrip, PossessionPanel, shortNames } from '../components/live/Possession.tsx';
+import { PobStrip, PossessionPanel } from '../components/live/Possession.tsx';
 import { scoresheetPdf, sheetFileName, warmUpPdf } from '../export/sheetPdf.ts';
 import { shortDate } from '../components/format.ts';
 
@@ -163,6 +163,7 @@ function Setup({ g, onDone, onChange }: { g: LiveGame; onDone: () => void; onCha
           </div>
         </fieldset>
       </div>
+      <TeamLetters g={g} onChange={onChange} />
       <div className="mt-3 grid gap-3 rounded-xl border border-zinc-200 bg-white p-3 sm:grid-cols-4">
         <label className="text-sm"><span className="mb-1 block text-zinc-600">{g.usName || 'Our team'} coach</span>
           <input value={g.coaches?.us ?? ''} maxLength={60} onChange={e => onChange({ ...g, coaches: { us: e.target.value, them: g.coaches?.them ?? '' } })} className="w-full rounded-md border border-zinc-300 px-2 py-1.5" /></label>
@@ -180,6 +181,52 @@ function Setup({ g, onDone, onChange }: { g: LiveGame; onDone: () => void; onCha
       </div>
       <button type="button" onClick={finish} className="mt-5 rounded-lg bg-accent px-6 py-3 text-lg font-semibold text-white">Start scoring</button>
     </main>
+  );
+}
+
+/** Pregame question: how the POB strip marks the two teams. */
+function TeamLetters({ g, onChange }: { g: LiveGame; onChange: (g: LiveGame) => void }) {
+  const by = g.teamIdBy;
+  const info = G.teamLetterInfo(g);
+  const names = { us: g.usName || 'Our team', them: g.themName || 'Opponent' };
+  const choice = G.TEAM_ID_CHOICES.find(c => c.by === by);
+  const setWord = (side: Side, value: string) => {
+    if (by !== 'color' && by !== 'mascot') return;
+    const cur = G.teamIdWords(g, by);
+    onChange({ ...g, teamWords: { ...g.teamWords, [by]: { ...cur, [side]: value } } });
+  };
+  const words = by ? G.teamIdWords(g, by) : undefined;
+  return (
+    <section className="mt-3 rounded-xl border border-zinc-200 bg-white p-3" aria-labelledby="team-letters">
+      <h2 id="team-letters" className="text-sm font-semibold">How should the two teams be identified on the possession (POB) strip?</h2>
+      <div role="radiogroup" aria-labelledby="team-letters" className="mt-2 flex flex-wrap gap-2">
+        {G.TEAM_ID_CHOICES.map(c => (
+          <label key={c.by} className={`cursor-pointer rounded-md border px-3 py-1.5 text-sm font-medium ${by === c.by ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 hover:bg-zinc-50'}`}>
+            <input type="radio" name="team-id-by" className="sr-only" checked={by === c.by} onChange={() => onChange({ ...g, teamIdBy: c.by })} />{c.label}
+          </label>
+        ))}
+      </div>
+      {(by === 'color' || by === 'mascot') && words && (
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {(['us', 'them'] as const).map(side => (
+            <label key={side} className="text-sm"><span className="mb-1 block text-zinc-600">{names[side]} {by}</span>
+              <input value={words[side]} maxLength={30} placeholder={choice?.example[side]} onChange={e => setWord(side, e.target.value)}
+                className="w-full rounded-md border border-zinc-300 px-2 py-1.5" /></label>
+          ))}
+        </div>
+      )}
+      <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" aria-live="polite">
+        <span className="text-zinc-600">{by ? 'Strip letters:' : 'Until you choose, the strip uses school initials:'}</span>
+        {(['us', 'them'] as const).map(side => (
+          <span key={side} className="inline-flex items-center gap-1.5">
+            <span className="inline-flex h-7 min-w-7 items-center justify-center rounded border border-zinc-400 bg-zinc-100 px-1 font-bold">{info.letters[side]}</span>{names[side]}
+          </span>
+        ))}
+      </p>
+      {info.problem === 'missing' && by && by !== 'school' && <p className="mt-1 text-xs text-zinc-500">Type both teams' {by === 'color' ? 'colors' : 'mascots'}; until then the strip uses H (home) and V (visitors).</p>}
+      {info.problem === 'missing' && (by === 'school' || !by) && <p className="mt-1 text-xs text-zinc-500">Type both team names above; until then the strip uses H (home) and V (visitors).</p>}
+      {info.problem === 'same' && <p className="mt-1 text-xs font-medium text-orange-800">Both teams start with the same letters, so the strip uses H (home) and V (visitors). Pick another option or a different word (e.g. Navy instead of Blue).</p>}
+    </section>
   );
 }
 
@@ -208,7 +255,7 @@ function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
   const pp = { us: G.periodPoints(g, 'us'), them: G.periodPoints(g, 'them') };
   const alerts = G.alerts(g);
   const names = { us, them };
-  const short = shortNames(us, them);
+  const short = G.teamLetters(g);
   const arrow = G.possessionArrow(g);
   const arrowPill = (dir: 'left' | 'right') => (
     <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-xs font-extrabold tracking-wide text-white" title="Possession arrow: next alternating possession">

@@ -35,3 +35,27 @@ test('POB: entries 1-20 on the home sheet, 21-40 on the visitors sheet', () => {
 test('POB boxes read like 1P - 4:00, and OT for overtime', () => {
   assert.deepEqual([0, 1, 4, 5].map(p => periodTag(p as G.Period)), ['1P', '2P', '5P', 'OT']);
 });
+
+test('team letters: color, mascot or school initial, kept distinct', () => {
+  const w = (us: string, them: string) => ({ us, them });
+  assert.deepEqual(G.lettersFor(w('Blue', 'White'), 'home').letters, { us: 'B', them: 'W' });
+  assert.deepEqual(G.lettersFor(w('Norup', 'Pine Ridge'), 'home').letters, { us: 'N', them: 'P' });
+  assert.deepEqual(G.lettersFor(w('Practice Hawks', 'Practice Owls'), 'home').letters, { us: 'PH', them: 'PO' }, 'same first letter: use initials');
+  assert.deepEqual(G.lettersFor(w('Blue', 'Black'), 'home').letters, { us: 'H', them: 'V' }, 'B, B, then BL vs BL: fall back to home/visitors');
+  assert.equal(G.lettersFor(w('Blue', 'Black'), 'home').problem, 'same');
+  assert.deepEqual(G.lettersFor(w('Gold', 'Green'), 'away'), { letters: { us: 'GO', them: 'GR' } });
+  assert.deepEqual(G.lettersFor(w('Blue', ''), 'away'), { letters: { us: 'V', them: 'H' }, problem: 'missing' });
+
+  let g = practiceGame('t', new Date('2027-01-08T18:00:00'));
+  assert.deepEqual(G.teamLetters(g), { us: 'H', them: 'O' }, 'practice game marks by mascot');
+  g = { ...g, teamIdBy: 'color', teamWords: { ...g.teamWords, color: { us: 'Red', them: 'Gray' } } };
+  assert.deepEqual(G.teamLetters(g), { us: 'R', them: 'G' });
+  g = { ...g, teamIdBy: 'school' };
+  assert.deepEqual(G.teamLetters(g), { us: 'PH', them: 'PO' });
+
+  // The letters travel with the saved record so the website's PDF matches the laptop's.
+  const saved = G.parseSheetRecord(JSON.parse(JSON.stringify(G.toSheetRecord({ ...g, teamIdBy: 'color' }))))!;
+  assert.deepEqual(saved.letters, { us: 'R', them: 'G' });
+  assert.deepEqual(G.teamLetters(G.fromSheetRecord(saved, { id: 'x', date: g.date, site: 'home' })), { us: 'R', them: 'G' });
+  assert.equal(G.parseSheetRecord({ ...saved, letters: { us: 'Red', them: 'G' } })!.letters, undefined);
+});

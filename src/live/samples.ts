@@ -23,7 +23,10 @@ export const PRACTICE_ROSTERS: Record<'us' | 'them', RosterEntry[]> = {
 };
 
 export function practiceGame(id: string, now: Date): LiveGame {
-  let g = { ...newGame(id, now), usName: PRACTICE_US, themName: PRACTICE_THEM };
+  let g: LiveGame = {
+    ...newGame(id, now), usName: PRACTICE_US, themName: PRACTICE_THEM,
+    teamIdBy: 'mascot', teamWords: { mascot: { us: PRACTICE_US.split(' ').at(-1)!, them: PRACTICE_THEM.split(' ').at(-1)! } },
+  };
   g = setRoster(g, 'us', PRACTICE_ROSTERS.us);
   return setRoster(g, 'them', PRACTICE_ROSTERS.them);
 }

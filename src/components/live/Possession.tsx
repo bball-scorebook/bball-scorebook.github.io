@@ -177,12 +177,3 @@ export function PobStrip({ g, names, short }: { g: LiveGame; names: Record<Side,
     </section>
   );
 }
-
-/** Team letter for the strip: first letter of the last word, distinct for the two teams when possible. */
-export function shortNames(us: string, them: string): Record<Side, string> {
-  const pick = (n: string) => (n.trim().split(/\s+/).at(-1)?.[0] ?? '?').toUpperCase();
-  let a = pick(us), b = pick(them);
-  if (a === b) { a = (us.trim()[0] ?? 'U').toUpperCase(); b = (them.trim()[0] ?? 'T').toUpperCase(); }
-  if (a === b) { a = 'U'; b = 'T'; }
-  return { us: a, them: b };
-}
