@@ -75,10 +75,12 @@ function GameList() {
       </p>
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button type="button" onClick={() => {
-          // New games start with the team we scored for most recently (its roster too); the POB letters start blank.
+          // New games start with the team we scored for most recently (its roster too), but only within the
+          // same school year; after that, setup asks whether this is a new team. The POB letters start blank.
           const last = listOurTeams()[0];
           const blank = G.newGame(newId(), new Date());
-          const g = last ? G.applyOurTeam(blank, last) : G.startNewOurTeam(blank, newId());
+          const g = !last ? G.startNewOurTeam(blank, newId())
+            : G.isCurrentTeam(last, blank.date) ? G.applyOurTeam(blank, last) : { ...blank, needsTeam: true };
           saveGame(g); navigate(`/live/${g.id}`);
         }}
           className="rounded-lg bg-accent px-5 py-3 text-lg font-semibold text-white">+ New game</button>
@@ -187,8 +189,10 @@ function Setup({ g, onDone, onChange }: { g: LiveGame; onDone: () => void; onCha
         <RosterEditor title={g.themName || 'Opponent'} roster={draft.them} onChange={them => setDraft(d => ({ ...d, them }))} />
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <button type="button" onClick={finish} disabled={!G.teamLettersLocked(g)} className="rounded-lg bg-accent px-6 py-3 text-lg font-semibold text-white disabled:opacity-40">Start scoring</button>
-        {!G.teamLettersLocked(g) && <span className="text-sm text-zinc-600">Lock in the POB team letters first.</span>}
+        <button type="button" onClick={finish} disabled={!G.teamLettersLocked(g) || !G.ourTeamReady(g)} className="rounded-lg bg-accent px-6 py-3 text-lg font-semibold text-white disabled:opacity-40">Start scoring</button>
+        {!G.ourTeamReady(g)
+          ? <span className="text-sm text-zinc-600">{g.needsTeam ? 'Choose our team first.' : "Finish our team's details first."}</span>
+          : !G.teamLettersLocked(g) && <span className="text-sm text-zinc-600">Lock in the POB team letters first.</span>}
       </div>
     </main>
   );
@@ -218,7 +222,17 @@ function Teams({ g, onChange, onPick }: { g: LiveGame; onChange: (g: LiveGame) =
   };
   const ourColors = { home: g.ourColors?.home ?? (g.site === 'home' ? color.us : ''), away: g.ourColors?.away ?? (g.site === 'away' ? color.us : '') };
   // A saved team shows only a summary; its details open for a new team, on request, or when something is missing.
-  const incomplete = !g.usName.trim() || !mascot.us.trim() || !ourColors.home.trim() || !ourColors.away.trim();
+  const incomplete = !g.usName.trim() || !mascot.us.trim() || !ourColors.home.trim() || !ourColors.away.trim()
+    || (!!g.ourTeam && (!g.ourTeam.season || !g.ourTeam.program));
+  // Season: the two labels for the game's date, plus the team's own if it's from another year.
+  const seasons = [...G.seasonChoices(g.date), ...(g.ourTeam?.season && !G.seasonChoices(g.date).includes(g.ourTeam.season) ? [g.ourTeam.season] : [])];
+  const setPart = (part: { season?: string; program?: G.Program }) => g.ourTeam && onChange({ ...g, ourTeam: { ...g.ourTeam, ...part } });
+  const draftName = g.ourTeam?.season && g.usName.trim()
+    ? G.ourTeamName({ school: g.usName, mascot: mascot.us, program: g.ourTeam.program, season: g.ourTeam.season }) : '';
+  const toggle = (label: string, on: boolean, click: () => void) => (
+    <button key={label} type="button" aria-pressed={on} onClick={click}
+      className={`flex-1 rounded-md border px-3 py-1.5 font-medium ${on ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 hover:bg-zinc-50'}`}>{label}</button>
+  );
   const showFields = !current || editing || incomplete;
   const today = (which: 'home' | 'away') => g.site === which
     ? <span className="ml-1 rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">today</span> : null;
@@ -227,40 +241,53 @@ function Teams({ g, onChange, onPick }: { g: LiveGame; onChange: (g: LiveGame) =
       <p className="text-xs text-zinc-500 md:col-span-2">School is the school's name only, without the mascot (Norup, not Norup Knights). The mascot and uniform color have their own boxes.</p>
       <fieldset className="grid content-start gap-2 sm:grid-cols-2">
         <legend className="mb-1 text-sm font-semibold">Our team</legend>
-        <label className={`text-sm ${g.ourTeam && showFields ? '' : 'sm:col-span-2'}`}><span className={lab}>Team we're keeping the book for</span>
-          <select value={g.ourTeam ? (current ? g.ourTeam.id : 'unsaved') : 'practice'} onChange={e => choose(e.target.value)} className={`${field} bg-white`}>
-            {!g.ourTeam && <option value="practice" disabled>Practice game (not saved)</option>}
-            {g.ourTeam && !current && <option value="unsaved" disabled>New team (saved when scoring starts)</option>}
+        {g.needsTeam && (
+          <div className="rounded-lg border-2 border-accent bg-accent-soft/40 p-3 text-sm sm:col-span-2">
+            <p className="font-semibold">New school year: is this a new team?</p>
+            <p className="mt-0.5 text-zinc-700">The last team used here was from an earlier school year, so it isn't filled in for you.</p>
+            <button type="button" onClick={() => choose('new')} className="mt-2 rounded-lg bg-accent px-3 py-1.5 font-semibold text-white">Yes, add a new team</button>
+            <span className="ml-2 text-zinc-600">or pick it from the list below.</span>
+          </div>
+        )}
+        <label className="text-sm sm:col-span-2"><span className={lab}>Team we're keeping the book for</span>
+          <select value={g.needsTeam ? 'choose' : g.ourTeam ? (current ? g.ourTeam.id : 'unsaved') : 'practice'} onChange={e => choose(e.target.value)} className={`${field} bg-white`}>
+            {g.needsTeam && <option value="choose" disabled>Choose a team…</option>}
+            {!g.ourTeam && !g.needsTeam && <option value="practice" disabled>Practice game (not saved)</option>}
+            {g.ourTeam && !current && <option value="unsaved" disabled>New team{g.ourTeam.season || g.usName ? `: ${draftName}` : ''}</option>}
             {saved.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
             <option value="new">+ New team…</option>
           </select></label>
-        {g.ourTeam && showFields ? (
-          <label className="text-sm"><span className={lab}>{current ? 'Team name' : 'New team name'} (with the season)</span>
-            <input value={g.ourTeam.name} maxLength={60} placeholder="e.g. Norup Hawks Boys BBall 26-27"
-              onChange={e => g.ourTeam && onChange({ ...g, ourTeam: { ...g.ourTeam, name: e.target.value } })} className={field} /></label>
-        ) : null}
-        {!showFields && (
+        {!showFields && g.ourTeam && (
           <p className="text-sm text-zinc-700 sm:col-span-2">
             {g.usName} · {mascot.us} · Home: {ourColors.home}{g.site === 'home' && ' (today)'} · Away: {ourColors.away}{g.site === 'away' && ' (today)'}
             {' '}<button type="button" onClick={() => setEditing(true)} className="ml-1 text-sm font-semibold text-accent underline">Edit team details</button>
           </p>
         )}
-        {showFields && <>
-        <label className="text-sm"><span className={lab}>School <span className="text-xs text-zinc-500">(name only)</span></span>
-          <input value={g.usName} maxLength={60} placeholder="e.g. Norup" onChange={e => onChange({ ...g, usName: e.target.value })} className={field} /></label>
-        <label className="text-sm"><span className={lab}>Mascot</span>
-          <input value={mascot.us} maxLength={30} placeholder="e.g. Knights" onChange={e => setWord('mascot', 'us', e.target.value)} className={field} /></label>
-        <label className="text-sm"><span className={lab}>Home uniform color{today('home')}</span>
-          <input value={g.ourColors?.home ?? (g.site === 'home' ? color.us : '')} maxLength={30} placeholder="e.g. White" onChange={e => onChange(G.setOurColor(g, 'home', e.target.value))} className={field} /></label>
-        <label className="text-sm"><span className={lab}>Away uniform color{today('away')}</span>
-          <input value={g.ourColors?.away ?? (g.site === 'away' ? color.us : '')} maxLength={30} placeholder="e.g. Navy" onChange={e => onChange(G.setOurColor(g, 'away', e.target.value))} className={field} /></label>
+        {showFields && !g.needsTeam && <>
+          <label className="text-sm"><span className={lab}>School <span className="text-xs text-zinc-500">(name only)</span></span>
+            <input value={g.usName} maxLength={60} placeholder="e.g. Norup" onChange={e => onChange({ ...g, usName: e.target.value })} className={field} /></label>
+          <label className="text-sm"><span className={lab}>Mascot</span>
+            <input value={mascot.us} maxLength={30} placeholder="e.g. Knights" onChange={e => setWord('mascot', 'us', e.target.value)} className={field} /></label>
+          {g.ourTeam && <>
+            <div className="text-sm"><span className={lab}>Team</span>
+              <div className="flex gap-2">{(['Boys', 'Girls'] as const).map(p => toggle(p, g.ourTeam!.program === p, () => setPart({ program: p })))}</div></div>
+            <div className="text-sm"><span className={lab}>Season</span>
+              <div className="flex gap-2">{seasons.map(x => toggle(x, g.ourTeam!.season === x, () => setPart({ season: x })))}</div></div>
+          </>}
+          <label className="text-sm"><span className={lab}>Home uniform color{today('home')}</span>
+            <input value={ourColors.home} maxLength={30} placeholder="e.g. White" onChange={e => onChange(G.setOurColor(g, 'home', e.target.value))} className={field} /></label>
+          <label className="text-sm"><span className={lab}>Away uniform color{today('away')}</span>
+            <input value={ourColors.away} maxLength={30} placeholder="e.g. Navy" onChange={e => onChange(G.setOurColor(g, 'away', e.target.value))} className={field} /></label>
+          {g.ourTeam && <p className="text-sm text-zinc-700 sm:col-span-2">Saved as: <strong>{draftName || '…'}</strong></p>}
         </>}
-        <p className="text-xs text-zinc-500 sm:col-span-2">
-          {current ? 'Details and roster changes are kept with the team on this laptop when scoring starts.' : g.ourTeam ? 'Fill in the new team once; it is kept on this laptop (roster too) when scoring starts.' : 'Practice game: nothing here is saved as a team.'}
-          {current && saved.length > 1 && <> {' '}<button type="button" className="underline" onClick={() => {
-            if (window.confirm(`Remove "${current.name}" from this laptop's team list? Games already scored are not affected.`)) { forgetOurTeam(current.id); setSaved(listOurTeams()); }
-          }}>Remove this team from the list</button></>}
-        </p>
+        {!g.needsTeam && (
+          <p className="text-xs text-zinc-500 sm:col-span-2">
+            {current ? 'Details and roster changes are kept with the team on this laptop when scoring starts.' : g.ourTeam ? 'Fill in the new team once; it is kept on this laptop (roster too) when scoring starts.' : 'Practice game: nothing here is saved as a team.'}
+            {current && saved.length > 1 && <> {' '}<button type="button" className="underline" onClick={() => {
+              if (window.confirm(`Remove "${current.name}" from this laptop's team list? Games already scored are not affected.`)) { forgetOurTeam(current.id); setSaved(listOurTeams()); }
+            }}>Remove this team from the list</button></>}
+          </p>
+        )}
       </fieldset>
       <fieldset className="grid content-start gap-2 sm:grid-cols-2">
         <legend className="mb-1 text-sm font-semibold">Opponent</legend>
@@ -485,7 +512,7 @@ export function LivePage() {
 function LiveGameScreen({ id }: { id: string }) {
   const [g, setG] = useState<LiveGame | null>(() => loadGame(id));
   const [history, setHistory] = useState<LiveGame[]>([]);
-  const [setup, setSetup] = useState(() => { const x = loadGame(id); return !x || (x.rosters.us.length === 0 && x.rosters.them.length === 0) || !G.teamLettersLocked(x); });
+  const [setup, setSetup] = useState(() => { const x = loadGame(id); return !x || (x.rosters.us.length === 0 && x.rosters.them.length === 0) || !G.teamLettersLocked(x) || !G.ourTeamReady(x); });
   const [saveFailed, setSaveFailed] = useState(false);
 
   // Refs hold the latest game and undo history so rapid clicks never act on a stale copy.

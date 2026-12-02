@@ -73,7 +73,9 @@ export interface LiveGame {
   teamIdBy?: TeamIdBy;
   letters?: Record<Side, string>;
   /** The saved team we keep the book for (see OurTeam), if this game uses one. */
-  ourTeam?: { id: string; name: string };
+  ourTeam?: { id: string; name: string; season?: string; program?: Program };
+  /** A new school year started since the last team was used: setup asks whether this is a new team. */
+  needsTeam?: boolean;
   /** Our team's home and away uniform colors; the game's color follows Home/Away. */
   ourColors?: { home: string; away: string };
 }
@@ -83,9 +85,14 @@ export interface LiveGame {
  * leave the laptop). Picking it in setup fills in our side; the uniform color
  * follows Home/Away. A new season is a new team, e.g. "Norup Hawks Boys BBall 26-27".
  */
+export type Program = 'Boys' | 'Girls';
+
 export interface OurTeam {
   id: string;
+  /** Built from the details, e.g. "Norup Hawks Boys BBall 26-27". */
   name: string;
+  season?: string;
+  program?: Program;
   school: string;
   mascot: string;
   colors: { home: string; away: string };
@@ -97,13 +104,44 @@ export interface OurTeam {
 
 // ------------------------------------------------------------------ our team
 
+const yy = (y: number) => String(y % 100).padStart(2, '0');
+
+/** The school year a date falls in, by its starting year: August-December is that year, January-July the year before. */
+export function schoolYearOf(dateISO: string): number {
+  const [y, m] = dateISO.slice(0, 10).split('-').map(Number);
+  return m >= 8 ? y : y - 1;
+}
+
+/**
+ * The two season labels offered for a game on this date: Aug-Dec 2026 -> "26" or "26-27";
+ * Jan-Jul 2027 -> "26-27" or "27".
+ */
+export function seasonChoices(dateISO: string): [string, string] {
+  const [y, m] = dateISO.slice(0, 10).split('-').map(Number);
+  return m >= 8 ? [yy(y), `${yy(y)}-${yy(y + 1)}`] : [`${yy(y - 1)}-${yy(y)}`, yy(y)];
+}
+
+/** A saved team counts as current only if it was last used in the same school year as this game. */
+export const isCurrentTeam = (t: Pick<OurTeam, 'usedAt'>, gameDate: string) =>
+  !!t.usedAt && schoolYearOf(t.usedAt) === schoolYearOf(gameDate);
+
+export const ourTeamName = (p: { school: string; mascot: string; program?: Program; season?: string }) =>
+  [p.school.trim(), p.mascot.trim(), p.program ? `${p.program} BBall` : 'BBall', p.season ?? ''].filter(Boolean).join(' ');
+
+/** Our side is ready to score: a practice game, or a team with every detail filled in. */
+export function ourTeamReady(g: LiveGame): boolean {
+  if (g.needsTeam) return false;
+  if (!g.ourTeam) return true;
+  return !!(g.usName.trim() && g.teamWords?.mascot?.us?.trim() && g.ourColors?.home.trim() && g.ourColors?.away.trim() && g.ourTeam.season && g.ourTeam.program);
+}
+
 const withOurColor = (g: LiveGame, color: string): LiveGame =>
   ({ ...g, teamWords: { ...g.teamWords, color: { us: color, them: g.teamWords?.color?.them ?? '' } } });
 
 /** Fill in our side from a saved team. The POB letter choice is not carried over. */
 export function applyOurTeam(g: LiveGame, t: OurTeam): LiveGame {
   let next: LiveGame = {
-    ...g, ourTeam: { id: t.id, name: t.name }, usName: t.school, ourColors: { ...t.colors },
+    ...g, needsTeam: undefined, ourTeam: { id: t.id, name: t.name, season: t.season, program: t.program }, usName: t.school, ourColors: { ...t.colors },
     teamWords: { ...g.teamWords, mascot: { us: t.mascot, them: g.teamWords?.mascot?.them ?? '' } },
   };
   next = withOurColor(next, t.colors[g.site]);
@@ -113,7 +151,7 @@ export function applyOurTeam(g: LiveGame, t: OurTeam): LiveGame {
 /** Start our side fresh for a team that isn't saved yet. */
 export function startNewOurTeam(g: LiveGame, id: string): LiveGame {
   const next: LiveGame = {
-    ...g, ourTeam: { id, name: '' }, usName: '', ourColors: { home: '', away: '' },
+    ...g, needsTeam: undefined, ourTeam: { id, name: '' }, usName: '', ourColors: { home: '', away: '' },
     teamWords: { ...g.teamWords, mascot: { us: '', them: g.teamWords?.mascot?.them ?? '' } },
   };
   return setRoster(withOurColor(next, ''), 'us', []);
@@ -135,11 +173,15 @@ export function setOurColor(g: LiveGame, which: 'home' | 'away', value: string):
 /** The saved team as this game now describes it (kept on the laptop when scoring starts). */
 export function ourTeamFromGame(g: LiveGame, prev: OurTeam | null, now: Date): OurTeam | null {
   if (!g.ourTeam) return null;
+  const school = g.usName.trim(), mascot = (g.teamWords?.mascot?.us ?? '').trim();
+  const { season, program } = g.ourTeam;
   return {
     id: g.ourTeam.id,
-    name: g.ourTeam.name.trim() || g.usName.trim() || 'Our team',
-    school: g.usName.trim(),
-    mascot: (g.teamWords?.mascot?.us ?? '').trim(),
+    name: school && season ? ourTeamName({ school, mascot, program, season }) : g.ourTeam.name.trim() || school || 'Our team',
+    ...(season ? { season } : {}),
+    ...(program ? { program } : {}),
+    school,
+    mascot,
     colors: { home: (g.ourColors?.home ?? '').trim(), away: (g.ourColors?.away ?? '').trim() },
     roster: g.rosters.us.map(r => ({ ...r })),
     ...(prev?.link ? { link: prev.link } : {}),
