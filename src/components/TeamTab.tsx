@@ -1,4 +1,6 @@
-import type { Season } from '../stats/types.ts';
+import type { Season, Team } from '../stats/types.ts';
+import { Link } from 'react-router-dom';
+import { gamePageId } from '../data/games.ts';
 import { byDate, result, type TeamSummary } from '../stats/season.ts';
 import { pct, per, shortDate } from './format.ts';
 import { SheetButton } from './SheetButton.tsx';
@@ -13,7 +15,7 @@ function Card({ label, value, note }: { label: string; value: string; note?: str
   );
 }
 
-export function TeamTab({ season, summary }: { season: Season; summary: TeamSummary }) {
+export function TeamTab({ team, season, summary }: { team: Pick<Team, 'slug' | 'sample'>; season: Season; summary: TeamSummary }) {
   const t = summary.team;
   const n = t.games;
   const rows: [string, number, string][] = [
@@ -70,7 +72,12 @@ export function TeamTab({ season, summary }: { season: Season; summary: TeamSumm
                       <td className="px-3 py-2 text-center">
                         <span className={`inline-block w-6 rounded font-bold ${r === 'W' ? 'bg-zinc-900 text-white' : 'bg-zinc-200 text-zinc-700'}`}>{r}</span>
                       </td>
-                      <td className="px-3 py-2 text-right">{g.sheet && <SheetButton game={g} />}</td>
+                      <td className="px-3 py-2 text-right">
+                        <span className="inline-flex items-center gap-3">
+                          {g.sheet && <SheetButton game={g} />}
+                          <Link to={`/game/${gamePageId(team, g)}`} className="whitespace-nowrap text-sm font-semibold text-accent underline">Game page</Link>
+                        </span>
+                      </td>
                     </tr>
                   );
                 })}

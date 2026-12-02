@@ -99,7 +99,7 @@ test('team links must be clean lowercase slugs', async () => {
   const db = await supabaseLike();
   await db.exec(await setupSql());
   await assert.rejects(db.query("insert into scorebook.teams (slug, name) values ('Smith Team', 'x')"), /check/);
-  await assert.rejects(db.query("insert into scorebook.teams (slug, name) values ('scorekeeper', 'x')"), /check/);
+  for (const taken of ['scorekeeper', 'live', 'game']) await assert.rejects(db.query(`insert into scorebook.teams (slug, name) values ('${taken}', 'x')`), /check/);
   await assert.rejects(db.query("insert into scorebook.teams (slug, name) values ('sample-2', 'x')"), /check/);
   await db.query("insert into scorebook.teams (slug, name) values ('smith-8th', 'x')");
 });

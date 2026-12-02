@@ -106,7 +106,7 @@ export function SeasonPage() {
         ) : tab === 'players' ? (
           <PlayersTab players={players} games={season.games.length} onPlayer={setOpenPlayer} />
         ) : tab === 'team' ? (
-          <TeamTab season={season} summary={summary} />
+          <TeamTab team={team} season={season} summary={summary} />
         ) : tab === 'versus' ? (
           <VersusTab summary={summary} />
         ) : (

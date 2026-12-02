@@ -42,3 +42,18 @@ test('team rows become a team with seasons oldest first and games by date', () =
   assert.deepEqual(t.seasons[0].games.map(g => g.id), ['g1', 'g2']);
   assert.deepEqual(t.playerLinks, [{ home: '4', away: '14' }]);
 });
+
+import { findSampleGame, gamePageId, gamePageUrl } from '../src/data/games.ts';
+
+test('game page ids and links', () => {
+  const team = SAMPLE_TEAMS[0];
+  const game = team.seasons[0].games.at(-1)!;
+  const id = gamePageId(team, game);
+  assert.equal(id, `${team.slug}~${game.id}`);
+  const view = findSampleGame(id);
+  assert.equal(view?.game.id, game.id);
+  assert.ok(view?.game.sheet, 'the sample live game carries its scoresheet record');
+  assert.equal(findSampleGame('sample~nope'), undefined);
+  assert.equal(gamePageId({ slug: 'smith', sample: false }, { id: 'abc' }), 'abc');
+  assert.equal(gamePageUrl('1234', 'https://bball-scorebook.github.io'), 'https://bball-scorebook.github.io/game/1234');
+});

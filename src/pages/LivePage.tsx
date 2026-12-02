@@ -88,6 +88,7 @@ function GameList() {
               {shortDate(g.date)} · {g.usName || 'Our team'} {G.score(g, 'us')}–{G.score(g, 'them')} {g.themName || 'Opponent'}
               {g.submittedAt ? <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-900">submitted</span> : null}
             </Link>
+            {g.submittedGameId && <Link to={`/game/${g.submittedGameId}`} className="text-sm font-semibold text-accent underline">Game page &amp; QR</Link>}
             <span className="flex items-center gap-4">
             <ExportButton g={g} compact />
             <button type="button" className="text-red-700 underline" onClick={() => {

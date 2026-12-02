@@ -59,6 +59,8 @@ export interface LiveGame {
   marks: Mark[];
   nextId: number;
   submittedAt?: string;
+  /** Database id of the saved game, for its shareable page. */
+  submittedGameId?: string;
   /** A jump ball has been called and the in-bound has not been recorded yet. */
   jumpPending?: boolean;
   /** Names for the sheet's header. Never sent to the website. */

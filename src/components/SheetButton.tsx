@@ -17,7 +17,7 @@ export function SheetButton({ game }: { game: Game }) {
         } finally { setBusy(false); }
       }}
       className="whitespace-nowrap text-sm font-semibold text-accent underline disabled:opacity-50">
-      {busy ? '…' : 'Sheets'}
+      {busy ? '…' : 'Scoresheets'}
     </button>
   );
 }

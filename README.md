@@ -68,6 +68,13 @@ foul sends the other team to the line for two shots.
   only (`SheetRecord` in `src/live/game.ts`, the `sheet` column), so coach pages
   offer the same filled-in sheets ("Sheets" in the Team tab's game list).
 
+- **Game page:** every saved game has a public page, `/game/<id>` (the long
+  random database id, so it is reached only by link). It shows the score, period
+  scores, both teams' box scores by jersey number and a **Download scoresheets**
+  button. After a live game is submitted, the scorekeeper screen shows the link
+  and a QR code for the visiting coach; the live game list and the Team tab link
+  to it too. `public/404.html` turns the short `/game/<id>` link into the app route.
+
 The rules live in `src/live/game.ts` (tested in `tests/live.test.ts`).
 **Practice game (sample rosters)** on the `/live` page starts a game with two invented
 teams of ten (`src/live/samples.ts`) for trying it out.

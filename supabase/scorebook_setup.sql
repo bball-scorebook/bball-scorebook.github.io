@@ -39,9 +39,9 @@ $$;
 
 create table if not exists scorebook.teams (
   id uuid primary key default gen_random_uuid(),
-  -- Reserved: 'scorekeeper' (the scorekeeper page) and 'sample…' (the invented example teams).
+  -- Reserved: app pages ('scorekeeper', 'live', 'game') and 'sample…' (the invented example teams).
   slug text not null unique check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) between 2 and 40
-                                   and slug <> 'scorekeeper' and slug not like 'sample%'),
+                                   and slug not in ('scorekeeper', 'live', 'game') and slug not like 'sample%'),
   name text not null check (char_length(btrim(name)) between 1 and 80),
   jersey_mode text not null default 'single' check (jersey_mode in ('single', 'home-away')),
   created_at timestamptz not null default now()

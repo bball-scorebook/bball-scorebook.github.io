@@ -10,6 +10,8 @@ import { GameEditor } from '../components/keeper/GameEditor.tsx';
 import { TeamSettings, type TeamForm } from '../components/keeper/TeamSettings.tsx';
 import { shortDate } from '../components/format.ts';
 import { loadGame, saveGame as saveLive } from '../live/storage.ts';
+import { SharePanel } from '../components/SharePanel.tsx';
+import { gamePageUrl } from '../data/games.ts';
 import { toDraft } from '../live/game.ts';
 
 function Shell({ children, onSignOut }: { children: React.ReactNode; onSignOut?: () => void }) {
@@ -69,6 +71,7 @@ function Dashboard({ liveId }: { liveId?: string }) {
   const [error, setError] = useState('');
   const [newSeason, setNewSeason] = useState('');
   const [flash, setFlash] = useState('');
+  const [shared, setShared] = useState<{ url: string; label: string } | null>(null);
 
   const reload = useCallback(async (selectTeam?: string, selectSeason?: string) => {
     try {
@@ -110,9 +113,10 @@ function Dashboard({ liveId }: { liveId?: string }) {
         title={view.gameId ? 'Edit game' : 'Add a game'}
         onCancel={() => setView({ kind: 'home' })}
         onSave={async d => {
-          await saveGame(view.seasonId, draftToGame(d), view.gameId);
+          const saved = await saveGame(view.seasonId, draftToGame(d), view.gameId);
           if (live && !view.gameId) {
-            saveLive({ ...live, submittedAt: new Date().toISOString() });
+            saveLive({ ...live, submittedAt: new Date().toISOString(), submittedGameId: saved.id });
+            setShared({ url: gamePageUrl(saved.id), label: `${d.site === 'away' ? '@' : 'vs.'} ${d.opponent.trim()}, ${d.ourScore}–${d.oppScore}` });
             navigate('/scorekeeper', { replace: true });
           }
           await reload(teamId, view.seasonId);
@@ -129,6 +133,10 @@ function Dashboard({ liveId }: { liveId?: string }) {
     <div className="space-y-5">
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
       {flash && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">{flash}</p>}
+      {shared && (
+        <SharePanel url={shared.url} title={`Game page: ${shared.label}`}
+          note="Let the visiting coach scan this with a phone. The page has the score, both box scores (numbers only) and the scoresheet download." />
+      )}
       {liveId && !live && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">That live game is not on this laptop.</p>}
       {live && (
         <div className="rounded-xl border-2 border-accent bg-accent-soft/40 p-4">
@@ -181,7 +189,7 @@ function Dashboard({ liveId }: { liveId?: string }) {
 
               {season ? (
                 <>
-                  <button type="button" onClick={() => { setFlash(''); setView({ kind: 'game', seasonId: season.id, draft: blankDraft('') }); }}
+                  <button type="button" onClick={() => { setFlash(''); setShared(null); setView({ kind: 'game', seasonId: season.id, draft: blankDraft('') }); }}
                     className="mt-4 w-full rounded-lg bg-accent py-3 text-lg font-semibold text-white sm:w-auto sm:px-6">+ Add a game</button>
                   <h3 className="mt-5 text-sm font-semibold uppercase tracking-wide text-zinc-500">{season.label}: {season.games.length} {season.games.length === 1 ? 'game' : 'games'}</h3>
                   <ul className="mt-2 divide-y divide-zinc-100">
@@ -192,6 +200,7 @@ function Dashboard({ liveId }: { liveId?: string }) {
                           <strong>{g.ourScore}–{g.oppScore}</strong>
                         </span>
                         <span className="flex gap-3">
+                          <a href={gamePageUrl(g.id)} className="font-semibold text-accent underline">Game page</a>
                           <button type="button" className="font-semibold text-zinc-700 underline" onClick={() => { setFlash(''); setView({ kind: 'game', seasonId: season.id, gameId: g.id, draft: draftFromGame(g) }); }}>Edit</button>
                           <button type="button" className="text-red-700 underline" onClick={async () => {
                             if (!window.confirm(`Delete the ${shortDate(g.date)} game vs. ${g.opponent}?`)) return;

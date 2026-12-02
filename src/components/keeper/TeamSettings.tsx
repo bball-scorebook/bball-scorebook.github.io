@@ -27,7 +27,7 @@ export function TeamSettings({ initial, onSave, onCancel, onDelete }: {
   const dupHome = new Set(links.map(l => l.home)).size !== links.length;
   const dupAway = new Set(links.map(l => l.away)).size !== links.length;
   const incomplete = links.some(l => !l.home || !l.away);
-  const slugOk = SLUG.test(t.slug) && t.slug.length >= 2 && !t.slug.startsWith('sample') && t.slug !== 'scorekeeper';
+  const slugOk = SLUG.test(t.slug) && t.slug.length >= 2 && !t.slug.startsWith('sample') && !['scorekeeper', 'live', 'game'].includes(t.slug);
   const ok = t.name.trim() && slugOk && !(t.jerseyMode === 'home-away' && (dupHome || dupAway || incomplete));
 
   const setLink = (i: number, patch: Partial<PlayerLink>) => setT({ ...t, links: links.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
@@ -58,7 +58,7 @@ export function TeamSettings({ initial, onSave, onCancel, onDelete }: {
           <input value={t.slug} maxLength={40} onChange={e => { setSlugTouched(true); setT({ ...t, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') }); }}
             className="min-w-0 flex-1 rounded-r-md border-l border-zinc-300 bg-white px-2 py-1.5" />
         </div>
-        {!slugOk && t.slug && <span className="mt-1 block text-xs text-red-700">Use lowercase letters, numbers and single dashes. "scorekeeper" and links starting with "sample" are taken.</span>}
+        {!slugOk && t.slug && <span className="mt-1 block text-xs text-red-700">Use lowercase letters, numbers and single dashes. "scorekeeper", "live", "game" and links starting with "sample" are taken.</span>}
         {t.id && t.slug !== initial.slug && <span className="mt-1 block text-xs text-amber-800">Changing the link breaks the old one; tell the coach the new link.</span>}
       </label>
 
