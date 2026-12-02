@@ -17,6 +17,22 @@ function useOnline() {
   return online;
 }
 
+/** Full-screen toggle. Escape also leaves full screen (the browser handles that). */
+function useFullscreen() {
+  const [on, setOn] = useState(() => typeof document !== 'undefined' && !!document.fullscreenElement);
+  useEffect(() => {
+    const sync = () => setOn(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  const supported = typeof document !== 'undefined' && !!document.documentElement.requestFullscreen;
+  const toggle = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+    else document.documentElement.requestFullscreen().catch(() => undefined);
+  };
+  return { on, toggle, supported };
+}
+
 // ------------------------------------------------------------------ list
 
 function GameList() {
@@ -132,6 +148,7 @@ function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
 }) {
   const online = useOnline();
   const navigate = useNavigate();
+  const full = useFullscreen();
   const [pobSide, setPobSide] = useState<Side>('us');
   const [pobClock, setPobClock] = useState('');
   const act: PanelActions = {
@@ -168,6 +185,12 @@ function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
           </div>
           <button type="button" onClick={undo} disabled={!canUndo} className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-semibold disabled:opacity-40">↶ Undo</button>
           <button type="button" onClick={onSetup} className="text-sm font-semibold text-zinc-600 underline">Edit setup</button>
+          {full.supported && (
+            <button type="button" onClick={full.toggle} title={full.on ? 'Leave full screen (Esc)' : 'Use the whole screen'}
+              className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-semibold hover:bg-zinc-100">
+              {full.on ? '⤡ Exit full screen' : '⤢ Full screen'}
+            </button>
+          )}
           <span className={`ml-auto rounded-full px-2.5 py-1 text-xs font-semibold ${online ? 'bg-emerald-100 text-emerald-900' : 'bg-zinc-200 text-zinc-700'}`}>
             {online ? 'Online' : 'Offline · saving on this laptop'}
           </span>
