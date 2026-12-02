@@ -85,8 +85,7 @@ foul sends the other team to the line for two shots.
   Technicals count toward 5 fouls; 2 technicals eject.
 - **Warnings:** a red bar ("Tell the officials", until "Officials told") for illegal
   play, foul-outs, ejections and 2 coach technicals; then an orange card ("Done")
-  for the 5th team foul, running clock on/off at a 20-point lead, and the scoreboard
-  arrow. Badges for a running clock and a 15+ second-half lead (no backcourt press);
+  for the 5th team foul and running clock on/off at a 20-point lead. Badges for a running clock and a 15+ second-half lead (no backcourt press);
   rows turn amber at 4 fouls and red when out; ineligible players show a red ✕.
   "⚠ Try the warnings" on the live page opens a demo game with buttons for each.
 - **Team fouls** reset every period, overtime included (COMSAC 6e). Time-outs fill boxes 1-4 in regulation;

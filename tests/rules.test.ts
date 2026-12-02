@@ -132,3 +132,9 @@ test('alerts: officials (red) and table (orange), each until acknowledged', () =
   assert.deepEqual(runningClockEvents(r).map(e => e.on), [true, false]);
   assert.equal(gameAlerts(r).find(x => x.key.startsWith('clock'))?.title, 'Regular clock again');
 });
+
+test('no scoreboard-arrow card: the jump-ball flow is reminder enough', () => {
+  let g = G.recordTip(game(10), 'us');
+  g = G.recordJumpInbound(G.callJumpBall(g), '3:10');
+  assert.equal(gameAlerts(g).length, 0);
+});

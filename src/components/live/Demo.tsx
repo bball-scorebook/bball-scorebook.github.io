@@ -88,14 +88,6 @@ const TRIGGERS: { label: string; hint: string; run: (g: LiveGame) => LiveGame }[
     },
   },
   {
-    label: 'Jump ball', hint: 'The arrow changes: set the scoreboard arrow.',
-    run: g => {
-      if (G.possessionStep(g).kind === 'start') g = G.recordPeriodStart(g);
-      if (G.possessionStep(g).kind !== 'idle') return g;
-      return G.recordJumpInbound(G.callJumpBall(g), `${G.PERIOD_MINUTES[g.period] - 1}:30`);
-    },
-  },
-  {
     label: 'Coach: 2 technicals', hint: 'Tell the officials.',
     run: g => G.addCoachTech(G.addCoachTech(g, 'them'), 'them'),
   },

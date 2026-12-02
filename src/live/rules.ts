@@ -137,8 +137,8 @@ export const noPressLead = (g: LiveGame) => g.period >= 3 && Math.abs(G.score(g,
 /**
  * Everything the scorekeeper must act on, oldest first.
  * - officials (red): illegal play, fouled out, ejected, coach technicals;
- * - table (orange): a team reaches the bonus, the running clock starts or stops,
- *   the scoreboard arrow needs to change.
+ * - table (orange): a team reaches the bonus, the running clock starts or stops.
+ *   (No scoreboard-arrow card: the jump-ball flow is reminder enough — Ben, 2026-12-02.)
  * Acknowledged alerts (in g.acked) are left out.
  */
 export function gameAlerts(g: LiveGame): GameAlert[] {
@@ -171,9 +171,6 @@ export function gameAlerts(g: LiveGame): GameAlert[] {
     title: clock.on ? 'Running clock' : 'Regular clock again',
     detail: clock.on ? 'The lead is 20 or more: tell the timer to run the clock.' : 'The lead dropped below 20: tell the timer to stop the clock again.',
   });
-  const lastPob = G.possessionEntries(g).at(-1);
-  const arrow = G.possessionArrow(g);
-  if (lastPob && arrow) out.push({ key: `arrow:${lastPob.id}`, level: 'table', title: `Scoreboard arrow → ${teamName(g, arrow)}`, detail: `Set the possession arrow toward ${teamName(g, arrow)}.` });
   const acked = new Set(g.acked ?? []);
   return out.filter(a => !acked.has(a.key));
 }
