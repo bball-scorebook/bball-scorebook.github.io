@@ -53,24 +53,31 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
 
   return (
     <section aria-label={name} className="rounded-xl border border-zinc-200 bg-white">
-      <header className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-zinc-100 px-3 py-2">
-        <h2 className="text-lg font-bold">{name}</h2>
-        <div className="flex items-center gap-1.5" aria-label={`Team fouls this period: ${tf}`}>
-          <span className="text-xs font-semibold uppercase text-zinc-500">Team fouls ({P(g.period)})</span>
+      {/* Fixed grid: every item keeps its place for both teams, and the bonus
+          message has its own reserved slot under the 5th team-foul box, so
+          nothing shifts when it appears. */}
+      <header className="grid grid-cols-[minmax(0,10rem)_auto_auto] items-start justify-start gap-x-5 gap-y-1 border-b border-zinc-100 px-3 py-2">
+        <h2 className="col-start-1 row-start-1 self-center truncate text-lg font-bold" title={name}>{name}</h2>
+        <div className="col-start-2 row-start-1" aria-label={`Team fouls this period: ${tf}`}>
+          <div className="mb-0.5 text-[11px] font-semibold uppercase text-zinc-500">Team fouls · {P(g.period)}</div>
           <div className="flex gap-0.5">
             {Array.from({ length: TEAM_FOUL_BOXES }, (_, i) => (
               <span key={i} className={`num flex h-5 w-4 items-center justify-center rounded-sm border text-[9px] ${i < tf ? 'border-zinc-800 bg-zinc-800 text-white' : 'border-zinc-300 text-zinc-400'} ${i === BONUS_FOUL - 1 ? 'ring-2 ring-zinc-800' : ''}`}>{i + 1}</span>
             ))}
           </div>
-          {bonus && <span className="rounded bg-orange-100 px-1.5 py-0.5 text-xs font-bold text-orange-900">Other team shoots 2</span>}
         </div>
-        <div className="flex items-center gap-1.5">
-          <span className="text-xs font-semibold uppercase text-zinc-500">Time-outs</span>
+        <div className="col-start-3 row-start-1">
+          <div className="mb-0.5 text-[11px] font-semibold uppercase text-zinc-500">Time-outs</div>
           <Boxes marks={timeouts} max={TIMEOUT_BOXES} label="Time-out" shadeLast onAdd={() => act.addTimeout(side)} onRemove={act.removeMark} />
         </div>
-        <div className="flex items-center gap-1.5">
-          <span className="text-xs font-semibold uppercase text-zinc-500">Coach T</span>
+        <div className="col-start-1 row-start-2 flex items-center gap-1.5">
+          <span className="text-[11px] font-semibold uppercase text-zinc-500">Coach T</span>
           <Boxes marks={coach} max={COACH_TECHS} label="Coach technical" onAdd={() => act.addCoachTech(side)} onRemove={act.removeMark} />
+        </div>
+        {/* 4 boxes x (1rem + 0.125rem gap) = 4.5rem: the message starts under box 5. */}
+        {/* Positioned out of the layout so the message can never widen the column. */}
+        <div className="relative col-start-2 row-start-2 h-7" aria-live="polite">
+          {bonus && <span className="absolute left-[4.5rem] top-0 whitespace-nowrap rounded bg-orange-100 px-1.5 py-0.5 text-xs font-bold text-orange-900">↑ Other team shoots 2</span>}
         </div>
       </header>
 
