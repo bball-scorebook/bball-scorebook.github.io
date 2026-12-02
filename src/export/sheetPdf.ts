@@ -1,0 +1,322 @@
+import type { jsPDF as JsPDF } from 'jspdf';
+import type { LiveGame, Mark, Period, Side } from '../live/game.ts';
+import * as G from '../live/game.ts';
+
+/**
+ * Filled-in scoresheets as a PDF: one page per team, drawn in the same layout
+ * as the printed scorebook (print/single_sheet.py), then filled from the game.
+ * Runs in the browser, so it works offline on the scorekeeper's laptop.
+ *
+ * Coordinates follow the print script (points, origin bottom-left) and are
+ * flipped for jsPDF (origin top-left) by the helpers below.
+ */
+
+const PW = 792, PH = 612, M = 27, W = PW - 2 * M, X0 = M, TOP = PH - M, BOT = M, XR = X0 + W;
+const SHADE = 0.9, LBL = 0.3, NUM = 0.25;
+const INK: [number, number, number] = [20, 40, 140]; // filled-in marks in dark blue, like pen on a printed sheet
+
+const COLS: [string, number][] = [['POS', 24], ['QTRS', 44], ['PLAYER', 130], ['NO', 26], ['FOULS', 76],
+  ['Q1', 56], ['Q2', 56], ['Q3', 56], ['Q4', 56], ['Q5', 56], ['OT', 40],
+  ['2s', 24], ['3s', 24], ['FTA', 22], ['FTM', 22], ['TP', 26]];
+const cx: Record<string, [number, number]> = {};
+{ let x = X0; for (const [n, w] of COLS) { cx[n] = [x, w]; x += w; } }
+const PERIOD_COLS = ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'OT'];
+const RH = 16, LW = cx.NO[0] + cx.NO[1] - X0, GX = X0 + LW, PR = 18, HH = 26, FH = 32, N = 15;
+const Y5 = TOP - 5 * RH, Y6 = Y5 - 2 * PR, YH = Y6 - HH, ROW = (YH - BOT - FH) / N;
+
+function painter(doc: JsPDF) {
+  const gray = (v: number) => Math.round(v * 255);
+  const fillGray = (v: number) => doc.setFillColor(gray(v), gray(v), gray(v));
+  const strokeGray = (v: number) => doc.setDrawColor(gray(v), gray(v), gray(v));
+  const font = (bold: boolean, size: number) => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size); };
+  const p = {
+    rect(x: number, y: number, w: number, h: number, fill: number | null = null, lw = 0.6) {
+      doc.setLineWidth(lw); strokeGray(0);
+      if (fill !== null) { fillGray(fill); doc.rect(x, PH - y - h, w, h, 'FD'); } else doc.rect(x, PH - y - h, w, h, 'S');
+    },
+    fill(x: number, y: number, w: number, h: number, g: number) { fillGray(g); doc.rect(x, PH - y - h, w, h, 'F'); },
+    line(x1: number, y1: number, x2: number, y2: number, lw = 0.6, dash?: number[], g = 0) {
+      doc.setLineWidth(lw); strokeGray(g);
+      if (dash) doc.setLineDashPattern(dash, 0);
+      doc.line(x1, PH - y1, x2, PH - y2);
+      if (dash) doc.setLineDashPattern([], 0);
+      strokeGray(0);
+    },
+    text(x: number, y: number, s: string, size = 6, bold = true, g = 0, align: 'left' | 'center' | 'right' = 'left') {
+      font(bold, size); doc.setTextColor(gray(g), gray(g), gray(g));
+      doc.text(s, x, PH - y, { align });
+      doc.setTextColor(0, 0, 0);
+    },
+    ctext(x: number, y: number, w: number, h: number, s: string, size = 6, bold = true, g = 0) {
+      p.text(x + w / 2, y + h / 2 - size * 0.35, s, size, bold, g, 'center');
+    },
+    // Filled-in marks (pen colour)
+    pen(lw = 0.9) { doc.setDrawColor(...INK); doc.setTextColor(...INK); doc.setLineWidth(lw); },
+    unpen() { doc.setDrawColor(0, 0, 0); doc.setTextColor(0, 0, 0); },
+    slash(x: number, y: number, w: number, h: number) { p.pen(1); doc.line(x + w * 0.2, PH - y - h * 0.15, x + w * 0.8, PH - y - h * 0.85); p.unpen(); },
+    write(x: number, y: number, s: string, size = 8, bold = true, align: 'left' | 'center' | 'right' = 'left') {
+      p.pen(); font(bold, size); doc.text(s, x, PH - y, { align }); p.unpen();
+    },
+    circle(x: number, y: number, r: number, made: boolean) {
+      p.pen(0.8); doc.circle(x, PH - y, r, 'S');
+      if (made) { doc.line(x - r * 0.7, PH - y - r * 0.7, x + r * 0.7, PH - y + r * 0.7); doc.line(x - r * 0.7, PH - y + r * 0.7, x + r * 0.7, PH - y - r * 0.7); }
+      p.unpen();
+    },
+    fit(s: string, maxW: number, size: number, bold = true) {
+      font(bold, size);
+      let out = s;
+      while (out.length > 1 && doc.getTextWidth(out) > maxW) out = out.slice(0, -1);
+      return out === s ? s : `${out.slice(0, -1)}…`;
+    },
+  };
+  return p;
+}
+
+type P = ReturnType<typeof painter>;
+
+/** The blank sheet, exactly as printed. */
+function drawTemplate(p: P, blank = true) {
+  const y = TOP;
+  p.rect(X0, y - RH, LW, RH); p.text(X0 + 4, y - RH + 5, 'TEAM', 8);
+  p.rect(X0, y - 3 * RH, LW, 2 * RH); p.text(X0 + 4, y - 2 * RH - 3, 'COACH', 8);
+  const tw = 16, tx = X0 + LW - 2 * tw;
+  ['T1', 'T2'].forEach((lab, i) => { p.rect(tx + i * tw, y - 2 * RH, tw, RH); p.text(tx + i * tw + 2, y - RH - 6, lab, 4.5, true, LBL); });
+  p.rect(tx, y - 3 * RH, 2 * tw, RH); p.text(tx + 2, y - 2 * RH - 6, 'T3', 4.5, true, LBL);
+  p.rect(X0, y - 4 * RH, LW, RH); p.text(X0 + 4, y - 4 * RH + 5, 'DATE', 8);
+
+  const labw = 40;
+  p.rect(GX, y - 3 * RH, labw, 3 * RH, SHADE);
+  p.text(GX + labw / 2, y - 1.5 * RH + 2, 'RUNNING', 6.5, true, 0, 'center');
+  p.text(GX + labw / 2, y - 1.5 * RH - 6, 'SCORE', 6.5, true, 0, 'center');
+  const gw = (XR - GX - labw) / 30;
+  for (let r = 0, n = 1; r < 3; r++) for (let k = 0; k < 30; k++, n++) {
+    const bx = GX + labw + k * gw, ry = y - (r + 1) * RH;
+    p.rect(bx, ry, gw, RH); p.ctext(bx, ry, gw, RH, String(n), 8.5);
+  }
+  const sw = (XR - GX) / 5;
+  ['1ST PER. SCORE', '2ND PER. SCORE', 'HALFTIME SCORE', '4TH PER. SCORE', 'FINAL SCORE'].forEach((lab, i) => {
+    p.rect(GX + i * sw, y - 4 * RH, sw, RH); p.text(GX + i * sw + 3, y - 4 * RH + 5.5, lab, 5.5);
+  });
+  p.rect(X0, Y5, 112, RH); p.text(X0 + 4, Y5 + 5, 'SCORER', 8);
+  p.rect(X0 + 112, Y5, 112, RH); p.text(X0 + 116, Y5 + 5, 'TIMER', 8);
+  p.rect(GX, Y5, XR - GX, RH); p.text(GX + 4, Y5 + 5, 'TURNOVERS', 8);
+
+  const pl = 30, bw = (XR - X0 - pl) / 10, lw = 18;
+  p.rect(X0, Y6, pl, 2 * PR, SHADE);
+  p.text(X0 + pl / 2, Y6 + PR + 1, 'POB', 8.5, true, 0, 'center');
+  p.text(X0 + pl / 2, Y6 + PR - 8, 'team/time', 4.3, false, 0, 'center');
+  for (let r = 0; r < 2; r++) for (let k = 0; k < 10; k++) {
+    const bx = X0 + pl + k * bw, ry = Y5 - (r + 1) * PR;
+    p.fill(bx, ry, lw, PR, 0.93); p.rect(bx, ry, bw, PR);
+    p.line(bx + lw, ry + 2, bx + lw, ry + PR - 2, 0.4, [1.5, 1.5], 0.6);
+    p.line(bx, ry, bx, ry + PR, 1.3);
+    if (blank && r === 0 && k === 0) { p.text(bx + lw / 2, ry + 2, 'TEAM', 4.5, false, LBL, 'center'); p.text(bx + lw + (bw - lw) / 2, ry + 2, 'TIME LEFT', 4.5, false, LBL, 'center'); }
+  }
+  p.line(X0 + pl, Y5, XR, Y5, 1);
+
+  const hbox = (name: string, label: string, size: number, two?: [string, string]) => {
+    const [bx, w] = cx[name];
+    p.rect(bx, YH, w, HH, SHADE);
+    if (two) { p.text(bx + w / 2, YH + HH / 2 + 1.5, two[0], size, true, 0, 'center'); p.text(bx + w / 2, YH + HH / 2 - size - 0.5, two[1], size, true, 0, 'center'); }
+    else p.ctext(bx, YH, w, HH, label, size);
+  };
+  hbox('POS', 'POS', 6); hbox('QTRS', '', 5.5, ['PERIODS', 'PLAYED']); hbox('PLAYER', 'PLAYER', 9); hbox('NO', 'NO.', 7);
+  hbox('FOULS', '', 6.5, ['PERSONAL', 'FOULS']); hbox('OT', '', 5.5, ['OVER-', 'TIME']);
+  for (const [names, big, labs] of [[['Q1', 'Q2', 'Q3'], 'FIRST HALF', ['1ST PER.', '2ND PER.', '3RD PER.']], [['Q4', 'Q5'], 'SECOND HALF', ['4TH PER.', '5TH PER.']]] as const) {
+    const ax = cx[names[0]][0], tot = names.reduce((s, n) => s + cx[n][1], 0);
+    p.rect(ax, YH + HH / 2, tot, HH / 2, SHADE); p.ctext(ax, YH + HH / 2, tot, HH / 2, big, 8.5);
+    names.forEach((n, i) => { const [bx, w] = cx[n]; p.rect(bx, YH, w, HH / 2, SHADE); p.ctext(bx, YH, w, HH / 2, labs[i], 6.5); });
+  }
+  const sx = cx['2s'][0], t = HH / 3;
+  p.rect(sx, YH + 2 * t, XR - sx, t, SHADE); p.ctext(sx, YH + 2 * t, XR - sx, t, 'SCORING SUMMARY', 6);
+  p.rect(sx, YH + t, cx['2s'][1] + cx['3s'][1], t, SHADE); p.ctext(sx, YH + t, cx['2s'][1] + cx['3s'][1], t, 'FG', 6);
+  ([['2s', "2's"], ['3s', "3's"]] as const).forEach(([n, l]) => { const [bx, w] = cx[n]; p.rect(bx, YH, w, t, SHADE); p.ctext(bx, YH, w, t, l, 6); });
+  (['FTA', 'FTM', 'TP'] as const).forEach(n => { const [bx, w] = cx[n]; p.rect(bx, YH, w, 2 * t, SHADE); p.ctext(bx, YH, w, 2 * t, n, 6.5); });
+
+  for (let i = 0; i < N; i++) {
+    const ry = YH - (i + 1) * ROW, half = ROW / 2;
+    if (i % 2 === 1) p.fill(X0, ry, W, ROW, 0.95);
+    for (const [n] of COLS) { const [bx, w] = cx[n]; p.rect(bx, ry, w, ROW); }
+    let [bx, w] = cx.QTRS;
+    p.line(bx, ry + half, bx + w, ry + half, 0.3);
+    for (let k = 1; k < 3; k++) p.line(bx + k * w / 3, ry + half, bx + k * w / 3, ry + ROW, 0.3);
+    p.line(bx + w / 2, ry, bx + w / 2, ry + half, 0.3);
+    ['1', '2', '3'].forEach((l, k) => p.ctext(bx + k * w / 3, ry + half, w / 3, half, l, 8.5, true, NUM));
+    ['4', '5'].forEach((l, k) => p.ctext(bx + k * w / 2, ry, w / 2, half, l, 8.5, true, NUM));
+    [bx, w] = cx.FOULS;
+    p.line(bx, ry + half, bx + w, ry + half, 0.3);
+    for (let k = 1; k < 3; k++) p.line(bx + k * w / 3, ry + half, bx + k * w / 3, ry + ROW, 0.3);
+    for (let k = 1; k < 4; k++) p.line(bx + k * w / 4, ry, bx + k * w / 4, ry + half, 0.3);
+    ['P1', 'P2', 'P3'].forEach((l, k) => p.ctext(bx + k * w / 3, ry + half, w / 3, half, l, 8, true, NUM));
+    ['P4', 'P5', 'T1', 'T2'].forEach((l, k) => p.ctext(bx + k * w / 4, ry, w / 4, half, l, 8, true, NUM));
+    for (const n of PERIOD_COLS) { const [qx, qw] = cx[n]; p.line(qx + 3, ry + half, qx + qw - 3, ry + half, 0.35, [2, 2]); }
+  }
+
+  const fy = BOT, fh2 = FH / 2, tox = cx.PLAYER[0];
+  p.rect(X0, fy, tox - X0, FH, SHADE);
+  p.text(X0 + (tox - X0) / 2, fy + FH / 2 + 1.5, 'TIME', 7, true, 0, 'center');
+  p.text(X0 + (tox - X0) / 2, fy + FH / 2 - 7, 'OUTS', 7, true, 0, 'center');
+  const tow = (X0 + LW - tox) / 5;
+  ['1ST', '2ND', '3RD', '4TH', '5TH (OT)'].forEach((lab, i) => {
+    if (i === 4) { p.rect(tox + i * tow, fy, tow, FH, 0.85); p.rect(tox + i * tow + 0.9, fy + 0.9, tow - 1.8, FH - 1.8, null, 1.8); p.text(tox + i * tow + tow / 2, fy + FH - 8, lab, 5.5, true, 0, 'center'); }
+    else { p.rect(tox + i * tow, fy, tow, FH); p.text(tox + i * tow + tow / 2, fy + FH - 7, lab, 5.5, true, 0, 'center'); }
+  });
+  const fx = X0 + LW, otx = cx.OT[0], ty = fy + fh2;
+  p.rect(fx, fy, 76, FH, SHADE);
+  p.text(fx + 38, fy + FH / 2 + 1.5, 'TEAM FOULS', 6, true, 0, 'center');
+  p.text(fx + 38, fy + FH / 2 - 6.5, '1-5, then 6-10', 4.8, false, 0, 'center');
+  for (const n of ['Q1', 'Q2', 'Q3', 'Q4', 'Q5']) {
+    const [bx, w] = cx[n];
+    for (const [yy, start] of [[ty, 1], [fy, 6]] as const) for (let k = 0; k < 5; k++) {
+      const v = start + k;
+      if (v === 5) { p.rect(bx + k * w / 5, yy, w / 5, fh2, 0.85); p.ctext(bx + k * w / 5, yy, w / 5, fh2, '5', 9.5, true, 0); }
+      else { p.rect(bx + k * w / 5, yy, w / 5, fh2); p.ctext(bx + k * w / 5, yy, w / 5, fh2, String(v), v < 10 ? 8.5 : 7.5, true, NUM); }
+    }
+    p.rect(bx + 4 * w / 5 + 0.9, ty + 0.9, w / 5 - 1.8, fh2 - 1.8, null, 1.8);
+    p.line(bx, fy, bx, fy + FH, 1);
+  }
+  p.line(otx, fy, otx, fy + FH, 1);
+  p.rect(otx, ty, cx.OT[1], fh2, SHADE);
+  p.text(otx + cx.OT[1] / 2, ty + fh2 / 2 + 0.8, 'TEAM', 5, true, 0, 'center');
+  p.text(otx + cx.OT[1] / 2, ty + fh2 / 2 - 5, 'TOTALS', 5, true, 0, 'center');
+  for (const n of ['2s', '3s', 'FTA', 'FTM', 'TP']) { const [bx, w] = cx[n]; p.rect(bx, ty, w, fh2); }
+  p.rect(otx, fy, 70, fh2, SHADE); p.ctext(otx, fy, 70, fh2, 'FT PERCENT', 6);
+  p.rect(otx + 70, fy, XR - otx - 70, fh2);
+  p.text(XR - 4, fy + fh2 / 2 - 2, '( FTM / FTA )', 5.5, false, LBL, 'right');
+
+  p.rect(X0, BOT, W, TOP - BOT, null, 1.3);
+  p.line(X0, Y6, XR, Y6, 1.1); p.line(X0, YH, XR, YH, 1.1); p.line(X0, fy + FH, XR, fy + FH, 1.1);
+}
+
+export interface SheetOptions { includeNames: boolean }
+
+/** One team's page filled in. */
+function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
+  const y = TOP;
+  const team = side === 'us' ? g.usName : g.themName;
+  const coach = g.coaches?.[side] ?? '';
+  p.write(X0 + 34, y - RH + 4.5, p.fit(team || '', LW - 40, 10), 10);
+  if (coach) p.write(X0 + 40, y - 2 * RH - 4, p.fit(coach, LW - 80, 10), 10);
+  p.write(X0 + 34, y - 4 * RH + 4.5, new Date(`${g.date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }), 9);
+  if (g.scorer) p.write(X0 + 44, Y5 + 4.5, p.fit(g.scorer, 64, 8), 8);
+  if (g.timer) p.write(X0 + 112 + 38, Y5 + 4.5, p.fit(g.timer, 70, 8), 8);
+
+  // Coach technicals T1, T2, T3
+  const coachT = g.marks.filter(m => m.kind === 'coachTech' && m.side === side).length;
+  const tw = 16, tx = X0 + LW - 2 * tw;
+  const tBoxes: [number, number, number][] = [[tx, y - 2 * RH, tw], [tx + tw, y - 2 * RH, tw], [tx, y - 3 * RH, 2 * tw]];
+  tBoxes.slice(0, coachT).forEach(([bx, by, bw]) => p.slash(bx, by, bw, RH));
+
+  // Running score: slash every number reached
+  const labw = 40, gw = (XR - GX - labw) / 30;
+  const total = G.score(g, side);
+  for (let n = 1; n <= Math.min(90, total); n++) {
+    const r = Math.floor((n - 1) / 30), k = (n - 1) % 30;
+    p.slash(GX + labw + k * gw, y - (r + 1) * RH, gw, RH);
+  }
+
+  // Period score boxes: running totals after the 1st, 2nd, 3rd (halftime), 4th, and final
+  const pts = G.periodPoints(g, side);
+  const cum = pts.reduce<number[]>((a, v) => [...a, (a.at(-1) ?? 0) + v], []);
+  const sw = (XR - GX) / 5;
+  const played = (p0: number) => g.marks.some(m => m.period >= p0);
+  [0, 1, 2, 3].forEach((pi, i) => { if (played(pi)) p.write(GX + (i + 1) * sw - 6, y - 4 * RH + 4.5, String(cum[pi]), 9, true, 'right'); });
+  p.write(GX + 5 * sw - 6, y - 4 * RH + 4.5, String(total), 9, true, 'right');
+
+  // POB strip: possession entries in order, heavy line at each new period
+  const pl = 30, bw = (XR - X0 - pl) / 10, lw = 18;
+  const short = { us: initial(g.usName, 'U'), them: initial(g.themName, 'T') };
+  if (short.us === short.them) { short.us = 'U'; short.them = 'T'; }
+  G.possessionEntries(g).slice(0, 20).forEach((e, i, all) => {
+    const r = Math.floor(i / 10), k = i % 10, bx = X0 + pl + k * bw, ry = Y5 - (r + 1) * PR;
+    p.write(bx + lw / 2, ry + 5.5, short[e.side], 9, true, 'center');
+    p.write(bx + lw + (bw - lw) / 2, ry + 5.5, e.clock, 9, true, 'center');
+    if (i > 0 && all[i - 1].period !== e.period) { p.pen(2.4); p.line(bx + 1.2, ry, bx + 1.2, ry + PR, 2.4); p.unpen(); }
+  });
+
+  // Player rows
+  const roster = g.rosters[side].slice(0, N);
+  let tot = { fg2: 0, fg3: 0, fta: 0, ftm: 0, pts: 0 };
+  roster.forEach((r, i) => {
+    const ry = YH - (i + 1) * ROW, half = ROW / 2;
+    const line = G.lineFor(g, side, r.jersey);
+    const marks = G.marksFor(g, side, r.jersey);
+    if (opts.includeNames && r.name) p.write(cx.PLAYER[0] + 4, ry + ROW / 2 - 3, p.fit(r.name, cx.PLAYER[1] - 8, 9, false), 9, false);
+    p.write(cx.NO[0] + cx.NO[1] / 2, ry + ROW / 2 - 3.5, r.jersey, 10, true, 'center');
+
+    // Periods played: 1 2 3 on top, 4 5 below
+    const [qx, qw] = cx.QTRS;
+    for (const per of line.playedIn) {
+      if (per < 3) p.slash(qx + per * qw / 3, ry + half, qw / 3, half);
+      else if (per < 5) p.slash(qx + (per - 3) * qw / 2, ry, qw / 2, half);
+    }
+    // Personal fouls P1-P5 and technicals T1-T2
+    const [fx, fw] = cx.FOULS;
+    const cells: [number, number, number][] = [[fx, ry + half, fw / 3], [fx + fw / 3, ry + half, fw / 3], [fx + 2 * fw / 3, ry + half, fw / 3], [fx, ry, fw / 4], [fx + fw / 4, ry, fw / 4]];
+    cells.slice(0, line.fouls).forEach(([bx, by, bw2]) => p.slash(bx, by, bw2, half));
+    const tcells: [number, number][] = [[fx + 2 * fw / 4, ry], [fx + 3 * fw / 4, ry]];
+    tcells.slice(0, line.techs).forEach(([bx, by]) => p.slash(bx, by, fw / 4, half));
+
+    // Period columns: 2s and 3s above the line, free throws below
+    for (let per = 0; per < 6; per++) {
+      const [px, pw] = cx[PERIOD_COLS[per]];
+      const here = marks.filter(m => m.period === per);
+      const fgs = here.filter((m): m is Extract<Mark, { kind: 'fg' }> => m.kind === 'fg').map(m => String(m.value));
+      if (fgs.length) {
+        const size = fgs.length > 6 ? 6 : 8;
+        p.write(px + 3, ry + half + 2.5, p.fit(fgs.join(' '), pw - 5, size), size);
+      }
+      const fts = here.filter((m): m is Extract<Mark, { kind: 'ft' }> => m.kind === 'ft');
+      const rr = Math.min(3, (pw - 6) / (fts.length * 2.6 || 1));
+      fts.forEach((f, k) => p.circle(px + 4 + rr + k * (rr * 2.4), ry + half / 2, rr, f.made));
+    }
+    // Scoring summary
+    const sum: [string, number][] = [['2s', line.fg2], ['3s', line.fg3], ['FTA', line.fta], ['FTM', line.ftm], ['TP', line.points]];
+    if (line.playedIn.length || line.points || line.fta || line.fouls) {
+      for (const [n, v] of sum) p.write(cx[n][0] + cx[n][1] / 2, ry + ROW / 2 - 3.5, String(v), 9, n === 'TP', 'center');
+    }
+    tot = { fg2: tot.fg2 + line.fg2, fg3: tot.fg3 + line.fg3, fta: tot.fta + line.fta, ftm: tot.ftm + line.ftm, pts: tot.pts + line.points };
+  });
+
+  // Footer: time-outs (period of each), team fouls, team totals, FT percent
+  const fy = BOT, fh2 = FH / 2, tox = cx.PLAYER[0], tow = (X0 + LW - tox) / 5;
+  G.timeoutBoxes(g, side).forEach((m, i) => {
+    if (m) p.write(tox + i * tow + tow / 2, fy + 6, G.PERIOD_LABELS[m.period], 9, true, 'center');
+  });
+  for (let per = 0; per < 5; per++) {
+    const [bx, w] = cx[PERIOD_COLS[per]];
+    // Overtime extends the 5th period, so its fouls continue in the 5th column.
+    const n = Math.min(10, per === 4 ? G.teamFouls(g, side, 4) + G.teamFouls(g, side, 5) : G.teamFouls(g, side, per as Period));
+    for (let k = 0; k < n; k++) p.slash(bx + (k % 5) * w / 5, k < 5 ? fy + fh2 : fy, w / 5, fh2);
+  }
+  const ty = fy + fh2;
+  const totals: [string, number][] = [['2s', tot.fg2], ['3s', tot.fg3], ['FTA', tot.fta], ['FTM', tot.ftm], ['TP', tot.pts]];
+  for (const [n, v] of totals) p.write(cx[n][0] + cx[n][1] / 2, ty + 4.5, String(v), 9, true, 'center');
+  const otx = cx.OT[0];
+  p.write(otx + 76, fy + 4.5, tot.fta ? `${tot.ftm}/${tot.fta} = ${Math.round((tot.ftm / tot.fta) * 100)}%` : '—', 9);
+
+  if (g.rosters[side].length > N) p.text(XR, 14, `${g.rosters[side].length - N} more players not shown (the sheet has ${N} rows).`, 6, false, LBL, 'right');
+  p.text(X0, 14, `Filled in from live scoring · ${team || (side === 'us' ? 'Our team' : 'Opponent')} vs. ${side === 'us' ? g.themName : g.usName}`, 6, false, LBL);
+}
+
+const initial = (name: string, fallback: string) => (name.trim().split(/\s+/).at(-1)?.[0] ?? fallback).toUpperCase();
+
+/** Build the two-page PDF (our team, then the opponent). */
+export async function scoresheetPdf(g: LiveGame, opts: SheetOptions): Promise<JsPDF> {
+  const { jsPDF } = await import('jspdf');
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
+  doc.setProperties({ title: `Scoresheets ${g.date} ${g.usName} vs ${g.themName}` });
+  const p = painter(doc);
+  (['us', 'them'] as Side[]).forEach((side, i) => {
+    if (i > 0) doc.addPage('letter', 'landscape');
+    drawTemplate(p, false);
+    fillTeam(p, g, side, opts);
+  });
+  return doc;
+}
+
+export const sheetFileName = (g: LiveGame) =>
+  `scoresheets-${g.date}-${(g.usName || 'us').replace(/[^a-z0-9]+/gi, '-')}-vs-${(g.themName || 'them').replace(/[^a-z0-9]+/gi, '-')}.pdf`.toLowerCase();
+
+/** Load the PDF library ahead of time so the export also works after going offline. */
+export const warmUpPdf = () => { import('jspdf').catch(() => undefined); };

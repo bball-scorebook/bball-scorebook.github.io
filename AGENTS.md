@@ -2,7 +2,7 @@
 
 Read README.md first. Rules for any change:
 
-- **No names, ever.** Players are stored and shown only by jersey number. Do not add name fields.
+- **No names, ever, on the website or in the database.** Players are stored and shown only by jersey number. Names typed for live scoring (players, coaches, scorer, timer) stay on the laptop and may appear only in a PDF made there. The saved `sheet` record holds jersey numbers only; the database enforces it.
 - **Opponents are team totals only.** Never store or show individual opponent players.
 - **Keep `src/stats/` pure.** No React, browser, network or database code there; every calculation in it has a test in `tests/`.
 - **Scoresheet checks flag, never fix.** `checkGame` reports problems for a person to correct; it must not change data.

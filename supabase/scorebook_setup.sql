@@ -111,6 +111,47 @@ begin
   end if;
 end $$;
 
+-- Full click record from live scoring, for the filled-in scoresheets.
+-- Jersey numbers only: rosters hold {jersey} and nothing else, and only known
+-- keys are allowed anywhere in the record.
+alter table scorebook.games add column if not exists sheet jsonb
+  check (sheet is null or jsonb_typeof(sheet) = 'object');
+
+create or replace function scorebook.sheet_has_no_names(s jsonb)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select s is null or (
+    jsonb_typeof(s) = 'object'
+    and not exists (select 1 from jsonb_object_keys(s) k where k not in ('version', 'usName', 'themName', 'rosters', 'marks'))
+    and (s->'rosters' is null or (
+      jsonb_typeof(s->'rosters') = 'object'
+      and not exists (select 1 from jsonb_object_keys(s->'rosters') k where k not in ('us', 'them'))
+      and not exists (
+        select 1 from jsonb_each(s->'rosters') as side(key, val)
+        cross join lateral jsonb_array_elements(case when jsonb_typeof(side.val) = 'array' then side.val else '[]'::jsonb end) as r(entry)
+        where jsonb_typeof(r.entry) <> 'object'
+           or exists (select 1 from jsonb_object_keys(r.entry) k where k <> 'jersey'))))
+    and (s->'marks' is null or (
+      jsonb_typeof(s->'marks') = 'array'
+      and not exists (
+        select 1 from jsonb_array_elements(s->'marks') as m(entry)
+        where jsonb_typeof(m.entry) <> 'object'
+           or exists (select 1 from jsonb_object_keys(m.entry) k
+                      where k not in ('id', 'side', 'period', 'kind', 'jersey', 'value', 'made', 'clock', 'ap')))))
+  );
+$$;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'games_sheet_jersey_numbers_only') then
+    alter table scorebook.games
+      add constraint games_sheet_jersey_numbers_only check (scorebook.sheet_has_no_names(sheet));
+  end if;
+end $$;
+
 create or replace function scorebook.touch_updated_at()
 returns trigger
 language plpgsql
@@ -142,6 +183,7 @@ grant select on scorebook.teams, scorebook.player_links, scorebook.seasons, scor
 grant insert, update, delete on scorebook.teams, scorebook.player_links, scorebook.seasons, scorebook.games to authenticated;
 grant execute on function scorebook.is_editor() to authenticated;
 grant execute on function scorebook.players_have_no_names(jsonb) to anon, authenticated;
+grant execute on function scorebook.sheet_has_no_names(jsonb) to anon, authenticated;
 -- scorebook.editors: no grants. Add editors in the SQL editor only.
 
 do $$

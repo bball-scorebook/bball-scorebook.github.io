@@ -1,3 +1,4 @@
+import { parseSheetRecord } from '../live/game.ts';
 import { TEAM_FOUL_BOXES, type Game, type JerseyMode, type PeriodLine, type PlayerLine, type Season, type Team, type TeamTotals } from '../stats/types.ts';
 
 /**
@@ -18,6 +19,7 @@ export interface GameRow {
   opponent_totals: unknown;
   our_periods: unknown;
   opp_periods: unknown;
+  sheet?: unknown;
 }
 
 export interface SeasonRow {
@@ -64,6 +66,7 @@ export function gameFromRow(r: GameRow): Game {
   const opponentTotals = parseTotals(r.opponent_totals);
   const ourPeriods = parsePeriods(r.our_periods);
   const oppPeriods = parsePeriods(r.opp_periods);
+  const sheet = parseSheetRecord(r.sheet);
   return {
     id: r.id,
     date: r.played_on,
@@ -75,6 +78,7 @@ export function gameFromRow(r: GameRow): Game {
     ...(opponentTotals ? { opponentTotals } : {}),
     ...(ourPeriods ? { ourPeriods } : {}),
     ...(oppPeriods ? { oppPeriods } : {}),
+    ...(sheet ? { sheet } : {}),
   };
 }
 
@@ -109,6 +113,7 @@ export function gameToRow(g: Omit<Game, 'id'>, seasonId: string) {
     opponent_totals: g.opponentTotals ?? null,
     our_periods: g.ourPeriods ?? null,
     opp_periods: g.oppPeriods ?? null,
+    sheet: g.sheet ?? null,
   };
 }
 

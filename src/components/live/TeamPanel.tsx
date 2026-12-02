@@ -1,6 +1,6 @@
 import type { LiveGame, Mark, Period, Side } from '../../live/game.ts';
 import {
-  COACH_TECHS, MAX_PERSONAL, MAX_TECHS, PERIOD_LABELS, TIMEOUT_BOXES, inBonusAgainst, lineFor, marksFor, teamFouls,
+  COACH_TECHS, MAX_PERSONAL, MAX_TECHS, PERIOD_LABELS, bonusFouls, canTakeTimeout, inBonusAgainst, lineFor, marksFor, timeoutBoxes,
 } from '../../live/game.ts';
 import { BONUS_FOUL, TEAM_FOUL_BOXES } from '../../stats/types.ts';
 
@@ -46,9 +46,10 @@ function Boxes({ marks, max, onAdd, onRemove, label, shadeLast }: {
 
 export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: PanelActions }) {
   const name = side === 'us' ? (g.usName || 'Our team') : (g.themName || 'Opponent');
-  const tf = teamFouls(g, side, g.period);
+  const tf = bonusFouls(g, side, g.period);
   const bonus = inBonusAgainst(g, side);
-  const timeouts = g.marks.filter(m => m.kind === 'timeout' && m.side === side);
+  const timeouts = timeoutBoxes(g, side);
+  const canTimeout = canTakeTimeout(g, side);
   const coach = g.marks.filter(m => m.kind === 'coachTech' && m.side === side);
 
   return (
@@ -59,7 +60,7 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
       <header className="grid grid-cols-[minmax(0,10rem)_auto_auto] items-start justify-start gap-x-5 gap-y-1 border-b border-zinc-100 px-3 py-2">
         <h2 className="col-start-1 row-start-1 self-center truncate text-lg font-bold" title={name}>{name}</h2>
         <div className="col-start-2 row-start-1" aria-label={`Team fouls this period: ${tf}`}>
-          <div className="mb-0.5 text-[11px] font-semibold uppercase text-zinc-500">Team fouls · {P(g.period)}</div>
+          <div className="mb-0.5 text-[11px] font-semibold uppercase text-zinc-500">Team fouls · {g.period === 5 ? '5th + OT' : P(g.period)}</div>
           <div className="flex gap-0.5">
             {Array.from({ length: TEAM_FOUL_BOXES }, (_, i) => (
               <span key={i} className={`num flex h-5 w-4 items-center justify-center rounded-sm border text-[9px] ${i < tf ? 'border-zinc-800 bg-zinc-800 text-white' : 'border-zinc-300 text-zinc-400'} ${i === BONUS_FOUL - 1 ? 'ring-2 ring-zinc-800' : ''}`}>{i + 1}</span>
@@ -68,7 +69,19 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
         </div>
         <div className="col-start-3 row-start-1">
           <div className="mb-0.5 text-[11px] font-semibold uppercase text-zinc-500">Time-outs</div>
-          <Boxes marks={timeouts} max={TIMEOUT_BOXES} label="Time-out" shadeLast onAdd={() => act.addTimeout(side)} onRemove={act.removeMark} />
+          <div className="flex gap-0.5">
+            {timeouts.map((m, i) => {
+              const ot = i === timeouts.length - 1;
+              return m ? (
+                <button key={i} type="button" title={`Time-out (${P(m.period)}). Click to remove.`} onClick={() => act.removeMark(m.id)}
+                  className="h-7 w-6 rounded border border-zinc-800 bg-zinc-800 text-[10px] font-bold text-white hover:bg-red-700">{P(m.period).replace(/(st|nd|rd|th)$/, '')}</button>
+              ) : (
+                <button key={i} type="button" disabled={!canTimeout || (ot && g.period !== 5)} onClick={() => act.addTimeout(side)}
+                  title={ot ? 'Overtime only' : canTimeout ? `Add time-out ${i + 1}` : undefined}
+                  className={`h-7 w-6 rounded border text-[10px] ${ot ? 'border-zinc-500 bg-zinc-200' : 'border-zinc-300 bg-white'} enabled:hover:border-accent enabled:hover:bg-accent-soft disabled:opacity-60`}>{ot ? 'OT' : ''}</button>
+              );
+            })}
+          </div>
         </div>
         <div className="col-start-1 row-start-2 flex items-center gap-1.5">
           <span className="text-[11px] font-semibold uppercase text-zinc-500">Coach T</span>

@@ -37,7 +37,15 @@ export type Mark =
   | (Base & { kind: 'played'; jersey: string })
   | (Base & { kind: 'timeout' })
   | (Base & { kind: 'coachTech' })
-  | (Base & { kind: 'pob'; clock: string });
+  | (Base & { kind: 'pob'; clock: string; ap?: PossessionKind });
+
+/**
+ * Possession entries, all recorded in the POB strip:
+ * - tip:   who won the opening jump (and the jump starting each overtime);
+ * - start: the team that in-bounded to start periods 2-5;
+ * - jump:  the team that in-bounded after a held ball (jump ball).
+ */
+export type PossessionKind = 'tip' | 'start' | 'jump';
 
 export interface LiveGame {
   id: string;
@@ -51,7 +59,17 @@ export interface LiveGame {
   marks: Mark[];
   nextId: number;
   submittedAt?: string;
+  /** A jump ball has been called and the in-bound has not been recorded yet. */
+  jumpPending?: boolean;
+  /** Names for the sheet's header. Never sent to the website. */
+  coaches?: Record<Side, string>;
+  scorer?: string;
+  timer?: string;
 }
+
+/** Minutes in each period: periods 1-3 run 4:00, periods 4-5 run 6:00, overtime 3:00. */
+export const PERIOD_MINUTES = [4, 4, 4, 6, 6, 3] as const;
+export const fullClock = (p: Period) => `${PERIOD_MINUTES[p]}:00`;
 
 export function newGame(id: string, now: Date): LiveGame {
   return {
@@ -117,9 +135,32 @@ export function togglePlayed(g: LiveGame, side: Side, jersey: string): LiveGame 
   return m ? without(g, m.id) : push(g, { kind: 'played', side, jersey });
 }
 
+export type TimeoutMark = Extract<Mark, { kind: 'timeout' }>;
+
+/**
+ * Time-outs placed as on the sheet: regulation time-outs fill boxes 1-4; the
+ * shaded 5th box is for overtime only. In overtime the 5th box is used first,
+ * then any regulation box left empty.
+ */
+export function timeoutBoxes(g: LiveGame, side: Side): (TimeoutMark | null)[] {
+  const ts = g.marks.filter((m): m is TimeoutMark => m.kind === 'timeout' && m.side === side);
+  const boxes: (TimeoutMark | null)[] = Array(TIMEOUT_BOXES).fill(null);
+  ts.filter(m => m.period < REGULATION).slice(0, TIMEOUT_BOXES - 1).forEach((m, i) => { boxes[i] = m; });
+  for (const m of ts.filter(m => m.period === 5)) {
+    if (!boxes[TIMEOUT_BOXES - 1]) boxes[TIMEOUT_BOXES - 1] = m;
+    else { const i = boxes.findIndex((b, k) => !b && k < TIMEOUT_BOXES - 1); if (i >= 0) boxes[i] = m; }
+  }
+  return boxes;
+}
+
+/** Whether the team can take a time-out now (four in regulation; overtime adds the 5th box). */
+export function canTakeTimeout(g: LiveGame, side: Side): boolean {
+  const b = timeoutBoxes(g, side);
+  return g.period === 5 ? b.some(x => !x) : b.slice(0, TIMEOUT_BOXES - 1).some(x => !x);
+}
+
 export function addTimeout(g: LiveGame, side: Side): LiveGame {
-  if (g.marks.filter(m => m.kind === 'timeout' && m.side === side).length >= TIMEOUT_BOXES) return g;
-  return push(g, { kind: 'timeout', side });
+  return canTakeTimeout(g, side) ? push(g, { kind: 'timeout', side }) : g;
 }
 
 export function addCoachTech(g: LiveGame, side: Side): LiveGame {
@@ -127,9 +168,75 @@ export function addCoachTech(g: LiveGame, side: Side): LiveGame {
   return push(g, { kind: 'coachTech', side });
 }
 
-export const addPob = (g: LiveGame, side: Side, clock: string): LiveGame => push(g, { kind: 'pob', side, clock: clock.trim() });
+// ------------------------------------------------------------------ possession
 
-/** Remove any single mark (a foul, a time-out, a POB entry...). */
+const other = (s: Side): Side => (s === 'us' ? 'them' : 'us');
+const pobMarks = (g: LiveGame) => g.marks.filter((m): m is Extract<Mark, { kind: 'pob' }> => m.kind === 'pob');
+export const possessionEntries = pobMarks;
+
+/** The team the arrow points to: the next alternating possession. Null before the tip-off. */
+export function possessionArrow(g: LiveGame): Side | null {
+  const last = pobMarks(g).at(-1);
+  return last ? other(last.side) : null;
+}
+
+export type PossessionStep =
+  | { kind: 'tip' }
+  | { kind: 'start'; side: Side }
+  | { kind: 'jump'; side: Side }
+  | { kind: 'idle'; side: Side };
+
+/**
+ * What the possession panel should offer now:
+ * - the opening tip-off, and a new jump ball to start overtime (NFHS: each
+ *   extra period starts with a jump ball, which also resets the arrow);
+ * - at the start of periods 2-5, an in-bound by the arrow team at full time;
+ * - after JUMP BALL is pressed, the arrow team's in-bound with a time;
+ * - otherwise the JUMP BALL button.
+ */
+export function possessionStep(g: LiveGame): PossessionStep {
+  const pobs = pobMarks(g);
+  const arrow = possessionArrow(g);
+  if (!pobs.some(m => (m.ap ?? 'jump') === 'tip') || !arrow) return { kind: 'tip' };
+  if (g.period === 5 && !pobs.some(m => m.period === 5 && m.ap === 'tip')) return { kind: 'tip' };
+  if (g.period >= 1 && g.period <= 4 && !pobs.some(m => m.period === g.period && m.ap === 'start')) return { kind: 'start', side: arrow };
+  if (g.jumpPending) return { kind: 'jump', side: arrow };
+  return { kind: 'idle', side: arrow };
+}
+
+/** Tip-off (or the overtime jump ball) won by `side`: the arrow then points to the other team. */
+export function recordTip(g: LiveGame, side: Side): LiveGame {
+  if (possessionStep(g).kind !== 'tip') return g;
+  return { ...push(g, { kind: 'pob', side, clock: fullClock(g.period), ap: 'tip' }), jumpPending: false };
+}
+
+export function callJumpBall(g: LiveGame): LiveGame {
+  return possessionStep(g).kind === 'idle' ? { ...g, jumpPending: true } : g;
+}
+
+export const cancelJumpBall = (g: LiveGame): LiveGame => (g.jumpPending ? { ...g, jumpPending: false } : g);
+
+/** The arrow team in-bounded after a jump ball, with `clock` left. The arrow flips. */
+export function recordJumpInbound(g: LiveGame, clock: string): LiveGame {
+  const step = possessionStep(g);
+  if (step.kind !== 'jump') return g;
+  return { ...push(g, { kind: 'pob', side: step.side, clock: clock.trim(), ap: 'jump' }), jumpPending: false };
+}
+
+/** The arrow team in-bounded to start the period (full time). The arrow flips. */
+export function recordPeriodStart(g: LiveGame): LiveGame {
+  const step = possessionStep(g);
+  if (step.kind !== 'start') return g;
+  return { ...push(g, { kind: 'pob', side: step.side, clock: fullClock(g.period), ap: 'start' }), jumpPending: false };
+}
+
+/** Seconds from an "m:ss" clock, or null. */
+export const clockSeconds = (c: string): number | null => {
+  const m = /^(\d{1,2}):([0-5]\d)$/.exec(c.trim());
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+
+/** Remove any single mark (a foul, a time-out...). */
 export const removeMark = (g: LiveGame, id: number): LiveGame => without(g, id);
 
 // ------------------------------------------------------------------ totals
@@ -180,8 +287,15 @@ export const periodPoints = (g: LiveGame, side: Side): number[] =>
 export const teamFouls = (g: LiveGame, side: Side, period: Period) =>
   g.marks.filter(m => m.side === side && m.period === period && (m.kind === 'foul' || m.kind === 'tech')).length;
 
+/**
+ * Team fouls that count toward the bonus. Overtime is an extension of the last
+ * regulation period (NFHS), so the 5th period's fouls carry into overtime.
+ */
+export const bonusFouls = (g: LiveGame, side: Side, period: Period = g.period) =>
+  period === 5 ? teamFouls(g, side, 4) + teamFouls(g, side, 5) : teamFouls(g, side, period);
+
 /** True when the side has reached the 5th team foul this period, so the other team shoots two. */
-export const inBonusAgainst = (g: LiveGame, side: Side, period: Period = g.period) => teamFouls(g, side, period) >= BONUS_FOUL;
+export const inBonusAgainst = (g: LiveGame, side: Side, period: Period = g.period) => bonusFouls(g, side, period) >= BONUS_FOUL;
 
 /** Running score: the score after each point, oldest first, with who scored. */
 export function runningScore(g: LiveGame, side: Side): { total: number; jersey: string; period: Period }[] {
@@ -203,14 +317,14 @@ export function alerts(g: LiveGame): Alert[] {
   for (const side of ['us', 'them'] as Side[]) {
     const team = side === 'us' ? (g.usName || 'Our team') : (g.themName || 'Opponent');
     const other = side === 'us' ? (g.themName || 'Opponent') : (g.usName || 'Our team');
-    if (inBonusAgainst(g, side)) out.push({ level: 'warn', text: `${team}: ${teamFouls(g, side, g.period)} team fouls this period. ${other} shoots two on every foul.` });
+    if (inBonusAgainst(g, side)) out.push({ level: 'warn', text: `${team}: ${bonusFouls(g, side)} team fouls ${g.period === 5 ? 'in the 5th and overtime' : 'this period'}. ${other} shoots two on every foul.` });
     for (const r of g.rosters[side]) {
       const f = count(g, side, r.jersey, 'foul');
       if (f >= MAX_PERSONAL) out.push({ level: 'stop', text: `${team} #${r.jersey} has ${MAX_PERSONAL} fouls and is out of the game.` });
       else if (f === MAX_PERSONAL - 1) out.push({ level: 'info', text: `${team} #${r.jersey} has ${f} fouls.` });
     }
-    const t = g.marks.filter(m => m.kind === 'timeout' && m.side === side).length;
-    if (t === TIMEOUT_BOXES - 1) out.push({ level: 'info', text: `${team} has used its last regulation time-out.` });
+    const reg = timeoutBoxes(g, side).slice(0, TIMEOUT_BOXES - 1).filter(Boolean).length;
+    if (g.period < REGULATION && reg === TIMEOUT_BOXES - 1) out.push({ level: 'info', text: `${team} has used its last regulation time-out.` });
   }
   return out;
 }
@@ -245,6 +359,7 @@ export function toDraft(g: LiveGame): Draft {
     oppTotals: totalsFor(g, 'them'),
     ourPeriods: periodsFor(g, 'us'),
     oppPeriods: periodsFor(g, 'them'),
+    sheet: toSheetRecord(g),
   };
 }
 
@@ -255,4 +370,74 @@ export function setRoster(g: LiveGame, side: Side, roster: RosterEntry[]): LiveG
     .map(r => ({ jersey: r.jersey.replace(/\D/g, '').slice(0, 2), name: r.name.slice(0, 40) }))
     .filter(r => r.jersey && !seen.has(r.jersey) && (seen.add(r.jersey), true));
   return { ...g, rosters: { ...g.rosters, [side]: clean } };
+}
+
+// ------------------------------------------------------------------ saved record
+
+/**
+ * The full click record saved with a submitted game, so coach pages can draw
+ * the filled-in sheets. Jersey numbers only: no player, coach, scorer or timer
+ * names. Version 1.
+ */
+export interface SheetRecord {
+  version: 1;
+  usName: string;
+  themName: string;
+  rosters: Record<Side, { jersey: string }[]>;
+  marks: Mark[];
+}
+
+export function toSheetRecord(g: LiveGame): SheetRecord {
+  return {
+    version: 1,
+    usName: g.usName.trim(),
+    themName: g.themName.trim(),
+    rosters: { us: g.rosters.us.map(r => ({ jersey: r.jersey })), them: g.rosters.them.map(r => ({ jersey: r.jersey })) },
+    marks: g.marks.map(m => ({ ...m })),
+  };
+}
+
+const KINDS = new Set(['fg', 'ft', 'foul', 'tech', 'played', 'timeout', 'coachTech', 'pob']);
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Accept a saved record only in the expected shape; anything else is dropped. */
+export function parseSheetRecord(v: unknown): SheetRecord | undefined {
+  if (!isObj(v) || v.version !== 1 || !isObj(v.rosters) || !Array.isArray(v.marks)) return undefined;
+  const roster = (x: unknown) => (Array.isArray(x) ? x : [])
+    .filter(isObj).map(r => String(r.jersey ?? '')).filter(j => /^\d{1,2}$/.test(j)).map(jersey => ({ jersey }));
+  const marks: Mark[] = [];
+  for (const m of v.marks.slice(0, 2000)) {
+    if (!isObj(m) || !KINDS.has(String(m.kind)) || (m.side !== 'us' && m.side !== 'them')) continue;
+    const period = Number(m.period), id = Number(m.id);
+    if (!Number.isInteger(period) || period < 0 || period > 5 || !Number.isInteger(id)) continue;
+    const base = { id, side: m.side as Side, period: period as Period };
+    const jersey = typeof m.jersey === 'string' && /^\d{1,2}$/.test(m.jersey) ? m.jersey : null;
+    switch (m.kind) {
+      case 'fg': if (jersey && (m.value === 2 || m.value === 3)) marks.push({ ...base, kind: 'fg', jersey, value: m.value }); break;
+      case 'ft': if (jersey) marks.push({ ...base, kind: 'ft', jersey, made: m.made === true }); break;
+      case 'foul': case 'tech': case 'played': if (jersey) marks.push({ ...base, kind: m.kind, jersey }); break;
+      case 'timeout': case 'coachTech': marks.push({ ...base, kind: m.kind }); break;
+      case 'pob': {
+        const clock = typeof m.clock === 'string' && clockSeconds(m.clock) !== null ? m.clock : null;
+        const ap = m.ap === 'tip' || m.ap === 'start' || m.ap === 'jump' ? m.ap : undefined;
+        if (clock) marks.push({ ...base, kind: 'pob', clock, ...(ap ? { ap } : {}) });
+      }
+    }
+  }
+  return {
+    version: 1,
+    usName: typeof v.usName === 'string' ? v.usName.slice(0, 80) : '',
+    themName: typeof v.themName === 'string' ? v.themName.slice(0, 80) : '',
+    rosters: { us: roster(v.rosters.us), them: roster(v.rosters.them) },
+    marks,
+  };
+}
+
+/** Rebuild a game for drawing its sheets (no names). */
+export function fromSheetRecord(r: SheetRecord, meta: { id: string; date: string; site: 'home' | 'away' }): LiveGame {
+  return {
+    id: meta.id, createdAt: '', date: meta.date, site: meta.site, usName: r.usName, themName: r.themName,
+    rosters: { us: r.rosters.us.map(x => ({ jersey: x.jersey, name: '' })), them: r.rosters.them.map(x => ({ jersey: x.jersey, name: '' })) },
+    period: 0, marks: r.marks, nextId: r.marks.reduce((n, m) => Math.max(n, m.id + 1), 1),
+  };
 }

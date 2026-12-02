@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addCoachTech, addFieldGoal, addFoul, addFreeThrow, addPob, addTech, addTimeout, alerts, cycleFieldGoal, cycleFreeThrow,
+  addCoachTech, addFieldGoal, addFoul, addFreeThrow, addTech, addTimeout, alerts, cycleFieldGoal, cycleFreeThrow,
   inBonusAgainst, lineFor, newGame, periodPoints, runningScore, score, setPeriod, setRoster, teamFouls, toDraft, togglePlayed,
   type LiveGame,
 } from '../src/live/game.ts';
@@ -62,13 +62,13 @@ test('overtime is shown and scored, but not counted as a period played', () => {
   assert.equal(lineFor(g, 'us', '12').periods, 0);
 });
 
-test('fouls stop at 5, techs at 2, time-outs at 5, coach techs at 3', () => {
+test('fouls stop at 5, techs at 2, regulation time-outs at 4, coach techs at 3', () => {
   let g = start();
   for (let i = 0; i < 7; i++) { g = addFoul(g, 'them', '10'); g = addTech(g, 'them', '10'); g = addTimeout(g, 'them'); g = addCoachTech(g, 'them'); }
   const l = lineFor(g, 'them', '10');
   assert.equal(l.fouls, 5);
   assert.equal(l.techs, 2);
-  assert.equal(g.marks.filter(m => m.kind === 'timeout').length, 5);
+  assert.equal(g.marks.filter(m => m.kind === 'timeout').length, 4);
   assert.equal(g.marks.filter(m => m.kind === 'coachTech').length, 3);
 });
 
@@ -105,7 +105,7 @@ test('running score lists each point in order', () => {
 
 test('export: jersey numbers only, opponent as totals, and it passes every scoresheet check', () => {
   let g = start();
-  g = addPob(g, 'us', '7:45');
+  g = recordTip(g, 'us');
   g = addFieldGoal(g, 'us', '12');
   g = setPeriod(g, 1);
   g = addFieldGoal(g, 'us', '3'); g = cycleFieldGoal(g, last(g));
@@ -138,4 +138,116 @@ test('the practice game starts with two full, valid rosters', () => {
   const d = toDraft(addFieldGoal(g, 'us', '12'));
   assert.equal(d.opponent, 'Practice Owls');
   assert.equal(JSON.stringify(d).includes('Quinn'), false);
+});
+
+import {
+  bonusFouls, callJumpBall, cancelJumpBall, clockSeconds, possessionArrow, possessionEntries, possessionStep,
+  recordJumpInbound, recordPeriodStart, recordTip,
+} from '../src/live/game.ts';
+
+test('possession: tip-off, jump balls and period starts alternate the arrow', () => {
+  let g = start();
+  assert.deepEqual(possessionStep(g), { kind: 'tip' });
+  assert.equal(possessionArrow(g), null);
+  assert.equal(callJumpBall(g), g, 'no jump ball before the tip-off');
+
+  g = recordTip(g, 'us');
+  assert.equal(possessionArrow(g), 'them', 'the arrow points to the team that lost the tip');
+  assert.deepEqual(possessionStep(g), { kind: 'idle', side: 'them' });
+
+  g = callJumpBall(g);
+  assert.deepEqual(possessionStep(g), { kind: 'jump', side: 'them' });
+  g = recordJumpInbound(g, '2:37');
+  assert.equal(possessionArrow(g), 'us');
+  assert.equal(g.jumpPending, false);
+
+  g = setPeriod(g, 1);
+  assert.deepEqual(possessionStep(g), { kind: 'start', side: 'us' });
+  assert.equal(callJumpBall(g), g, 'the period starts with an in-bound, not a jump ball');
+  g = recordPeriodStart(g);
+  assert.equal(possessionArrow(g), 'them');
+
+  g = setPeriod(g, 3);
+  g = recordPeriodStart(g);
+  assert.deepEqual(possessionEntries(g).map(m => [m.ap, m.side, m.clock, m.period]), [
+    ['tip', 'us', '4:00', 0], ['jump', 'them', '2:37', 0], ['start', 'us', '4:00', 1], ['start', 'them', '6:00', 3],
+  ]);
+  g = setPeriod(g, 1);
+  assert.equal(possessionStep(g).kind, 'idle', 'going back to a period already started asks for nothing');
+});
+
+test('possession: overtime starts with a new jump ball that resets the arrow', () => {
+  let g = recordTip(start(), 'us');
+  for (const p of [1, 2, 3, 4] as const) { g = setPeriod(g, p); g = recordPeriodStart(g); }
+  g = setPeriod(g, 5);
+  assert.deepEqual(possessionStep(g), { kind: 'tip' });
+  g = recordTip(g, 'us');
+  assert.equal(possessionArrow(g), 'them');
+  assert.equal(possessionEntries(g).at(-1)?.clock, '3:00', 'overtime runs 3:00');
+});
+
+test('possession: cancel a jump ball, and undoable state stays consistent', () => {
+  let g = callJumpBall(recordTip(start(), 'them'));
+  g = cancelJumpBall(g);
+  assert.deepEqual(possessionStep(g), { kind: 'idle', side: 'us' });
+  assert.equal(recordJumpInbound(g, '1:00'), g, 'no in-bound without a jump ball');
+});
+
+test('clock strings', () => {
+  assert.equal(clockSeconds('3:59'), 239);
+  assert.equal(clockSeconds('0:05'), 5);
+  assert.equal(clockSeconds('4:60'), null);
+});
+
+test('team fouls in the 5th period carry into overtime for the bonus', () => {
+  let g = setPeriod(start(), 4);
+  for (const j of ['10', '10', '4']) g = addFoul(g, 'them', j);
+  g = setPeriod(g, 5);
+  assert.equal(bonusFouls(g, 'them'), 3);
+  g = addFoul(g, 'them', '4');
+  g = addFoul(g, 'them', '10');
+  assert.equal(bonusFouls(g, 'them'), 5);
+  assert.equal(inBonusAgainst(g, 'them'), true);
+  assert.equal(teamFouls(g, 'them', 5), 2, 'the overtime column itself still counts only overtime fouls');
+});
+
+import { canTakeTimeout, timeoutBoxes } from '../src/live/game.ts';
+
+test('time-outs: four in regulation, the shaded 5th only in overtime', () => {
+  let g = setPeriod(start(), 1);
+  for (let i = 0; i < 6; i++) g = addTimeout(g, 'us');
+  assert.equal(timeoutBoxes(g, 'us').filter(Boolean).length, 4, 'a 5th regulation time-out is refused');
+  assert.equal(canTakeTimeout(g, 'us'), false);
+  g = setPeriod(g, 5);
+  assert.equal(canTakeTimeout(g, 'us'), true);
+  g = addTimeout(g, 'us');
+  assert.equal(timeoutBoxes(g, 'us')[4]?.period, 5);
+
+  // A team with time-outs left: its first overtime time-out goes in the 5th box, the next in an empty regulation box.
+  let h = setPeriod(start(), 5);
+  h = addTimeout(h, 'them'); h = addTimeout(h, 'them');
+  assert.deepEqual(timeoutBoxes(h, 'them').map(b => (b ? b.period : null)), [5, null, null, null, 5]);
+});
+
+import { fromSheetRecord, parseSheetRecord, toSheetRecord } from '../src/live/game.ts';
+
+test('saved record: no names, survives the round trip, and junk is dropped', () => {
+  let g: LiveGame = { ...start(), coaches: { us: 'Coach R', them: 'Coach P' }, scorer: 'Sam', timer: 'Lee' };
+  g = recordTip(g, 'us');
+  g = addFieldGoal(g, 'us', '12');
+  g = addFreeThrow(g, 'them', '10');
+  const rec = toSheetRecord(g);
+  const json = JSON.stringify(rec);
+  for (const n of ['Maya', 'Ava', 'Coach R', 'Sam', 'Lee']) assert.equal(json.includes(n), false, `${n} must not be saved`);
+  assert.deepEqual(parseSheetRecord(JSON.parse(json)), rec);
+  const back = fromSheetRecord(rec, { id: 'x', date: g.date, site: g.site });
+  assert.equal(score(back, 'us'), 2);
+  assert.equal(back.rosters.us[0].name, '');
+  assert.deepEqual(toDraft(g).sheet, rec);
+
+  const junk = parseSheetRecord({ version: 1, usName: 'A', themName: 'B', rosters: { us: [{ jersey: '12', name: 'X' }, { jersey: 'abc' }], them: 'no' },
+    marks: [{ id: 1, side: 'us', period: 0, kind: 'fg', jersey: '12', value: 4 }, { id: 2, side: 'x', period: 0, kind: 'ft', jersey: '1' }, { id: 3, side: 'us', period: 9, kind: 'foul', jersey: '1' }] });
+  assert.deepEqual(junk?.rosters, { us: [{ jersey: '12' }], them: [] });
+  assert.deepEqual(junk?.marks, []);
+  assert.equal(parseSheetRecord({ version: 2 }), undefined);
 });

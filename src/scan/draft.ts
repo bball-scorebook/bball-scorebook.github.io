@@ -1,5 +1,6 @@
 import type { Game, PeriodLine, PlayerLine, Site, TeamTotals } from '../stats/types.ts';
 import { sideFromScan, type PageScan } from './extraction.ts';
+import type { SheetRecord } from '../live/game.ts';
 
 /** The editable game on the scorekeeper's review screen. */
 export interface Draft {
@@ -13,6 +14,8 @@ export interface Draft {
   oppTotals: TeamTotals | null;
   ourPeriods: PeriodLine | null;
   oppPeriods: PeriodLine | null;
+  /** Full record from live scoring, saved as recorded. */
+  sheet?: SheetRecord;
 }
 
 export const blankLine = (jersey = ''): PlayerLine => ({ jersey, periods: 0, fouls: 0, techs: 0, fg2: 0, fg3: 0, fta: 0, ftm: 0 });
@@ -30,6 +33,7 @@ export function draftFromGame(g: Game): Draft {
     oppTotals: g.opponentTotals ? { ...g.opponentTotals } : null,
     ourPeriods: g.ourPeriods ? { points: [...g.ourPeriods.points], teamFouls: [...g.ourPeriods.teamFouls] } : null,
     oppPeriods: g.oppPeriods ? { points: [...g.oppPeriods.points], teamFouls: [...g.oppPeriods.teamFouls] } : null,
+    ...(g.sheet ? { sheet: g.sheet } : {}),
   };
 }
 
@@ -45,6 +49,7 @@ export function draftToGame(d: Draft): Omit<Game, 'id'> {
     ...(d.oppTotals ? { opponentTotals: d.oppTotals } : {}),
     ...(d.ourPeriods ? { ourPeriods: d.ourPeriods } : {}),
     ...(d.oppPeriods ? { oppPeriods: d.oppPeriods } : {}),
+    ...(d.sheet ? { sheet: d.sheet } : {}),
   };
 }
 

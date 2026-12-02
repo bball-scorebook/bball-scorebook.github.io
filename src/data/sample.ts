@@ -1,5 +1,6 @@
 import type { Game, PeriodLine, PlayerLine, Team, TeamTotals } from '../stats/types.ts';
 import { linePoints } from '../stats/season.ts';
+import { sampleLiveGame } from './sampleLive.ts';
 
 /**
  * Invented demonstration teams. Every number is generated from a fixed seed so
@@ -100,7 +101,7 @@ export const SAMPLE_TEAMS: readonly Team[] = [
     jerseyMode: 'single',
     playerLinks: [],
     sample: true,
-    seasons: [{ id: '2026-27', label: '2026–27', games: makeGames(2027, SINGLE, SINGLE) }],
+    seasons: [{ id: '2026-27', label: '2026–27', games: [...makeGames(2027, SINGLE, SINGLE), sampleLiveGame('g9', '2027-02-18', SINGLE, 'Pine Ridge')] }],
   },
   {
     slug: 'sample-home-away',

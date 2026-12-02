@@ -1,3 +1,5 @@
+import type { SheetRecord } from '../live/game.ts';
+
 /**
  * Data model for one coach's scorebook. Pure types: no React, no database.
  *
@@ -73,6 +75,8 @@ export interface Game {
   /** Optional period-by-period numbers for our team and the opponent. */
   readonly ourPeriods?: PeriodLine;
   readonly oppPeriods?: PeriodLine;
+  /** Optional full click record from live scoring (jersey numbers only), for the filled-in sheets. */
+  readonly sheet?: SheetRecord;
 }
 
 export interface Season {

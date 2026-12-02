@@ -142,6 +142,13 @@ export function GameEditor({ initial, title, onSave, onCancel }: {
         <button type="button" onClick={onCancel} className="text-sm font-semibold text-zinc-600 hover:text-zinc-900">Cancel</button>
       </div>
 
+      {d.sheet && (
+        <p className="rounded-lg bg-zinc-100 px-3 py-2 text-sm text-zinc-700">
+          This game comes with its full live-scoring record (jersey numbers only), so coaches can download the filled-in scoresheets.
+          Changes you make here update the totals, not the recorded sheets.
+        </p>
+      )}
+
       <Section title="Game">
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="text-sm">

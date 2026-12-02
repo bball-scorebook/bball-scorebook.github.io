@@ -1,6 +1,7 @@
 import type { Season } from '../stats/types.ts';
 import { byDate, result, type TeamSummary } from '../stats/season.ts';
 import { pct, per, shortDate } from './format.ts';
+import { SheetButton } from './SheetButton.tsx';
 
 function Card({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
@@ -56,7 +57,7 @@ export function TeamTab({ season, summary }: { season: Season; summary: TeamSumm
           <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
             <table className="num w-full text-sm">
               <thead className="bg-zinc-100 text-xs uppercase tracking-wide text-zinc-600">
-                <tr><th className="px-3 py-2 text-left">Date</th><th className="px-3 py-2 text-left">Opponent</th><th className="px-3 py-2 text-right">Score</th><th className="px-3 py-2 text-center">Result</th></tr>
+                <tr><th className="px-3 py-2 text-left">Date</th><th className="px-3 py-2 text-left">Opponent</th><th className="px-3 py-2 text-right">Score</th><th className="px-3 py-2 text-center">Result</th><th className="px-3 py-2 text-right"><span className="sr-only">Scoresheets</span></th></tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
                 {byDate(season.games).map(g => {
@@ -69,6 +70,7 @@ export function TeamTab({ season, summary }: { season: Season; summary: TeamSumm
                       <td className="px-3 py-2 text-center">
                         <span className={`inline-block w-6 rounded font-bold ${r === 'W' ? 'bg-zinc-900 text-white' : 'bg-zinc-200 text-zinc-700'}`}>{r}</span>
                       </td>
+                      <td className="px-3 py-2 text-right">{g.sheet && <SheetButton game={g} />}</td>
                     </tr>
                   );
                 })}

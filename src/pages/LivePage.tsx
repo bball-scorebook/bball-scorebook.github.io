@@ -5,6 +5,8 @@ import * as G from '../live/game.ts';
 import { deleteGame, listGames, loadGame, newId, saveGame } from '../live/storage.ts';
 import { practiceGame } from '../live/samples.ts';
 import { TeamPanel, type PanelActions } from '../components/live/TeamPanel.tsx';
+import { PobStrip, PossessionPanel, shortNames } from '../components/live/Possession.tsx';
+import { scoresheetPdf, sheetFileName, warmUpPdf } from '../export/sheetPdf.ts';
 import { shortDate } from '../components/format.ts';
 
 function useOnline() {
@@ -33,11 +35,36 @@ function useFullscreen() {
   return { on, toggle, supported };
 }
 
+function ExportButton({ g, compact }: { g: LiveGame; compact?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [names, setNames] = useState(true);
+  const [error, setError] = useState('');
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <button type="button" disabled={busy} onClick={async () => {
+        setBusy(true); setError('');
+        try { (await scoresheetPdf(g, { includeNames: names })).save(sheetFileName(g)); }
+        catch { setError('Could not make the PDF. Connect to the internet once and try again.'); }
+        finally { setBusy(false); }
+      }} className={compact ? 'text-sm font-semibold text-accent underline disabled:opacity-50' : 'rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-semibold hover:bg-zinc-100 disabled:opacity-50'}>
+        {busy ? 'Making PDF…' : '⬇ Scoresheets (PDF)'}
+      </button>
+      {!compact && (
+        <label className="flex items-center gap-1 text-xs text-zinc-600" title="Player names stay in the PDF on this laptop only">
+          <input type="checkbox" checked={names} onChange={e => setNames(e.target.checked)} /> names
+        </label>
+      )}
+      {error && <span role="alert" className="text-xs text-red-700">{error}</span>}
+    </span>
+  );
+}
+
 // ------------------------------------------------------------------ list
 
 function GameList() {
   const navigate = useNavigate();
   const [games, setGames] = useState(listGames);
+  useEffect(() => { if (navigator.onLine) warmUpPdf(); }, []);
   return (
     <main className="mx-auto max-w-3xl px-4 py-8">
       <Link to="/scorekeeper" className="text-sm font-medium text-zinc-500 hover:text-zinc-800">Scorekeeper</Link>
@@ -61,10 +88,13 @@ function GameList() {
               {shortDate(g.date)} · {g.usName || 'Our team'} {G.score(g, 'us')}–{G.score(g, 'them')} {g.themName || 'Opponent'}
               {g.submittedAt ? <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-900">submitted</span> : null}
             </Link>
+            <span className="flex items-center gap-4">
+            <ExportButton g={g} compact />
             <button type="button" className="text-red-700 underline" onClick={() => {
               if (!window.confirm('Delete this game from this laptop? Submitted games stay on the website.')) return;
               deleteGame(g.id); setGames(listGames());
             }}>Delete</button>
+            </span>
           </li>
         ))}
       </ul>
@@ -132,6 +162,17 @@ function Setup({ g, onDone, onChange }: { g: LiveGame; onDone: () => void; onCha
           </div>
         </fieldset>
       </div>
+      <div className="mt-3 grid gap-3 rounded-xl border border-zinc-200 bg-white p-3 sm:grid-cols-4">
+        <label className="text-sm"><span className="mb-1 block text-zinc-600">{g.usName || 'Our team'} coach</span>
+          <input value={g.coaches?.us ?? ''} maxLength={60} onChange={e => onChange({ ...g, coaches: { us: e.target.value, them: g.coaches?.them ?? '' } })} className="w-full rounded-md border border-zinc-300 px-2 py-1.5" /></label>
+        <label className="text-sm"><span className="mb-1 block text-zinc-600">{g.themName || 'Opponent'} coach</span>
+          <input value={g.coaches?.them ?? ''} maxLength={60} onChange={e => onChange({ ...g, coaches: { us: g.coaches?.us ?? '', them: e.target.value } })} className="w-full rounded-md border border-zinc-300 px-2 py-1.5" /></label>
+        <label className="text-sm"><span className="mb-1 block text-zinc-600">Scorer</span>
+          <input value={g.scorer ?? ''} maxLength={40} onChange={e => onChange({ ...g, scorer: e.target.value })} className="w-full rounded-md border border-zinc-300 px-2 py-1.5" /></label>
+        <label className="text-sm"><span className="mb-1 block text-zinc-600">Timer</span>
+          <input value={g.timer ?? ''} maxLength={40} onChange={e => onChange({ ...g, timer: e.target.value })} className="w-full rounded-md border border-zinc-300 px-2 py-1.5" /></label>
+        <p className="text-xs text-zinc-500 sm:col-span-4">Optional. These go on the printed scoresheets only and stay on this laptop.</p>
+      </div>
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <RosterEditor title={g.usName || 'Our team'} roster={draft.us} onChange={us => setDraft(d => ({ ...d, us }))} />
         <RosterEditor title={g.themName || 'Opponent'} roster={draft.them} onChange={them => setDraft(d => ({ ...d, them }))} />
@@ -149,8 +190,6 @@ function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
   const online = useOnline();
   const navigate = useNavigate();
   const full = useFullscreen();
-  const [pobSide, setPobSide] = useState<Side>('us');
-  const [pobClock, setPobClock] = useState('');
   const act: PanelActions = {
     addFieldGoal: (s, j) => apply(x => G.addFieldGoal(x, s, j)),
     cycleFieldGoal: id => apply(x => G.cycleFieldGoal(x, id)),
@@ -167,15 +206,25 @@ function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
   const periods = G.periodCount(g);
   const pp = { us: G.periodPoints(g, 'us'), them: G.periodPoints(g, 'them') };
   const alerts = G.alerts(g);
-  const pobs = g.marks.filter((m): m is Extract<G.Mark, { kind: 'pob' }> => m.kind === 'pob');
+  const names = { us, them };
+  const short = shortNames(us, them);
+  const arrow = G.possessionArrow(g);
+  const arrowPill = (dir: 'left' | 'right') => (
+    <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-xs font-extrabold tracking-wide text-white" title="Possession arrow: next alternating possession">
+      {dir === 'left' ? '◀ POSS' : 'POSS ▶'}
+    </span>
+  );
 
   return (
     <main className="mx-auto max-w-[1440px] px-3 pb-16">
       <div className="sticky top-0 z-20 -mx-3 border-b border-zinc-200 bg-zinc-50/95 px-3 py-2 backdrop-blur">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <Link to="/live" className="text-sm font-medium text-zinc-500 hover:text-zinc-800">← Games</Link>
-          <div className="num text-2xl font-bold tracking-tight" aria-live="polite">
-            {us} <span className="text-accent">{G.score(g, 'us')}</span> – <span>{G.score(g, 'them')}</span> {them}
+          {/* Fixed-width arrow slots on both sides, so the score never moves when the arrow flips. */}
+          <div className="num grid grid-cols-[5.5rem_auto_5.5rem] items-center gap-2 text-2xl font-bold tracking-tight" aria-live="polite">
+            <span className="flex justify-end">{arrow === 'us' && arrowPill('left')}</span>
+            <span>{us} <span className="text-accent">{G.score(g, 'us')}</span> – <span>{G.score(g, 'them')}</span> {them}</span>
+            <span className="flex justify-start">{arrow === 'them' && arrowPill('right')}</span>
           </div>
           <div role="radiogroup" aria-label="Current period" className="flex overflow-hidden rounded-lg border border-zinc-300">
             {G.PERIOD_LABELS.map((label, p) => (
@@ -191,6 +240,7 @@ function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
               {full.on ? '⤡ Exit full screen' : '⤢ Full screen'}
             </button>
           )}
+          <ExportButton g={g} />
           <span className={`ml-auto rounded-full px-2.5 py-1 text-xs font-semibold ${online ? 'bg-emerald-100 text-emerald-900' : 'bg-zinc-200 text-zinc-700'}`}>
             {online ? 'Online' : 'Offline · saving on this laptop'}
           </span>
@@ -233,30 +283,8 @@ function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
           </tbody>
         </table>
 
-        <form className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm" onSubmit={e => {
-          e.preventDefault();
-          if (!pobClock.trim()) return;
-          apply(x => G.addPob(x, pobSide, pobClock));
-          setPobClock('');
-          setPobSide(s => (s === 'us' ? 'them' : 'us'));
-        }}>
-          <span className="font-semibold">POB</span>
-          {(['us', 'them'] as Side[]).map(s => (
-            <button key={s} type="button" onClick={() => setPobSide(s)} aria-pressed={pobSide === s}
-              className={`rounded-md border px-2 py-1 font-medium ${pobSide === s ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300'}`}>{s === 'us' ? us : them}</button>
-          ))}
-          <input aria-label="Time left on the clock" value={pobClock} onChange={e => setPobClock(e.target.value.replace(/[^\d:]/g, '').slice(0, 5))}
-            placeholder="time left" className="w-20 rounded-md border border-zinc-300 px-2 py-1 text-right" />
-          <button type="submit" className="font-semibold text-accent underline">Add</button>
-          <div className="flex max-w-xl flex-wrap gap-1">
-            {pobs.slice(-12).map((m, i, arr) => (
-              <button key={m.id} type="button" title="Click to remove" onClick={() => act.removeMark(m.id)}
-                className={`rounded border px-1.5 py-0.5 text-xs ${i > 0 && arr[i - 1].period !== m.period ? 'ml-2' : ''} border-zinc-300 hover:border-red-400`}>
-                {(m.side === 'us' ? us : them).slice(0, 8)} {m.clock} <span className="text-zinc-400">{G.PERIOD_LABELS[m.period]}</span>
-              </button>
-            ))}
-          </div>
-        </form>
+        <div className="w-full max-w-[27rem]"><PossessionPanel g={g} apply={apply} names={names} /></div>
+        <div className="min-w-[22rem] flex-1"><PobStrip g={g} names={names} short={short} /></div>
       </div>
 
       <div className="mt-3 grid gap-4 min-[1240px]:grid-cols-2">
@@ -265,7 +293,7 @@ function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
       </div>
       <p className="mt-3 text-xs text-zinc-500">
         In the period column, click above the dashed line to add a 2 (click it again for a 3, again to remove) and below it to add a free throw
-        (click for made, again to remove). Click a foul, time-out or POB entry to remove it. Undo reverses the last click.
+        (click for made, again to remove). Click a foul or time-out to remove it. Undo reverses the last click, including possession entries.
       </p>
     </main>
   );

@@ -1,0 +1,23 @@
+import { useState } from 'react';
+import type { Game } from '../stats/types.ts';
+import { fromSheetRecord } from '../live/game.ts';
+import { scoresheetPdf, sheetFileName } from '../export/sheetPdf.ts';
+
+/** Download the filled-in scoresheets for a game that was kept with live scoring (jersey numbers only). */
+export function SheetButton({ game }: { game: Game }) {
+  const [busy, setBusy] = useState(false);
+  if (!game.sheet) return null;
+  return (
+    <button type="button" disabled={busy} title="Download both teams' filled-in scoresheets (PDF)"
+      onClick={async () => {
+        setBusy(true);
+        try {
+          const live = fromSheetRecord(game.sheet!, { id: game.id, date: game.date, site: game.site });
+          (await scoresheetPdf(live, { includeNames: false })).save(sheetFileName(live));
+        } finally { setBusy(false); }
+      }}
+      className="whitespace-nowrap text-sm font-semibold text-accent underline disabled:opacity-50">
+      {busy ? '…' : 'Sheets'}
+    </button>
+  );
+}

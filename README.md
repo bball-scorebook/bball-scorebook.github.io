@@ -52,6 +52,22 @@ foul sends the other team to the line for two shots.
   the laptop (`src/live/storage.ts`). **Submit** opens the usual review screen and
   sends jersey numbers only; names never leave the laptop.
 
+- **Possession:** before the game the panel reads TIP-OFF; clicking the team that
+  won sets the possession arrow (beside the scoreboard) toward the other team.
+  JUMP BALL → "{Team}'s ball" → pick the time on the clock wheels → "{Team} has
+  in-bounded the ball" flips the arrow. Periods 2-5 start with "…in-bounded the
+  ball at start of quarter" at full time (periods 1-3: 4:00, 4-5: 6:00).
+  Overtime (3:00) starts with a new jump ball, which resets the arrow (NFHS).
+  Every entry fills the POB strip and log automatically.
+- **Team fouls** in the 5th period carry into overtime for the bonus (overtime is
+  an extension of the last period, NFHS). Time-outs fill boxes 1-4 in regulation;
+  the shaded 5th box is for overtime only.
+- **Scoresheets (PDF):** both teams' pages drawn in the printed layout and filled
+  in (`src/export/sheetPdf.ts`), with or without player names. Works offline.
+- **Saved record:** submitting also saves the full click record with jersey numbers
+  only (`SheetRecord` in `src/live/game.ts`, the `sheet` column), so coach pages
+  offer the same filled-in sheets ("Sheets" in the Team tab's game list).
+
 The rules live in `src/live/game.ts` (tested in `tests/live.test.ts`).
 **Practice game (sample rosters)** on the `/live` page starts a game with two invented
 teams of ten (`src/live/samples.ts`) for trying it out.

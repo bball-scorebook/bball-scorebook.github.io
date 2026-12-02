@@ -103,3 +103,20 @@ test('team links must be clean lowercase slugs', async () => {
   await assert.rejects(db.query("insert into scorebook.teams (slug, name) values ('sample-2', 'x')"), /check/);
   await db.query("insert into scorebook.teams (slug, name) values ('smith-8th', 'x')");
 });
+
+test('a saved game record may hold jersey numbers only', async () => {
+  const db = await supabaseLike();
+  await db.exec(await setupSql());
+  const team = await db.query<{ id: string }>(teamInsert);
+  const season = await db.query<{ id: string }>("insert into scorebook.seasons (team_id, label) values ($1, 's') returning id", [team.rows[0].id]);
+  const insert = (sheet: unknown) => db.query(
+    `insert into scorebook.games (season_id, played_on, opponent, site, our_score, opp_score, players, sheet)
+     values ($1, '2027-01-08', 'X', 'home', 2, 0, '[{"jersey":"12","periods":1,"fouls":0,"techs":0,"fg2":1,"fg3":0,"fta":0,"ftm":0}]', $2)`,
+    [season.rows[0].id, JSON.stringify(sheet)]);
+  const ok = { version: 1, usName: 'Norup', themName: 'Eastview', rosters: { us: [{ jersey: '12' }], them: [{ jersey: '3' }] },
+    marks: [{ id: 1, side: 'us', period: 0, kind: 'fg', jersey: '12', value: 2 }, { id: 2, side: 'us', period: 0, kind: 'pob', clock: '4:00', ap: 'tip' }] };
+  await insert(ok);
+  await assert.rejects(insert({ ...ok, rosters: { us: [{ jersey: '12', name: 'Maya' }], them: [] } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...ok, coaches: { us: 'Coach R' } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...ok, marks: [{ id: 1, side: 'us', period: 0, kind: 'fg', jersey: '12', value: 2, player: 'Maya' }] }), /sheet_jersey_numbers_only/);
+});
