@@ -32,7 +32,17 @@ export interface PlayerLine {
   readonly fg3: number;
   readonly fta: number;
   readonly ftm: number;
+  /**
+   * Points only: the sheet kept just this player's total points (e.g. an away
+   * scorekeeper's tally). When set, it is the player's points; periods, fouls
+   * and the shooting counts are unknown and stay 0, so the per-period rates,
+   * shooting and foul numbers leave this game out rather than count it as zeros.
+   */
+  readonly points?: number;
 }
+
+/** True for a player line that recorded total points only. */
+export const isPointsOnly = (l: Pick<PlayerLine, 'points'>): boolean => l.points !== undefined;
 
 /** An opponent's team totals for one game (from their facing page). */
 export interface TeamTotals {

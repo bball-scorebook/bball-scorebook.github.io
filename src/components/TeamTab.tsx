@@ -15,17 +15,19 @@ function Card({ label, value, note }: { label: string; value: string; note?: str
   );
 }
 
-export function TeamTab({ team, season, summary }: { team: Pick<Team, 'slug' | 'sample'>; season: Season; summary: TeamSummary }) {
+export function TeamTab({ team, season, summary }: { team: Pick<Team, 'slug' | 'sample' | 'name'>; season: Season; summary: TeamSummary }) {
   const t = summary.team;
   const n = t.games;
+  // Shooting and fouls per game: only games with our full player detail (points-only sheets kept none).
+  const dn = summary.ourDetailGames;
   const rows: [string, number, string][] = [
     ['Points', t.points, per(t.points, n)],
-    ['2-point field goals', t.fg2, per(t.fg2, n)],
-    ['3-point field goals', t.fg3, per(t.fg3, n)],
-    ['Free throws made', t.ftm, per(t.ftm, n)],
-    ['Free throws attempted', t.fta, per(t.fta, n)],
-    ['Personal fouls', t.fouls, per(t.fouls, n)],
-    ['Technical fouls', t.techs, per(t.techs, n)],
+    ['2-point field goals', t.fg2, per(t.fg2, dn)],
+    ['3-point field goals', t.fg3, per(t.fg3, dn)],
+    ['Free throws made', t.ftm, per(t.ftm, dn)],
+    ['Free throws attempted', t.fta, per(t.fta, dn)],
+    ['Personal fouls', t.fouls, per(t.fouls, dn)],
+    ['Technical fouls', t.techs, per(t.techs, dn)],
   ];
   return (
     <section className="space-y-6">
@@ -52,6 +54,7 @@ export function TeamTab({ team, season, summary }: { team: Pick<Team, 'slug' | '
               </tbody>
             </table>
           </div>
+          {dn < n && <p className="mt-2 text-xs text-zinc-500">Shooting and fouls come from {dn} of {n} games; the rest kept total points only. Points use every game.</p>}
         </div>
 
         <div>
@@ -74,7 +77,7 @@ export function TeamTab({ team, season, summary }: { team: Pick<Team, 'slug' | '
                       </td>
                       <td className="px-3 py-2 text-right">
                         <span className="inline-flex items-center gap-3">
-                          {g.sheet && <SheetButton game={g} />}
+                          {g.sheet && <SheetButton game={g} teamName={team.name} />}
                           <Link to={`/game/${gamePageId(team, g)}`} className="whitespace-nowrap text-sm font-semibold text-accent underline">Game page</Link>
                         </span>
                       </td>

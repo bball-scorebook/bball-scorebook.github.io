@@ -121,6 +121,14 @@ function PastEditor({ g, update, saveError, onSubmit }: {
 
       <Setup g={g} update={update} />
 
+      <SheetKind g={g} update={update} />
+
+      {G.isPointsOnlySheet(g) ? (
+        <div className="mt-5 grid gap-5 lg:grid-cols-2">
+          <PointsOnly g={g} update={update} />
+          <Opponent g={g} update={update} />
+        </div>
+      ) : (<>
       {/* Player rows */}
       <section className="mt-5 rounded-xl border border-zinc-200 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -212,15 +220,88 @@ function PastEditor({ g, update, saveError, onSubmit }: {
       </div>
 
       <RunningScore running={past.running} total={total} onToggle={n => update(x => G.toggleRunning(x, n))} />
+      </>)}
 
       <section className="mt-5 rounded-xl border border-zinc-200 bg-white p-4">
         <h2 className="font-bold">Check against the paper</h2>
         {checks.length === 0
-          ? <p className="mt-2 text-sm text-emerald-800">Nothing to flag. Compare the points by period with the sheet's score boxes, then submit.</p>
+          ? <p className="mt-2 text-sm text-emerald-800">Nothing to flag. {G.isPointsOnlySheet(g) ? "Compare each player's points and the total with the sheet" : "Compare the points by period with the sheet's score boxes"}, then submit.</p>
           : <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-900">{checks.map(c => <li key={c.text}>{c.text}</li>)}</ul>}
         <p className="mt-2 text-xs text-zinc-500">These only flag; nothing is changed. The review screen after "Review and submit" runs the usual scoresheet checks too.</p>
       </section>
     </main>
+  );
+}
+
+/** What the paper sheet kept: everything by period, or only each player's total points. */
+function SheetKind({ g, update }: { g: LiveGame; update: (fn: (x: LiveGame) => LiveGame) => void }) {
+  const mode = G.isPointsOnlySheet(g) ? 'points' : 'full';
+  const opts = [
+    ['full', 'Full sheet', 'Baskets and free throws by period, periods played, fouls, running score'],
+    ['points', 'Points only', "Just each player's total points (e.g. an away scorekeeper's tally)"],
+  ] as const;
+  return (
+    <fieldset className="mt-4 rounded-xl border border-zinc-200 bg-white p-4">
+      <legend className="px-1 font-bold">What does the paper sheet have?</legend>
+      <div className="flex flex-wrap gap-2">
+        {opts.map(([v, label, note]) => (
+          <button key={v} type="button" aria-pressed={mode === v} onClick={() => update(x => G.setPastMode(x, v))}
+            className={`max-w-xs rounded-lg border px-3 py-2 text-left text-sm ${mode === v ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 hover:bg-zinc-50'}`}>
+            <span className="block font-semibold">{label}</span>
+            <span className={`block text-xs ${mode === v ? 'text-zinc-200' : 'text-zinc-500'}`}>{note}</span>
+          </button>
+        ))}
+      </div>
+      {mode === 'points' && (
+        <p className="mt-2 text-xs text-zinc-600">
+          Points only counts toward each player's points, games played and points per game, and the team's record and scoring.
+          It stays out of periods played, points and fouls per period, fouls, shooting and the By Period tab, so nothing is guessed.
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+/** Points-only sheets: one box per player for total points. Blank = didn't play. */
+function PointsOnly({ g, update }: { g: LiveGame; update: (fn: (x: LiveGame) => LiveGame) => void }) {
+  const roster = g.rosters.us;
+  const pts = g.past?.points ?? {};
+  const entered = G.pointsOnlyEntries(g);
+  const ref = useRef<HTMLTableSectionElement>(null);
+  const focusRow = (i: number) => ref.current?.querySelector<HTMLInputElement>(`input[data-row="${i}"]`)?.focus();
+  return (
+    <section className="rounded-xl border border-zinc-200 bg-white p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-bold">{g.usName || 'Our team'}: points</h2>
+        <span className="num text-sm text-zinc-600">Total <b className="text-base text-zinc-900">{G.score(g, 'us')}</b> · {entered.length} played</span>
+      </div>
+      <p className="mt-1 text-xs text-zinc-500">Leave a player blank if they didn't play. Type 0 for a player who played but didn't score. Enter moves down.</p>
+      {roster.length === 0 ? (
+        <p className="mt-3 text-sm text-zinc-500">Add the roster above (jersey numbers) to start.</p>
+      ) : (
+        <table className="num mt-2 w-full text-sm">
+          <thead className="text-xs text-zinc-500"><tr><th className="px-1 text-left font-medium">No.</th><th className="px-1 text-right font-medium">Points</th></tr></thead>
+          <tbody ref={ref}>
+            {roster.map((r, i) => (
+              <tr key={r.jersey} className="border-t border-zinc-100">
+                <th scope="row" className="px-1 py-1 text-left">
+                  <span className="text-base font-bold">#{r.jersey}</span>
+                  {r.name && <span className="ml-1 text-xs font-normal text-zinc-500">{r.name}</span>}
+                </th>
+                <td className="px-1 py-1 text-right">
+                  <input type="text" inputMode="numeric" pattern="[0-9]*" data-row={i} aria-label={`#${r.jersey} points`}
+                    value={pts[r.jersey] === undefined ? '' : String(pts[r.jersey])} placeholder="—"
+                    onFocus={e => e.currentTarget.select()}
+                    onChange={e => { const v = e.target.value.replace(/\D/g, '').slice(0, 3); update(x => G.setPastPoints(x, r.jersey, v === '' ? null : Number(v))); }}
+                    onKeyDown={e => { if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); focusRow(i + 1); } else if (e.key === 'ArrowUp') { e.preventDefault(); focusRow(i - 1); } }}
+                    className="w-16 rounded-md border border-zinc-300 px-2 py-1 text-right font-semibold" />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
   );
 }
 

@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import type { PeriodLine, PlayerLine, TeamTotals } from '../../stats/types.ts';
+import { isPointsOnly, type PeriodLine, type PlayerLine, type TeamTotals } from '../../stats/types.ts';
 import { linePoints } from '../../stats/season.ts';
 import { checkGame } from '../../stats/validate.ts';
 import { applyScan, blankLine, blankPeriods, blankTotals, draftToGame, type Draft } from '../../scan/draft.ts';
@@ -87,7 +87,7 @@ function PeriodInputs({ value, onChange, who }: { value: PeriodLine; onChange: (
   );
 }
 
-const PLAYER_COLS: { k: keyof Omit<PlayerLine, 'jersey'>; label: string; title: string }[] = [
+const PLAYER_COLS: { k: keyof Omit<PlayerLine, 'jersey' | 'points'>; label: string; title: string }[] = [
   { k: 'periods', label: 'PER', title: 'Periods played' },
   { k: 'fouls', label: 'PF', title: 'Personal fouls' },
   { k: 'techs', label: 'T', title: 'Technical fouls' },
@@ -223,8 +223,17 @@ export function GameEditor({ initial, title, onSave, onCancel }: {
                     <input value={l.jersey} inputMode="numeric" maxLength={2} aria-label="Jersey number" onChange={e => setLine(i, { jersey: e.target.value.replace(/\D/g, '') })}
                       className="w-10 rounded-md border border-zinc-300 px-1 py-1.5 text-right font-semibold sm:w-11" />
                   </td>
-                  {PLAYER_COLS.map(c => <td key={c.k} className="px-0.5 py-0.5"><Num value={l[c.k]} onChange={v => setLine(i, { [c.k]: v })} label={`#${l.jersey} ${c.title}`} /></td>)}
-                  <td className="px-1 text-right font-bold">{linePoints(l)}</td>
+                  {isPointsOnly(l) ? (
+                    <>
+                      <td colSpan={PLAYER_COLS.length} className="px-1 text-center text-xs text-zinc-500">Points only: the sheet kept no periods, fouls or shooting</td>
+                      <td className="px-0.5 py-0.5 text-right"><Num value={l.points ?? 0} onChange={v => setLine(i, { points: v })} label={`#${l.jersey} points`} /></td>
+                    </>
+                  ) : (
+                    <>
+                      {PLAYER_COLS.map(c => <td key={c.k} className="px-0.5 py-0.5"><Num value={l[c.k]} onChange={v => setLine(i, { [c.k]: v })} label={`#${l.jersey} ${c.title}`} /></td>)}
+                      <td className="px-1 text-right font-bold">{linePoints(l)}</td>
+                    </>
+                  )}
                   <td className="pl-1">
                     <button type="button" aria-label={`Remove #${l.jersey}`} onClick={() => setD({ ...d, players: d.players.filter((_, j) => j !== i) })} className="px-1 text-zinc-400 hover:text-red-700">✕</button>
                   </td>
@@ -234,7 +243,7 @@ export function GameEditor({ initial, title, onSave, onCancel }: {
           </table>
         </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-          <button type="button" onClick={() => setD({ ...d, players: [...d.players, blankLine()] })} className="text-sm font-semibold text-accent underline">Add player row</button>
+          <button type="button" onClick={() => setD({ ...d, players: [...d.players, d.players.some(isPointsOnly) ? { ...blankLine(), points: 0 } : blankLine()] })} className="text-sm font-semibold text-accent underline">Add player row</button>
           <div className="flex items-center gap-2 text-sm">
             <span className="text-zinc-600">Final score</span>
             <Num value={d.ourScore} onChange={v => setD({ ...d, ourScore: v })} label="Our final score" wide />

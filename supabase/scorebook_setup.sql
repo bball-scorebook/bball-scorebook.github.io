@@ -74,7 +74,8 @@ create table if not exists scorebook.seasons (
 
 -- One row per game. Player lines and period numbers are small JSON values that
 -- the app checks against the scoresheet's own math before saving.
---   players:          [{jersey, periods, fouls, techs, fg2, fg3, fta, ftm}, ...]
+--   players:          [{jersey, periods, fouls, techs, fg2, fg3, fta, ftm, points?}, ...]
+--                     (points is set only when the sheet kept total points alone)
 --   opponent_totals:  {fg2, fg3, fta, ftm, fouls, techs} or null
 --   our_periods / opp_periods: {points: [..5 or 6], teamFouls: [..5 or 6]} or null
 create table if not exists scorebook.games (
@@ -107,7 +108,7 @@ as $$
     select 1 from jsonb_array_elements(p) as line
     where jsonb_typeof(line) <> 'object'
        or exists (select 1 from jsonb_object_keys(line) k
-                  where k not in ('jersey', 'periods', 'fouls', 'techs', 'fg2', 'fg3', 'fta', 'ftm'))
+                  where k not in ('jersey', 'periods', 'fouls', 'techs', 'fg2', 'fg3', 'fta', 'ftm', 'points'))
   );
 $$;
 
@@ -124,7 +125,8 @@ end $$;
 -- keys are allowed anywhere in the record. "letters" holds the POB strip's
 -- team letters: one or two capital letters or digits per team, nothing else.
 -- "past" (games re-entered from a paper sheet) holds only two lists of whole
--- numbers: the running score slashed and team fouls by period.
+-- numbers, the running score slashed and team fouls by period, and for a
+-- points-only sheet a list of {jersey, points}.
 alter table scorebook.games add column if not exists sheet jsonb
   check (sheet is null or jsonb_typeof(sheet) = 'object');
 
@@ -139,11 +141,19 @@ as $$
     and not exists (select 1 from jsonb_object_keys(s) k where k not in ('version', 'usName', 'themName', 'rosters', 'marks', 'letters', 'past'))
     and (s->'past' is null or (
       jsonb_typeof(s->'past') = 'object'
-      and not exists (select 1 from jsonb_object_keys(s->'past') k where k not in ('running', 'teamFouls'))
+      and not exists (select 1 from jsonb_object_keys(s->'past') k where k not in ('running', 'teamFouls', 'points'))
       and not exists (
         select 1 from jsonb_each(s->'past') as l(key, val)
         cross join lateral jsonb_array_elements(case when jsonb_typeof(l.val) = 'array' then l.val else '["bad"]'::jsonb end) as n(entry)
-        where jsonb_typeof(n.entry) <> 'number')))
+        where l.key <> 'points' and jsonb_typeof(n.entry) <> 'number')
+      and (s->'past'->'points' is null or (
+        jsonb_typeof(s->'past'->'points') = 'array'
+        and not exists (
+          select 1 from jsonb_array_elements(s->'past'->'points') as pt(entry)
+          where jsonb_typeof(pt.entry) <> 'object'
+             or exists (select 1 from jsonb_object_keys(pt.entry) k where k not in ('jersey', 'points'))
+             or jsonb_typeof(pt.entry->'jersey') <> 'string' or (pt.entry->>'jersey') !~ '^[0-9]{1,2}$'
+             or jsonb_typeof(pt.entry->'points') <> 'number')))))
     and (s->'letters' is null or (
       jsonb_typeof(s->'letters') = 'object'
       and not exists (select 1 from jsonb_object_keys(s->'letters') k where k not in ('us', 'them'))

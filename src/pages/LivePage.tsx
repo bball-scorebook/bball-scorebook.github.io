@@ -102,7 +102,7 @@ function GameList() {
           <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
             <Link to={g.past ? `/past/${g.id}` : `/live/${g.id}`} className="num font-medium hover:underline">
               {shortDate(g.date)} · {g.usName || 'Our team'} {G.score(g, 'us')}–{G.score(g, 'them')} {g.themName || 'Opponent'}
-              {g.past ? <span className="ml-2 rounded bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-700">past game</span> : null}
+              {g.past ? <span className="ml-2 rounded bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-700">{G.isPointsOnlySheet(g) ? 'past game · points only' : 'past game'}</span> : null}
               {g.submittedAt ? <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-900">submitted</span> : null}
             </Link>
             {g.submittedGameId && <Link to={`/game/${g.submittedGameId}`} className="text-sm font-semibold text-accent underline">Game page &amp; QR</Link>}

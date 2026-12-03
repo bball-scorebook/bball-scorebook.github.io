@@ -47,6 +47,7 @@ export function parsePlayers(v: unknown): PlayerLine[] {
     jersey: String(l.jersey).trim(),
     periods: count(l.periods), fouls: count(l.fouls), techs: count(l.techs),
     fg2: count(l.fg2), fg3: count(l.fg3), fta: count(l.fta), ftm: count(l.ftm),
+    ...(l.points !== undefined && l.points !== null ? { points: count(l.points) } : {}),
   }));
 }
 
@@ -109,7 +110,7 @@ export function gameToRow(g: Omit<Game, 'id'>, seasonId: string) {
     site: g.site,
     our_score: g.ourScore,
     opp_score: g.oppScore,
-    players: g.players.map(l => ({ jersey: l.jersey, periods: l.periods, fouls: l.fouls, techs: l.techs, fg2: l.fg2, fg3: l.fg3, fta: l.fta, ftm: l.ftm })),
+    players: g.players.map(l => ({ jersey: l.jersey, periods: l.periods, fouls: l.fouls, techs: l.techs, fg2: l.fg2, fg3: l.fg3, fta: l.fta, ftm: l.ftm, ...(l.points !== undefined ? { points: l.points } : {}) })),
     opponent_totals: g.opponentTotals ?? null,
     our_periods: g.ourPeriods ?? null,
     opp_periods: g.oppPeriods ?? null,

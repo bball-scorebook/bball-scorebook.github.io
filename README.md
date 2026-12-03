@@ -139,6 +139,19 @@ recreates an old paper scoresheet on the laptop, for games that weren't scored l
 - Saved on the laptop like live games (`LiveGame.past`); submitting uses the same review
   screen. The saved `sheet` record carries `past: { running, teamFouls }` (whole numbers
   only; the database enforces it), so the website's Scoresheets PDF matches.
+- **Points only** ("What does the paper sheet have?"): for a sheet that kept only each
+  player's total points (e.g. an away scorekeeper's tally). One box per player; blank =
+  didn't play, 0 = played without scoring. Submitted player lines carry `points` (all
+  other counts 0) and no period numbers. Stats: these games count in PTS, PPG, GP and the
+  team's points; they stay out of periods, PTS/PER, PF/PER, fouls, shooting averages
+  (`TeamSummary.ourDetailGames`) and By Period. Coach pages show "—" for what wasn't kept.
+  The record carries `past.points: [{ jersey, points }]`; the PDF fills only TP.
+
+## Filled-in PDFs
+
+The TEAM box gets our full team name (the website team's name, or the laptop's saved team,
+else school + mascot); the opponent's page gets their school + mascot. DATE reads like
+"Fri, Nov 20, 2026 · Away at Eastview", and the footer adds the final score.
 
 ## Printable scorebook
 

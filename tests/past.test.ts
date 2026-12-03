@@ -135,3 +135,40 @@ test('scoresheet check: technicals count toward the team-foul comparison', () =>
   const game = { id: 'x', ...draftToGame({ ...d, ourPeriods: { ...d.ourPeriods!, teamFouls: [3, 2, 1, 1, 1] } }) };
   assert.deepEqual(checkGame(game).filter(i => /Team-foul boxes/.test(i.message)), [], '8 team fouls = 7 personal + 1 technical');
 });
+
+test('points-only past game: totals only, no periods, and a record that rebuilds the same page', () => {
+  let g = G.newPastGame('po', new Date('2026-12-02T18:00:00'));
+  g = { ...g, date: '2026-11-25', site: 'away', usName: 'Norup', themName: 'Eastview' };
+  g = G.setRoster(g, 'us', ['2', '14', '23', '50'].map(jersey => ({ jersey, name: 'Name stays here' })));
+  g = G.addPastMark(g, 'us', '14', 0, 2); // typed in full mode first: kept on the laptop, not submitted
+  g = G.setPastMode(g, 'points');
+  g = G.setPastPoints(g, '14', 12);
+  g = G.setPastPoints(g, '23', 7);
+  g = G.setPastPoints(g, '2', 0);
+  g = G.setPastPoints(g, '50', 4);
+  g = G.setPastPoints(g, '50', null);
+  g = G.setPastOpponent(g, { score: 16, totals: null });
+  assert.equal(G.score(g, 'us'), 19);
+  assert.ok(G.pastChecks(g).some(c => c.text.includes('full sheet')), 'flags the unused full-sheet marks');
+  const d = G.toDraft(g);
+  assert.deepEqual(d.players.map(l => [l.jersey, l.points, l.periods, l.fg2]), [['2', 0, 0, 0], ['14', 12, 0, 0], ['23', 7, 0, 0]]);
+  assert.equal(d.ourPeriods, null);
+  assert.equal(d.oppPeriods, null);
+  assert.equal(d.ourScore, 19);
+  const game = draftToGame(d);
+  assert.deepEqual(checkGame({ id: 'x', ...game }), []);
+  // Saved record: jersey numbers and points only, no marks.
+  const rec = d.sheet!;
+  assert.deepEqual(rec.marks, []);
+  assert.deepEqual(rec.past?.points, [{ jersey: '2', points: 0 }, { jersey: '14', points: 12 }, { jersey: '23', points: 7 }]);
+  assert.ok(!JSON.stringify(rec).includes('Name stays here'));
+  const back = G.fromSheetRecord(G.parseSheetRecord(JSON.parse(JSON.stringify(rec)))!, { id: 'x', date: g.date, site: g.site, oppScore: 16 });
+  assert.ok(G.isPointsOnlySheet(back));
+  assert.equal(G.score(back, 'us'), 19);
+  assert.equal(G.score(back, 'them'), 16);
+  assert.equal(G.lineFor(back, 'us', '23').points, 7);
+  assert.equal(G.lineFor(back, 'us', '2').entered, true);
+  assert.equal(G.lineFor(back, 'us', '50').entered, undefined);
+  // Switching back to the full sheet brings the marks back.
+  assert.equal(G.score(G.setPastMode(g, 'full'), 'us'), 2);
+});

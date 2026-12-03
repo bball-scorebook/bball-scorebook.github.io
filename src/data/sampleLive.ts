@@ -36,3 +36,18 @@ export function sampleLiveGame(id: string, date: string, ours: string[], opponen
   if (G.score(g, 'us') === G.score(g, 'them')) { g = G.addFreeThrow(g, 'us', ours[0]); g = G.cycleFreeThrow(g, last()); }
   return { id, ...draftToGame(G.toDraft(g)) };
 }
+
+/**
+ * An invented away game whose scorekeeper kept only each player's total points,
+ * entered as a points-only past game, so the sample pages show how those look.
+ */
+export function samplePointsOnlyGame(id: string, date: string, ours: string[], opponent: string): Game {
+  const points = [11, 0, 6, 4, 2, 0, 7, 3];
+  let g = G.newPastGame(id, new Date(`${date}T18:00:00`));
+  g = { ...g, date, site: 'away', usName: 'Sample Team', themName: opponent };
+  g = G.setRoster(g, 'us', ours.map(jersey => ({ jersey, name: '' })));
+  g = G.setPastMode(g, 'points');
+  points.forEach((p, i) => { g = G.setPastPoints(g, ours[i], p); });
+  g = G.setPastOpponent(g, { score: 29, totals: null });
+  return { id, ...draftToGame(G.toDraft(g)) };
+}

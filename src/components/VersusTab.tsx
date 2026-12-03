@@ -24,17 +24,17 @@ function Bars({ us, them }: { us: number | null; them: number | null }) {
 }
 
 export function VersusTab({ summary }: { summary: TeamSummary }) {
-  const { team: u, opponents: o, opponentDetailGames: d } = summary;
+  const { team: u, opponents: o, opponentDetailGames: d, ourDetailGames: ud } = summary;
   const pg = (total: number, games: number) => (games > 0 ? total / games : null);
   const rows: Row[] = [
     { label: 'Points', us: pg(u.points, u.games), them: pg(o.points, o.games), show: one },
-    { label: '2-point field goals', us: pg(u.fg2, u.games), them: pg(o.fg2, d), show: one, detail: true },
-    { label: '3-point field goals', us: pg(u.fg3, u.games), them: pg(o.fg3, d), show: one, detail: true },
-    { label: 'Free throws made', us: pg(u.ftm, u.games), them: pg(o.ftm, d), show: one, detail: true },
-    { label: 'Free throws attempted', us: pg(u.fta, u.games), them: pg(o.fta, d), show: one, detail: true },
+    { label: '2-point field goals', us: pg(u.fg2, ud), them: pg(o.fg2, d), show: one, detail: true },
+    { label: '3-point field goals', us: pg(u.fg3, ud), them: pg(o.fg3, d), show: one, detail: true },
+    { label: 'Free throws made', us: pg(u.ftm, ud), them: pg(o.ftm, d), show: one, detail: true },
+    { label: 'Free throws attempted', us: pg(u.fta, ud), them: pg(o.fta, d), show: one, detail: true },
     { label: 'Free-throw %', us: u.ftPct, them: d > 0 ? o.ftPct : null, show: pct, detail: true },
-    { label: 'Personal fouls', us: pg(u.fouls, u.games), them: pg(o.fouls, d), show: one, detail: true },
-    { label: 'Technical fouls', us: pg(u.techs, u.games), them: pg(o.techs, d), show: one, detail: true },
+    { label: 'Personal fouls', us: pg(u.fouls, ud), them: pg(o.fouls, d), show: one, detail: true },
+    { label: 'Technical fouls', us: pg(u.techs, ud), them: pg(o.techs, d), show: one, detail: true },
   ];
   return (
     <section>
@@ -44,6 +44,11 @@ export function VersusTab({ summary }: { summary: TeamSummary }) {
       {d < u.games && (
         <p className="mb-3 rounded-lg bg-zinc-100 px-3 py-2 text-sm text-zinc-700">
           Opponent shooting and fouls come from {d} of {u.games} games, the ones whose opponent page was scanned. Points allowed use every game.
+        </p>
+      )}
+      {ud < u.games && (
+        <p className="mb-3 rounded-lg bg-zinc-100 px-3 py-2 text-sm text-zinc-700">
+          Our shooting and fouls come from {ud} of {u.games} games; the rest kept total points only. Points use every game.
         </p>
       )}
       <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white">

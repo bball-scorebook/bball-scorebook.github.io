@@ -93,3 +93,15 @@ test('time-outs keep the time left on the clock', () => {
   const saved = G.parseSheetRecord(JSON.parse(JSON.stringify(G.toSheetRecord(g))))!;
   assert.deepEqual(saved.marks.filter(m => m.kind === 'timeout').map(m => (m as G.TimeoutMark).clock), ['2:41', undefined, '1:05']);
 });
+
+test('PDF header: full team name, date with the matchup, from each page side', async () => {
+  const { teamLine, dateLine } = await import('../src/export/sheetPdf.ts');
+  let g = G.newPastGame('h', new Date('2026-12-02T18:00:00'));
+  g = { ...g, date: '2026-11-20', site: 'away', usName: 'Norup', themName: 'Eastview', teamWords: { mascot: { us: 'Hawks', them: 'Eagles' } } };
+  assert.equal(teamLine(g, 'us'), 'Norup Hawks');
+  assert.equal(teamLine(g, 'us', { teamName: 'Norup 8th Grade Boys' }), 'Norup 8th Grade Boys');
+  assert.equal(teamLine({ ...g, ourTeam: { id: 't', name: 'Norup Hawks 8th Grade Boys BBall 26-27' } }, 'us'), 'Norup Hawks 8th Grade Boys BBall 26-27');
+  assert.equal(teamLine(g, 'them'), 'Eastview Eagles');
+  assert.equal(dateLine(g, 'us'), 'Fri, Nov 20, 2026 · Away at Eastview');
+  assert.equal(dateLine(g, 'them'), 'Fri, Nov 20, 2026 · Home vs. Norup');
+});

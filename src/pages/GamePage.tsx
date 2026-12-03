@@ -3,12 +3,16 @@ import { Link, useParams } from 'react-router-dom';
 import { getGame, gamePageUrl, type GameView } from '../data/games.ts';
 import { fromSheetRecord, lineFor, type Side } from '../live/game.ts';
 import { linePoints, result } from '../stats/season.ts';
+import { isPointsOnly } from '../stats/types.ts';
 import { scoresheetPdf, sheetFileName } from '../export/sheetPdf.ts';
 import { SharePanel } from '../components/SharePanel.tsx';
 
-interface BoxLine { jersey: string; periods: number; points: number; fg2: number; fg3: number; ftm: number; fta: number; fouls: number }
+interface BoxLine { jersey: string; periods: number; points: number; fg2: number; fg3: number; ftm: number; fta: number; fouls: number; pointsOnly?: boolean }
+
+const DASH = <span className="text-zinc-400">—</span>;
 
 function BoxScore({ title, lines, total }: { title: string; lines: BoxLine[]; total: number }) {
+  const po = lines.some(l => l.pointsOnly);
   return (
     <section className="min-w-0">
       <h2 className="mb-2 font-semibold">{title}</h2>
@@ -29,26 +33,27 @@ function BoxScore({ title, lines, total }: { title: string; lines: BoxLine[]; to
             {lines.map(l => (
               <tr key={l.jersey}>
                 <th scope="row" className="px-2 py-1.5 text-left font-semibold">#{l.jersey}</th>
-                <td className="px-2 py-1.5 text-right">{l.periods}</td>
+                <td className="px-2 py-1.5 text-right">{l.pointsOnly ? DASH : l.periods}</td>
                 <td className="bg-zinc-50 px-2 py-1.5 text-right font-bold">{l.points}</td>
-                <td className="px-2 py-1.5 text-right">{l.fg2}</td>
-                <td className="px-2 py-1.5 text-right">{l.fg3}</td>
-                <td className="px-2 py-1.5 text-right whitespace-nowrap">{l.ftm}/{l.fta}</td>
-                <td className="px-2 py-1.5 text-right">{l.fouls}</td>
+                <td className="px-2 py-1.5 text-right">{l.pointsOnly ? DASH : l.fg2}</td>
+                <td className="px-2 py-1.5 text-right">{l.pointsOnly ? DASH : l.fg3}</td>
+                <td className="px-2 py-1.5 text-right whitespace-nowrap">{l.pointsOnly ? DASH : `${l.ftm}/${l.fta}`}</td>
+                <td className="px-2 py-1.5 text-right">{l.pointsOnly ? DASH : l.fouls}</td>
               </tr>
             ))}
             <tr className="bg-zinc-50 font-semibold">
               <th scope="row" className="px-2 py-1.5 text-left">Team</th>
               <td />
               <td className="px-2 py-1.5 text-right font-bold">{total}</td>
-              <td className="px-2 py-1.5 text-right">{lines.reduce((s, l) => s + l.fg2, 0)}</td>
-              <td className="px-2 py-1.5 text-right">{lines.reduce((s, l) => s + l.fg3, 0)}</td>
-              <td className="px-2 py-1.5 text-right whitespace-nowrap">{lines.reduce((s, l) => s + l.ftm, 0)}/{lines.reduce((s, l) => s + l.fta, 0)}</td>
-              <td className="px-2 py-1.5 text-right">{lines.reduce((s, l) => s + l.fouls, 0)}</td>
+              <td className="px-2 py-1.5 text-right">{po ? DASH : lines.reduce((s, l) => s + l.fg2, 0)}</td>
+              <td className="px-2 py-1.5 text-right">{po ? DASH : lines.reduce((s, l) => s + l.fg3, 0)}</td>
+              <td className="px-2 py-1.5 text-right whitespace-nowrap">{po ? DASH : `${lines.reduce((s, l) => s + l.ftm, 0)}/${lines.reduce((s, l) => s + l.fta, 0)}`}</td>
+              <td className="px-2 py-1.5 text-right">{po ? DASH : lines.reduce((s, l) => s + l.fouls, 0)}</td>
             </tr>
           </tbody>
         </table>
       </div>
+      {po && <p className="mt-1.5 text-xs text-zinc-500">The scorekeeper kept total points only for this game.</p>}
     </section>
   );
 }
@@ -67,7 +72,7 @@ export function GamePage() {
     return () => { live = false; };
   }, [id]);
 
-  const live = useMemo(() => (view?.game.sheet ? fromSheetRecord(view.game.sheet, { id: view.game.id, date: view.game.date, site: view.game.site }) : null), [view]);
+  const live = useMemo(() => (view?.game.sheet ? fromSheetRecord(view.game.sheet, { id: view.game.id, date: view.game.date, site: view.game.site, oppScore: view.game.oppScore }) : null), [view]);
 
   if (view === undefined) return <main className="mx-auto max-w-4xl px-4 py-10 text-zinc-500">Loading…</main>;
   if (!view) {
@@ -85,11 +90,11 @@ export function GamePage() {
   const box = (side: Side): BoxLine[] => {
     if (live) {
       return live.rosters[side].map(x => lineFor(live, side, x.jersey))
-        .filter(l => l.playedIn.length || l.points || l.fta || l.fouls)
-        .map(l => ({ jersey: l.jersey, periods: l.periods, points: l.points, fg2: l.fg2, fg3: l.fg3, ftm: l.ftm, fta: l.fta, fouls: l.fouls }));
+        .filter(l => l.entered || l.playedIn.length || l.points || l.fta || l.fouls)
+        .map(l => ({ jersey: l.jersey, periods: l.periods, points: l.points, fg2: l.fg2, fg3: l.fg3, ftm: l.ftm, fta: l.fta, fouls: l.fouls, pointsOnly: l.pointsOnly }));
     }
     return side === 'us'
-      ? g.players.map(l => ({ jersey: l.jersey, periods: l.periods, points: linePoints(l), fg2: l.fg2, fg3: l.fg3, ftm: l.ftm, fta: l.fta, fouls: l.fouls }))
+      ? g.players.map(l => ({ jersey: l.jersey, periods: l.periods, points: linePoints(l), fg2: l.fg2, fg3: l.fg3, ftm: l.ftm, fta: l.fta, fouls: l.fouls, pointsOnly: isPointsOnly(l) }))
       : [];
   };
   const periods = g.ourPeriods && g.oppPeriods ? Math.max(g.ourPeriods.points.length, g.oppPeriods.points.length) : 0;
@@ -113,11 +118,11 @@ export function GamePage() {
             <button type="button" disabled={busy} onClick={async () => {
               if (!live) return;
               setBusy(true);
-              try { (await scoresheetPdf(live, { includeNames: false })).save(sheetFileName(live)); } finally { setBusy(false); }
+              try { (await scoresheetPdf(live, { includeNames: false, teamName: view.team?.name })).save(sheetFileName(live)); } finally { setBusy(false); }
             }} className="w-full rounded-xl bg-accent px-5 py-4 text-lg font-bold text-white disabled:opacity-50 sm:w-auto">
               {busy ? 'Making the PDF…' : '⬇ Download scoresheets (PDF)'}
             </button>
-            <p className="mt-2 text-sm text-zinc-600">{g.sheet.past ? "Our team's page, re-entered from the paper scoresheet." : "Both teams' filled-in pages from the scorer's table."} Jersey numbers only.</p>
+            <p className="mt-2 text-sm text-zinc-600">{g.sheet.past?.points ? "Our team's page, re-entered from a paper scoresheet that kept total points only." : g.sheet.past ? "Our team's page, re-entered from the paper scoresheet." : "Both teams' filled-in pages from the scorer's table."} Jersey numbers only.</p>
           </>
         ) : (
           <p className="text-sm text-zinc-600">This game was entered from totals, so there are no filled-in scoresheets to download.</p>
@@ -143,7 +148,7 @@ export function GamePage() {
 
       <div className="mt-5 grid gap-5 md:grid-cols-2">
         <BoxScore title={ourName} lines={box('us')} total={g.ourScore} />
-        {live ? <BoxScore title={g.opponent} lines={box('them')} total={g.oppScore} />
+        {live && !g.sheet?.past ? <BoxScore title={g.opponent} lines={box('them')} total={g.oppScore} />
           : <p className="self-start rounded-xl border border-zinc-200 bg-white p-4 text-sm text-zinc-600">{g.opponent}: team totals only for this game.</p>}
       </div>
 

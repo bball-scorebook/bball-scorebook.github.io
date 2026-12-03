@@ -62,6 +62,13 @@ function painter(doc: JsPDF) {
       if (made) { doc.line(x - r * 0.7, PH - y - r * 0.7, x + r * 0.7, PH - y + r * 0.7); doc.line(x - r * 0.7, PH - y + r * 0.7, x + r * 0.7, PH - y - r * 0.7); }
       p.unpen();
     },
+    /** Write in pen at the largest size (down to `min`) that fits `maxW`, then cut it short if it still doesn't. */
+    writeFit(x: number, y: number, s: string, maxW: number, size: number, min = 6, bold = true) {
+      let z = size;
+      font(bold, z);
+      while (z > min && doc.getTextWidth(s) > maxW) { z -= 0.5; font(bold, z); }
+      p.write(x, y, p.fit(s, maxW, z, bold), z, bold);
+    },
     fit(s: string, maxW: number, size: number, bold = true) {
       font(bold, size);
       let out = s;
@@ -188,21 +195,48 @@ function drawTemplate(p: P, blank = true) {
   p.line(X0, Y6, XR, Y6, 1.1); p.line(X0, YH, XR, YH, 1.1); p.line(X0, fy + FH, XR, fy + FH, 1.1);
 }
 
-export interface SheetOptions { includeNames: boolean }
+export interface SheetOptions {
+  includeNames: boolean;
+  /** Our team's full name for the TEAM box, e.g. the website team's name. Defaults to the saved team or the school typed in setup. */
+  teamName?: string;
+}
+
+/** What goes in a page's TEAM box: our full team name, or the opponent's school and mascot. */
+export function teamLine(g: LiveGame, side: Side, opts: Pick<SheetOptions, 'teamName'> = {}): string {
+  if (side === 'us') {
+    const full = opts.teamName?.trim() || g.ourTeam?.name?.trim();
+    if (full) return full;
+  }
+  const school = (side === 'us' ? g.usName : g.themName).trim();
+  const mascot = (g.teamWords?.mascot?.[side] ?? '').trim();
+  return [school, mascot].filter(Boolean).join(' ');
+}
+
+/** The DATE box: "Fri, Nov 20, 2026 · Home vs. Eastview" (from this page's team's side). */
+export function dateLine(g: LiveGame, side: Side): string {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(g.date)
+    ? new Date(`${g.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+    : '';
+  const other = (side === 'us' ? g.themName : g.usName).trim();
+  const home = (g.site === 'home') === (side === 'us');
+  const where = other ? (home ? `Home vs. ${other}` : `Away at ${other}`) : home ? 'Home' : 'Away';
+  return [date, where].filter(Boolean).join(' · ');
+}
 
 /** One team's page filled in. */
 function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   const y = TOP;
   const team = side === 'us' ? g.usName : g.themName;
   const coach = g.coaches?.[side] ?? '';
-  p.write(X0 + 34, y - RH + 4.5, p.fit(team || '', LW - 40, 10), 10);
+  const pointsOnly = side === 'us' && G.isPointsOnlySheet(g);
+  p.writeFit(X0 + 34, y - RH + 4.5, teamLine(g, side, opts), LW - 38, 10);
   if (coach) p.write(X0 + 40, y - 2 * RH - 4, p.fit(coach, LW - 80, 10), 10);
-  p.write(X0 + 34, y - 4 * RH + 4.5, new Date(`${g.date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }), 9);
+  p.writeFit(X0 + 34, y - 4 * RH + 4.5, dateLine(g, side), LW - 38, 9);
   if (g.scorer) p.write(X0 + 44, Y5 + 4.5, p.fit(g.scorer, 64, 8), 8);
   if (g.timer) p.write(X0 + 112 + 38, Y5 + 4.5, p.fit(g.timer, 70, 8), 8);
 
   // Coach technicals T1, T2, T3
-  const coachT = g.marks.filter(m => m.kind === 'coachTech' && m.side === side).length;
+  const coachT = pointsOnly ? 0 : g.marks.filter(m => m.kind === 'coachTech' && m.side === side).length;
   const tw = 16, tx = X0 + LW - 2 * tw;
   const tBoxes: [number, number, number][] = [[tx, y - 2 * RH, tw], [tx + tw, y - 2 * RH, tw], [tx, y - 3 * RH, 2 * tw]];
   tBoxes.slice(0, coachT).forEach(([bx, by, bw]) => p.slash(bx, by, bw, RH));
@@ -222,7 +256,7 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   const cum = pts.reduce<number[]>((a, v) => [...a, (a.at(-1) ?? 0) + v], []);
   const sw = (XR - GX) / 5;
   const played = (p0: number) => g.marks.some(m => m.period >= p0);
-  [0, 1, 2, 3].forEach((pi, i) => { if (played(pi)) p.write(GX + (i + 1) * sw - 6, y - 4 * RH + 4.5, String(cum[pi]), 9, true, 'right'); });
+  [0, 1, 2, 3].forEach((pi, i) => { if (!pointsOnly && played(pi)) p.write(GX + (i + 1) * sw - 6, y - 4 * RH + 4.5, String(cum[pi]), 9, true, 'right'); });
   p.write(GX + 5 * sw - 6, y - 4 * RH + 4.5, String(total), 9, true, 'right');
 
   // POB strip: one strip for the game. Entries 1-20 go on the home team's sheet;
@@ -248,7 +282,7 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   roster.forEach((r, i) => {
     const ry = YH - (i + 1) * ROW, half = ROW / 2;
     const line = G.lineFor(g, side, r.jersey);
-    const marks = G.marksFor(g, side, r.jersey);
+    const marks = pointsOnly ? [] : G.marksFor(g, side, r.jersey);
     if (opts.includeNames && r.name) p.write(cx.PLAYER[0] + 4, ry + ROW / 2 - 3, p.fit(r.name, cx.PLAYER[1] - 8, 9, false), 9, false);
     p.write(cx.NO[0] + cx.NO[1] / 2, ry + ROW / 2 - 3.5, r.jersey, 10, true, 'center');
 
@@ -278,9 +312,9 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
       const rr = Math.min(3, (pw - 6) / (fts.length * 2.6 || 1));
       fts.forEach((f, k) => p.circle(px + 4 + rr + k * (rr * 2.4), ry + half / 2, rr, f.made));
     }
-    // Scoring summary
-    const sum: [string, number][] = [['2s', line.fg2], ['3s', line.fg3], ['FTA', line.fta], ['FTM', line.ftm], ['TP', line.points]];
-    if (line.playedIn.length || line.points || line.fta || line.fouls) {
+    // Scoring summary. A points-only sheet kept just TP.
+    const sum: [string, number][] = pointsOnly ? [['TP', line.points]] : [['2s', line.fg2], ['3s', line.fg3], ['FTA', line.fta], ['FTM', line.ftm], ['TP', line.points]];
+    if (line.entered || line.playedIn.length || line.points || line.fta || line.fouls) {
       for (const [n, v] of sum) p.write(cx[n][0] + cx[n][1] / 2, ry + ROW / 2 - 3.5, String(v), 9, n === 'TP', 'center');
     }
     tot = { fg2: tot.fg2 + line.fg2, fg3: tot.fg3 + line.fg3, fta: tot.fta + line.fta, ftm: tot.ftm + line.ftm, pts: tot.pts + line.points };
@@ -304,16 +338,22 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
     for (let k = 0; k < n; k++) p.slash(bx + (k % 5) * w / 5, k < 5 ? fy + fh2 : fy, w / 5, fh2);
   }
   const ty = fy + fh2;
-  const totals: [string, number][] = [['2s', tot.fg2], ['3s', tot.fg3], ['FTA', tot.fta], ['FTM', tot.ftm], ['TP', tot.pts]];
+  const totals: [string, number][] = pointsOnly ? [['TP', tot.pts]] : [['2s', tot.fg2], ['3s', tot.fg3], ['FTA', tot.fta], ['FTM', tot.ftm], ['TP', tot.pts]];
   for (const [n, v] of totals) p.write(cx[n][0] + cx[n][1] / 2, ty + 4.5, String(v), 9, true, 'center');
   const otx = cx.OT[0];
-  p.write(otx + 76, fy + 4.5, tot.fta ? `${tot.ftm}/${tot.fta} = ${Math.round((tot.ftm / tot.fta) * 100)}%` : '—', 9);
+  if (!pointsOnly) p.write(otx + 76, fy + 4.5, tot.fta ? `${tot.ftm}/${tot.fta} = ${Math.round((tot.ftm / tot.fta) * 100)}%` : '—', 9);
 
   if (here.length > N) p.text(XR, 14, `${here.length - N} more players not shown (the sheet has ${N} rows).`, 6, false, LBL, 'right');
   // Overtime team fouls (they start over at 0) go in the TEAM FOULS label box.
   const otFouls = G.teamFouls(g, side, 5);
   if (otFouls) p.write(X0 + LW + 38, fy + 3, `OT: ${otFouls}`, 7.5, true, 'center');
-  p.text(X0, 14, `${g.past ? 'Entered from the paper scoresheet' : 'Filled in from live scoring'} · ${team || (side === 'us' ? 'Our team' : 'Opponent')} vs. ${side === 'us' ? g.themName : g.usName}`, 6, false, LBL);
+  const how = pointsOnly ? 'Entered from a paper scoresheet that kept total points only (no periods, fouls or shooting)'
+    : g.past ? 'Entered from the paper scoresheet' : 'Filled in from live scoring';
+  const other = side === 'us' ? g.themName : g.usName;
+  const mine = G.score(g, side), theirs = G.score(g, side === 'us' ? 'them' : 'us');
+  // A past game's opponent score is 0 until it's typed; leave the final out rather than print a wrong one.
+  const final = g.past && g.past.opp.score === 0 ? '' : ` · Final: ${team || 'Us'} ${mine}, ${other || 'Opponent'} ${theirs}`;
+  p.text(X0, 14, `${how} · ${team || (side === 'us' ? 'Our team' : 'Opponent')} vs. ${other}${final}`, 6, false, LBL);
 }
 
 
@@ -331,7 +371,7 @@ export const pobForSheet = (g: LiveGame, side: Side) => {
 
 /** Each total a team reached, in order: the numbers a scorer slashes in the running score. */
 export const runningTotals = (g: LiveGame, side: Side): number[] =>
-  g.past && side === 'us' ? g.past.running : G.runningScore(g, side).map(r => r.total);
+  side === 'us' && G.isPointsOnlySheet(g) ? [] : g.past && side === 'us' ? g.past.running : G.runningScore(g, side).map(r => r.total);
 
 /** Build the two-page PDF (our team, then the opponent). */
 export async function scoresheetPdf(g: LiveGame, opts: SheetOptions): Promise<JsPDF> {

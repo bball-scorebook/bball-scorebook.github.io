@@ -143,3 +143,26 @@ test('checks flag period scores that do not add up to the final score', () => {
   const bad = game('g1', 'home', [line('1', { fg2: 5 })], 0, { ourPeriods: { points: [2, 2, 2, 2, 2], teamFouls: [11, 0, 0, 0, 0] } });
   assert.ok(checkGame(bad).some(i => /0 to 10/.test(i.message)));
 });
+
+test('points-only games count in points, games and PPG but not in per-period, foul or shooting numbers', () => {
+  const full = game('g1', 'home', [line('12', { periods: 2, fg2: 2, fouls: 2 }), line('5', { periods: 1, fg3: 1 })], 3);
+  const po = (j: string, points: number) => line(j, { periods: 0, points });
+  const pointsOnly = game('g2', 'away', [po('12', 10), po('5', 0)], 20);
+  const season: Season = { id: 's', label: 's', games: [full, pointsOnly] };
+  assert.equal(pointsOnly.ourScore, 10, 'points-only lines add up to the score');
+  assert.deepEqual(checkGame(pointsOnly), []);
+  const p12 = playerTotals(season, 'single', []).find(p => p.key === '#12')!;
+  assert.equal(p12.points, 14);
+  assert.equal(p12.games, 2);
+  assert.equal(p12.ppg, 7);
+  assert.equal(p12.pointsPerPeriod, 2, 'only the full game: 4 points in 2 periods');
+  assert.equal(p12.foulsPerPeriod, 1);
+  assert.equal(p12.fg2, 2);
+  assert.equal(p12.pointsOnlyGames, 1);
+  const p5 = playerTotals(season, 'single', []).find(p => p.key === '#5')!;
+  assert.equal(p5.games, 2, 'a 0 entered on a points-only sheet still means the player played');
+  const t = teamSummary(season);
+  assert.equal(t.team.points, 17);
+  assert.equal(t.ourDetailGames, 1);
+  assert.equal(t.team.games, 2);
+});

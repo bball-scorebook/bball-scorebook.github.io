@@ -128,3 +128,23 @@ test('a saved game record may hold jersey numbers only', async () => {
   await assert.rejects(insert({ ...ok, past: { running: ['Maya'], teamFouls: [] } }), /sheet_jersey_numbers_only/);
   await assert.rejects(insert({ ...ok, past: { running: 'Maya', teamFouls: [] } }), /sheet_jersey_numbers_only/);
 });
+
+test('points-only games: a points key in player lines and a {jersey, points} list in the record', async () => {
+  const db = await supabaseLike();
+  await db.exec(await setupSql());
+  const team = await db.query<{ id: string }>(teamInsert);
+  const season = await db.query<{ id: string }>("insert into scorebook.seasons (team_id, label) values ($1, 's') returning id", [team.rows[0].id]);
+  const insert = (players: unknown, sheet: unknown) => db.query(
+    `insert into scorebook.games (season_id, played_on, opponent, site, our_score, opp_score, players, sheet)
+     values ($1, '2027-01-08', 'X', 'away', 9, 4, $2, $3)`,
+    [season.rows[0].id, JSON.stringify(players), JSON.stringify(sheet)]);
+  const line = { jersey: '12', periods: 0, fouls: 0, techs: 0, fg2: 0, fg3: 0, fta: 0, ftm: 0, points: 9 };
+  const sheet = { version: 1, usName: 'Norup', themName: 'X', rosters: { us: [{ jersey: '12' }], them: [] }, marks: [],
+    past: { running: [], teamFouls: [0, 0, 0, 0, 0, 0], points: [{ jersey: '12', points: 9 }] } };
+  await insert([line], sheet);
+  await assert.rejects(insert([{ ...line, name: 'Maya' }], sheet), /jersey_numbers_only/);
+  await assert.rejects(insert([line], { ...sheet, past: { ...sheet.past, points: [{ jersey: '12', points: 9, name: 'Maya' }] } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert([line], { ...sheet, past: { ...sheet.past, points: [{ jersey: 'Maya', points: 9 }] } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert([line], { ...sheet, past: { ...sheet.past, points: [{ jersey: '12', points: 'nine' }] } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert([line], { ...sheet, past: { ...sheet.past, points: 'Maya 9' } }), /sheet_jersey_numbers_only/);
+});
