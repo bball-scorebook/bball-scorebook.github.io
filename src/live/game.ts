@@ -669,6 +669,25 @@ export function toDraft(g: LiveGame): Draft {
   };
 }
 
+/** Jersey order: 0, 00, 1, 2 ... 99 (by number; "0" before "00"). */
+export const byJersey = (a: { jersey: string }, b: { jersey: string }) =>
+  Number(a.jersey) - Number(b.jersey) || a.jersey.length - b.jersey.length;
+
+/** A roster in jersey order. */
+export const sortRoster = <T extends { jersey: string }>(roster: T[]): T[] => [...roster].sort(byJersey);
+
+/**
+ * Past games: copy a saved team's roster without losing players already added
+ * (e.g. a player who has since left the saved roster). A number on both keeps
+ * the saved team's entry, or the typed name if the saved one is blank. Jersey order.
+ */
+export function mergeRoster(current: RosterEntry[], team: RosterEntry[]): RosterEntry[] {
+  const mine = new Map(current.map(r => [r.jersey, r]));
+  const fromTeam = team.map(r => ({ jersey: r.jersey, name: r.name || mine.get(r.jersey)?.name || '' }));
+  const extra = current.filter(r => !team.some(t => t.jersey === r.jersey));
+  return sortRoster([...fromTeam, ...extra]);
+}
+
 /** Roster edits: keep numbers unique and digits only. Marks for a removed number stay until the number is re-added or the game is reset. */
 export function setRoster(g: LiveGame, side: Side, roster: RosterEntry[]): LiveGame {
   const seen = new Set<string>();

@@ -214,3 +214,12 @@ test('older points-only games become player totals that kept nothing else', () =
   const junk = G.parseSheetRecord({ ...rec, past: { running: [], teamFouls: [], totals: { kept: { shooting: 'yes', fouls: true }, players: [{ jersey: '3', points: 8, fouls: 'two', name: 'Maya' }] } } })!;
   assert.deepEqual(junk.past?.totals, { kept: { shooting: false, fouls: true }, players: [{ jersey: '3', points: 8, fouls: 0, techs: 0 }] });
 });
+
+test('past game roster: added numbers go in jersey order, and copying a saved team keeps players already added', () => {
+  assert.deepEqual(G.sortRoster([{ jersey: '12' }, { jersey: '1' }, { jersey: '00' }, { jersey: '3' }, { jersey: '0' }]).map(r => r.jersey), ['0', '00', '1', '3', '12']);
+  const typed = [{ jersey: '1', name: 'New' }, { jersey: '5', name: 'Typed' }];
+  const team = [{ jersey: '3', name: 'Ava' }, { jersey: '5', name: '' }, { jersey: '22', name: 'Maya' }];
+  assert.deepEqual(G.mergeRoster(typed, team), [
+    { jersey: '1', name: 'New' }, { jersey: '3', name: 'Ava' }, { jersey: '5', name: 'Typed' }, { jersey: '22', name: 'Maya' },
+  ]);
+});

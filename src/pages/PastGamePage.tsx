@@ -540,7 +540,7 @@ function Setup({ g, update }: { g: LiveGame; update: (fn: (x: LiveGame) => LiveG
         </div>
         {teams.length > 0 && (
           <label><span className="block text-zinc-600">Copy roster from a saved team</span>
-            <select value="" onChange={e => { const t = teams.find(x => x.id === e.target.value); if (t) update(x => ({ ...G.applyOurTeam(x, t), past: x.past })); }}
+            <select value="" onChange={e => { const t = teams.find(x => x.id === e.target.value); if (t) update(x => G.setRoster({ ...G.applyOurTeam(x, t), past: x.past }, 'us', G.mergeRoster(x.rosters.us, t.roster))); }}
               className="rounded-md border border-zinc-300 bg-white px-2 py-1.5">
               <option value="">Choose…</option>
               {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -560,7 +560,7 @@ function RosterRows({ roster, onChange }: { roster: RosterEntry[]; onChange: (r:
   const addOne = () => {
     const j = jersey.replace(/\D/g, '').slice(0, 2);
     if (!j) return;
-    onChange([...roster, { jersey: j, name: name.trim() }]);
+    onChange(G.sortRoster([...roster, { jersey: j, name: name.trim() }]));
     setJersey(''); setName(''); ref.current?.focus();
   };
   return (
