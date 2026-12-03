@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { startPastGame } from './PastGamePage.tsx';
 import type { LiveGame, Period, RosterEntry, Side } from '../live/game.ts';
 import * as G from '../live/game.ts';
 import { deleteGame, forgetOurTeam, listGames, listOurTeams, loadGame, loadOurTeam, newId, saveGame, saveOurTeam } from '../live/storage.ts';
@@ -91,14 +92,17 @@ function GameList() {
           className="rounded-lg border border-zinc-300 bg-white px-4 py-3 font-semibold text-zinc-800 hover:bg-zinc-100">Practice game (sample rosters)</button>
         <button type="button" onClick={() => { const g = demoGame(newId(), new Date()); saveGame(g); navigate(`/live/${g.id}`); }}
           className="rounded-lg border-2 border-red-600 bg-white px-4 py-3 font-semibold text-red-700 hover:bg-red-50">⚠ Try the warnings</button>
+        <button type="button" onClick={() => startPastGame(navigate)}
+          className="rounded-lg border border-zinc-300 bg-white px-4 py-3 font-semibold text-zinc-800 hover:bg-zinc-100">Past game (from a paper sheet)</button>
       </div>
-      <p className="mt-2 text-xs text-zinc-500">The practice game fills in two made-up teams of ten so you can try every click. "Try the warnings" opens a practice game with buttons that set off each warning. Delete them when you're done.</p>
+      <p className="mt-2 text-xs text-zinc-500">The practice game fills in two made-up teams of ten so you can try every click. "Try the warnings" opens a practice game with buttons that set off each warning. Delete them when you're done. "Past game" copies an old paper scoresheet in any order, for games that weren't scored live.</p>
       <ul className="mt-6 divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white">
         {games.length === 0 && <li className="p-4 text-sm text-zinc-500">No games on this laptop yet.</li>}
         {games.map(g => (
           <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
-            <Link to={`/live/${g.id}`} className="num font-medium hover:underline">
+            <Link to={g.past ? `/past/${g.id}` : `/live/${g.id}`} className="num font-medium hover:underline">
               {shortDate(g.date)} · {g.usName || 'Our team'} {G.score(g, 'us')}–{G.score(g, 'them')} {g.themName || 'Opponent'}
+              {g.past ? <span className="ml-2 rounded bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-700">past game</span> : null}
               {g.submittedAt ? <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-900">submitted</span> : null}
             </Link>
             {g.submittedGameId && <Link to={`/game/${g.submittedGameId}`} className="text-sm font-semibold text-accent underline">Game page &amp; QR</Link>}
@@ -549,6 +553,7 @@ function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
 export function LivePage() {
   const { id } = useParams();
   if (!id) return <GameList />;
+  if (loadGame(id)?.past) return <Navigate to={`/past/${id}`} replace />;
   return <LiveGameScreen key={id} id={id} />;
 }
 

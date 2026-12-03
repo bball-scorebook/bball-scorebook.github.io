@@ -117,7 +117,7 @@ export function GamePage() {
             }} className="w-full rounded-xl bg-accent px-5 py-4 text-lg font-bold text-white disabled:opacity-50 sm:w-auto">
               {busy ? 'Making the PDF…' : '⬇ Download scoresheets (PDF)'}
             </button>
-            <p className="mt-2 text-sm text-zinc-600">Both teams' filled-in pages from the scorer's table. Jersey numbers only.</p>
+            <p className="mt-2 text-sm text-zinc-600">{g.sheet.past ? "Our team's page, re-entered from the paper scoresheet." : "Both teams' filled-in pages from the scorer's table."} Jersey numbers only.</p>
           </>
         ) : (
           <p className="text-sm text-zinc-600">This game was entered from totals, so there are no filled-in scoresheets to download.</p>

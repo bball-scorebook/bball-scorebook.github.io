@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { startPastGame } from './PastGamePage.tsx';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../data/client.ts';
 import {
@@ -195,6 +196,8 @@ function Dashboard({ liveId }: { liveId?: string }) {
                 <>
                   <button type="button" onClick={() => { setFlash(''); setShared(null); setView({ kind: 'game', seasonId: season.id, draft: blankDraft('') }); }}
                     className="mt-4 w-full rounded-lg bg-accent py-3 text-lg font-semibold text-white sm:w-auto sm:px-6">+ Add a game</button>
+                  <button type="button" onClick={() => startPastGame(navigate)}
+                    className="mt-2 w-full rounded-lg border border-zinc-300 bg-white py-3 font-semibold text-zinc-800 hover:bg-zinc-100 sm:ml-3 sm:mt-4 sm:w-auto sm:px-5">Copy a past paper sheet</button>
                   <h3 className="mt-5 text-sm font-semibold uppercase tracking-wide text-zinc-500">{season.label}: {season.games.length} {season.games.length === 1 ? 'game' : 'games'}</h3>
                   <ul className="mt-2 divide-y divide-zinc-100">
                     {[...season.games].reverse().map(g => (

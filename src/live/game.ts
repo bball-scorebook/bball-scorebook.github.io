@@ -88,7 +88,26 @@ export interface LiveGame {
   demo?: boolean;
   /** Our team's home and away uniform colors; the game's color follows Home/Away. */
   ourColors?: { home: string; away: string };
+  /** A past game entered from a paper sheet (see PastSheet); absent for live games. */
+  past?: PastSheet;
 }
+
+/**
+ * A past game, recreated from a paper scoresheet after the fact. Player marks are
+ * still marks (baskets and free throws by period, periods played), entered in any
+ * order. What a paper sheet keeps apart from the player rows is kept here as
+ * written: the running score (the numbers slashed) and team fouls by period
+ * (player fouls on paper have no period). The opponent is team totals only.
+ */
+export interface PastSheet {
+  /** Our running score: each slashed number. */
+  running: number[];
+  /** Our team fouls in periods 1-5 and overtime, as kept on paper. */
+  teamFouls: number[];
+  opp: { score: number; totals: TeamTotals | null };
+}
+
+export const blankPast = (): PastSheet => ({ running: [], teamFouls: [0, 0, 0, 0, 0, 0], opp: { score: 0, totals: null } });
 
 /**
  * A team we keep the book for, saved on this laptop with its roster (names never
@@ -282,6 +301,10 @@ type NewMark = Mark extends infer M ? M extends Mark ? Omit<M, 'id' | 'period'> 
 
 const push = (g: LiveGame, m: NewMark): LiveGame =>
   ({ ...g, marks: [...g.marks, { ...m, id: g.nextId, period: g.period } as Mark], nextId: g.nextId + 1 });
+
+/** Like push, in a chosen period (past games are entered in any order). */
+const pushAt = (g: LiveGame, period: Period, m: NewMark): LiveGame =>
+  ({ ...g, marks: [...g.marks, { ...m, id: g.nextId, period } as Mark], nextId: g.nextId + 1 });
 
 const without = (g: LiveGame, id: number): LiveGame => ({ ...g, marks: g.marks.filter(m => m.id !== id) });
 
@@ -508,7 +531,8 @@ export function lineFor(g: LiveGame, side: Side, jersey: string): LiveLine {
 
 export const markPoints = (m: Mark) => (m.kind === 'fg' ? m.value : m.kind === 'ft' && m.made ? 1 : 0);
 
-export const score = (g: LiveGame, side: Side) => g.marks.filter(m => m.side === side).reduce((s, m) => s + markPoints(m), 0);
+export const score = (g: LiveGame, side: Side) =>
+  g.past && side === 'them' ? g.past.opp.score : g.marks.filter(m => m.side === side).reduce((s, m) => s + markPoints(m), 0);
 
 /** Periods to show: 5, plus overtime once anything happens in it or it is selected. */
 export const periodCount = (g: LiveGame) => (g.period === 5 || g.marks.some(m => m.period === 5) ? 6 : 5);
@@ -518,7 +542,7 @@ export const periodPoints = (g: LiveGame, side: Side): number[] =>
 
 /** Team fouls: every personal and technical foul charged to a player in the period. */
 export const teamFouls = (g: LiveGame, side: Side, period: Period) =>
-  g.marks.filter(m => m.side === side && m.period === period && (m.kind === 'foul' || m.kind === 'tech')).length;
+  g.past ? (side === 'us' ? g.past.teamFouls[period] ?? 0 : 0) : g.marks.filter(m => m.side === side && m.period === period && (m.kind === 'foul' || m.kind === 'tech')).length;
 
 /** Team fouls toward the bonus: every period starts at zero, overtime too (COMSAC 6e: "Fouls reset"). */
 export const bonusFouls = (g: LiveGame, side: Side, period: Period = g.period) => teamFouls(g, side, period);
@@ -565,9 +589,9 @@ export function toDraft(g: LiveGame): Draft {
     players: present(g, 'us')
       .map(r => lineFor(g, 'us', r.jersey))
       .map(({ jersey, periods, fouls, techs, fg2, fg3, fta, ftm }) => ({ jersey, periods, fouls, techs, fg2, fg3, fta, ftm })),
-    oppTotals: totalsFor(g, 'them'),
+    oppTotals: g.past ? g.past.opp.totals : totalsFor(g, 'them'),
     ourPeriods: periodsFor(g, 'us'),
-    oppPeriods: periodsFor(g, 'them'),
+    oppPeriods: g.past ? null : periodsFor(g, 'them'),
     sheet: toSheetRecord(g),
   };
 }
@@ -596,6 +620,8 @@ export interface SheetRecord {
   marks: Mark[];
   /** The POB strip's team letters (one or two capital letters or digits). */
   letters?: Record<Side, string>;
+  /** Past games (entered from a paper sheet): our running score and team fouls as written. */
+  past?: { running: number[]; teamFouls: number[] };
 }
 
 export function toSheetRecord(g: LiveGame): SheetRecord {
@@ -606,6 +632,7 @@ export function toSheetRecord(g: LiveGame): SheetRecord {
     rosters: { us: g.rosters.us.map(r => ({ jersey: r.jersey })), them: g.rosters.them.map(r => ({ jersey: r.jersey })) },
     marks: g.marks.map(m => ({ ...m })),
     letters: teamLetters(g),
+    ...(g.past ? { past: { running: [...g.past.running], teamFouls: [...g.past.teamFouls] } } : {}),
   };
 }
 
@@ -648,7 +675,16 @@ export function parseSheetRecord(v: unknown): SheetRecord | undefined {
     rosters: { us: roster(v.rosters.us), them: roster(v.rosters.them) },
     marks,
     ...(validLetters(v.letters) ? { letters: { us: v.letters.us, them: v.letters.them } } : {}),
+    ...(isObj(v.past) ? { past: parsePast(v.past) } : {}),
   };
+}
+
+const ints = (x: unknown, max: number, len: number) =>
+  (Array.isArray(x) ? x : []).slice(0, len).filter((n): n is number => Number.isInteger(n) && n >= 0 && n <= max);
+
+function parsePast(p: Record<string, unknown>): { running: number[]; teamFouls: number[] } {
+  const fouls = ints(p.teamFouls, 30, 6);
+  return { running: [...new Set(ints(p.running, 200, 200))].sort((a, b) => a - b), teamFouls: [0, 1, 2, 3, 4, 5].map(i => fouls[i] ?? 0) };
 }
 
 const validLetters = (v: unknown): v is Record<Side, string> =>
@@ -662,5 +698,102 @@ export function fromSheetRecord(r: SheetRecord, meta: { id: string; date: string
     rosters: { us: r.rosters.us.map(x => ({ jersey: x.jersey, name: '' })), them: r.rosters.them.map(x => ({ jersey: x.jersey, name: '' })) },
     period: 0, marks: r.marks, nextId: r.marks.reduce((n, m) => Math.max(n, m.id + 1), 1),
     ...(r.letters ? { letters: r.letters } : {}),
+    // The opponent's score isn't needed to draw our page (a past game's PDF is our page only).
+    ...(r.past ? { past: { running: r.past.running, teamFouls: r.past.teamFouls, opp: { score: 0, totals: null } } } : {}),
   };
+}
+
+// ------------------------------------------------------------------ past games (from a paper sheet)
+
+/** A new past game: no live parts (tip-off, possession, letters); our side only, by jersey number. */
+export function newPastGame(id: string, now: Date): LiveGame {
+  return { ...newGame(id, now), past: blankPast() };
+}
+
+const pastOf = (g: LiveGame): PastSheet => g.past ?? blankPast();
+
+/** Slash or un-slash a number in our running score. */
+export function toggleRunning(g: LiveGame, n: number): LiveGame {
+  const p = pastOf(g);
+  const running = p.running.includes(n) ? p.running.filter(x => x !== n) : [...p.running, n].sort((a, b) => a - b);
+  return { ...g, past: { ...p, running } };
+}
+
+/** Set our team fouls for a period (0-10 in periods 1-5; overtime too). */
+export function setPastTeamFouls(g: LiveGame, period: Period, n: number): LiveGame {
+  const p = pastOf(g);
+  return { ...g, past: { ...p, teamFouls: p.teamFouls.map((v, i) => (i === period ? Math.max(0, Math.min(TEAM_FOUL_BOXES, n)) : v)) } };
+}
+
+export function setPastOpponent(g: LiveGame, opp: PastSheet['opp']): LiveGame {
+  return { ...g, past: { ...pastOf(g), opp } };
+}
+
+/** Set a player's personal fouls (0-5) or technicals (0-2). Paper fouls have no period, so they are kept in period 0. */
+export function setFoulCount(g: LiveGame, side: Side, jersey: string, kind: 'foul' | 'tech', n: number): LiveGame {
+  const max = kind === 'foul' ? MAX_PERSONAL : MAX_TECHS;
+  const want = Math.max(0, Math.min(max, n));
+  const mine = g.marks.filter(m => m.side === side && m.kind === kind && 'jersey' in m && m.jersey === jersey);
+  if (mine.length > want) {
+    const drop = new Set(mine.slice(want).map(m => m.id));
+    return { ...g, marks: g.marks.filter(m => !drop.has(m.id)) };
+  }
+  let out = g;
+  for (let i = mine.length; i < want; i++) out = pushAt(out, 0, { kind, side, jersey });
+  return out;
+}
+
+/** Tick or untick a period played. */
+export function togglePlayedIn(g: LiveGame, side: Side, jersey: string, period: Period): LiveGame {
+  const m = g.marks.find(x => x.kind === 'played' && x.side === side && x.jersey === jersey && x.period === period);
+  return m ? without(g, m.id) : pushAt(g, period, { kind: 'played', side, jersey });
+}
+
+/** Add a basket or a free throw in a period, in any order. */
+export function addPastMark(g: LiveGame, side: Side, jersey: string, period: Period, what: 2 | 3 | 'made' | 'missed'): LiveGame {
+  return what === 2 || what === 3
+    ? pushAt(g, period, { kind: 'fg', side, jersey, value: what })
+    : pushAt(g, period, { kind: 'ft', side, jersey, made: what === 'made' });
+}
+
+/** Remove the last basket or free throw entered in a period for a player. */
+export function removeLastPastMark(g: LiveGame, side: Side, jersey: string, period: Period): LiveGame {
+  const ms = g.marks.filter(m => (m.kind === 'fg' || m.kind === 'ft') && m.side === side && m.jersey === jersey && m.period === period);
+  return ms.length ? without(g, ms[ms.length - 1].id) : g;
+}
+
+export interface PastCheck { level: 'warn'; text: string }
+
+/**
+ * Checks for a past game. Like the scoresheet checks, they flag and never fix:
+ * the scorekeeper compares with the paper sheet and decides.
+ */
+export function pastChecks(g: LiveGame): PastCheck[] {
+  const out: PastCheck[] = [];
+  const p = pastOf(g);
+  const total = score(g, 'us');
+  const last = p.running.at(-1) ?? 0;
+  if (p.running.length && last !== total) out.push({ level: 'warn', text: `The running score ends at ${last}, but the player marks add up to ${total}.` });
+  if (!p.running.length && total > 0) out.push({ level: 'warn', text: `No running score entered (the player marks add up to ${total}).` });
+  let prev = 0;
+  for (const n of p.running) {
+    if (n - prev > 3) out.push({ level: 'warn', text: `Running score jumps from ${prev} to ${n}: a slash may be missing.` });
+    prev = n;
+  }
+  const lines = g.rosters.us.map(r => lineFor(g, 'us', r.jersey));
+  const playerFouls = lines.reduce((s, l) => s + l.fouls + l.techs, 0);
+  const teamTotal = p.teamFouls.reduce((s, n) => s + n, 0);
+  if (teamTotal !== playerFouls) out.push({ level: 'warn', text: `Team fouls add up to ${teamTotal}, but the players have ${playerFouls} fouls (personal and technical).` });
+  for (const l of lines) {
+    const did = l.points || l.fta || l.fouls || l.techs;
+    if (did && !l.playedIn.length) out.push({ level: 'warn', text: `#${l.jersey} has marks but no periods played.` });
+    const scored = g.marks.filter(m => (m.kind === 'fg' || m.kind === 'ft') && m.side === 'us' && m.jersey === l.jersey).map(m => m.period);
+    const off = [...new Set(scored)].filter(per => per < REGULATION && l.playedIn.length && !l.playedIn.includes(per));
+    if (off.length) out.push({ level: 'warn', text: `#${l.jersey} has points or free throws in ${off.map(x => PERIOD_LABELS[x]).join(', ')} but isn't marked as playing then.` });
+  }
+  const onRoster = new Set(g.rosters.us.map(r => r.jersey));
+  const strays = [...new Set(g.marks.filter(m => m.side === 'us' && 'jersey' in m && !onRoster.has(m.jersey) && markPoints(m) > 0).map(m => (m as { jersey: string }).jersey))];
+  for (const j of strays) out.push({ level: 'warn', text: `#${j} isn't on the roster, but their points still count in the score. Add #${j} back to see or remove them.` });
+  if (!g.themName.trim()) out.push({ level: 'warn', text: 'Opponent name is missing.' });
+  return out;
 }

@@ -8,7 +8,7 @@ export function SheetButton({ game }: { game: Game }) {
   const [busy, setBusy] = useState(false);
   if (!game.sheet) return null;
   return (
-    <button type="button" disabled={busy} title="Download both teams' filled-in scoresheets (PDF)"
+    <button type="button" disabled={busy} title={game.sheet.past ? 'Download our filled-in scoresheet (PDF)' : "Download both teams' filled-in scoresheets (PDF)"}
       onClick={async () => {
         setBusy(true);
         try {

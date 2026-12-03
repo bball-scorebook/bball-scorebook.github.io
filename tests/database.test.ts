@@ -99,7 +99,7 @@ test('team links must be clean lowercase slugs', async () => {
   const db = await supabaseLike();
   await db.exec(await setupSql());
   await assert.rejects(db.query("insert into scorebook.teams (slug, name) values ('Smith Team', 'x')"), /check/);
-  for (const taken of ['scorekeeper', 'live', 'game']) await assert.rejects(db.query(`insert into scorebook.teams (slug, name) values ('${taken}', 'x')`), /check/);
+  for (const taken of ['scorekeeper', 'live', 'game', 'past']) await assert.rejects(db.query(`insert into scorebook.teams (slug, name) values ('${taken}', 'x')`), /check/);
   await assert.rejects(db.query("insert into scorebook.teams (slug, name) values ('sample-2', 'x')"), /check/);
   await db.query("insert into scorebook.teams (slug, name) values ('smith-8th', 'x')");
 });
@@ -122,4 +122,9 @@ test('a saved game record may hold jersey numbers only', async () => {
   await insert({ ...ok, letters: { us: 'N', them: 'EV' } });
   await assert.rejects(insert({ ...ok, letters: { us: 'Norup', them: 'E' } }), /sheet_jersey_numbers_only/);
   await assert.rejects(insert({ ...ok, letters: { us: 'N', them: 'E', coach: 'R' } }), /sheet_jersey_numbers_only/);
+  // Past games: two lists of whole numbers, nothing else.
+  await insert({ ...ok, past: { running: [2, 4, 5], teamFouls: [1, 0, 2, 0, 0, 0] } });
+  await assert.rejects(insert({ ...ok, past: { running: [2], teamFouls: [], scorer: 'Ben' } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...ok, past: { running: ['Maya'], teamFouls: [] } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...ok, past: { running: 'Maya', teamFouls: [] } }), /sheet_jersey_numbers_only/);
 });

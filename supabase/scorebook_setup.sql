@@ -47,6 +47,14 @@ create table if not exists scorebook.teams (
   created_at timestamptz not null default now()
 );
 
+-- 'past' became an app page later (past games from paper sheets), so it is reserved too.
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'teams_slug_not_past') then
+    alter table scorebook.teams add constraint teams_slug_not_past check (slug <> 'past');
+  end if;
+end $$;
+
 -- Home-away mode: which home number and away number are the same player.
 create table if not exists scorebook.player_links (
   team_id uuid not null references scorebook.teams (id) on delete cascade,
@@ -115,6 +123,8 @@ end $$;
 -- Jersey numbers only: rosters hold {jersey} and nothing else, and only known
 -- keys are allowed anywhere in the record. "letters" holds the POB strip's
 -- team letters: one or two capital letters or digits per team, nothing else.
+-- "past" (games re-entered from a paper sheet) holds only two lists of whole
+-- numbers: the running score slashed and team fouls by period.
 alter table scorebook.games add column if not exists sheet jsonb
   check (sheet is null or jsonb_typeof(sheet) = 'object');
 
@@ -126,7 +136,14 @@ set search_path = ''
 as $$
   select s is null or (
     jsonb_typeof(s) = 'object'
-    and not exists (select 1 from jsonb_object_keys(s) k where k not in ('version', 'usName', 'themName', 'rosters', 'marks', 'letters'))
+    and not exists (select 1 from jsonb_object_keys(s) k where k not in ('version', 'usName', 'themName', 'rosters', 'marks', 'letters', 'past'))
+    and (s->'past' is null or (
+      jsonb_typeof(s->'past') = 'object'
+      and not exists (select 1 from jsonb_object_keys(s->'past') k where k not in ('running', 'teamFouls'))
+      and not exists (
+        select 1 from jsonb_each(s->'past') as l(key, val)
+        cross join lateral jsonb_array_elements(case when jsonb_typeof(l.val) = 'array' then l.val else '["bad"]'::jsonb end) as n(entry)
+        where jsonb_typeof(n.entry) <> 'number')))
     and (s->'letters' is null or (
       jsonb_typeof(s->'letters') = 'object'
       and not exists (select 1 from jsonb_object_keys(s->'letters') k where k not in ('us', 'them'))

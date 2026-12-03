@@ -313,7 +313,7 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   // Overtime team fouls (they start over at 0) go in the TEAM FOULS label box.
   const otFouls = G.teamFouls(g, side, 5);
   if (otFouls) p.write(X0 + LW + 38, fy + 3, `OT: ${otFouls}`, 7.5, true, 'center');
-  p.text(X0, 14, `Filled in from live scoring · ${team || (side === 'us' ? 'Our team' : 'Opponent')} vs. ${side === 'us' ? g.themName : g.usName}`, 6, false, LBL);
+  p.text(X0, 14, `${g.past ? 'Entered from the paper scoresheet' : 'Filled in from live scoring'} · ${team || (side === 'us' ? 'Our team' : 'Opponent')} vs. ${side === 'us' ? g.themName : g.usName}`, 6, false, LBL);
 }
 
 
@@ -330,7 +330,8 @@ export const pobForSheet = (g: LiveGame, side: Side) => {
 };
 
 /** Each total a team reached, in order: the numbers a scorer slashes in the running score. */
-export const runningTotals = (g: LiveGame, side: Side): number[] => G.runningScore(g, side).map(r => r.total);
+export const runningTotals = (g: LiveGame, side: Side): number[] =>
+  g.past && side === 'us' ? g.past.running : G.runningScore(g, side).map(r => r.total);
 
 /** Build the two-page PDF (our team, then the opponent). */
 export async function scoresheetPdf(g: LiveGame, opts: SheetOptions): Promise<JsPDF> {
@@ -338,7 +339,8 @@ export async function scoresheetPdf(g: LiveGame, opts: SheetOptions): Promise<Js
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
   doc.setProperties({ title: `Scoresheets ${g.date} ${g.usName} vs ${g.themName}` });
   const p = painter(doc);
-  (['us', 'them'] as Side[]).forEach((side, i) => {
+  // A past game has only our page: the opponent was entered as team totals.
+  (g.past ? ['us'] as Side[] : ['us', 'them'] as Side[]).forEach((side, i) => {
     if (i > 0) doc.addPage('letter', 'landscape');
     drawTemplate(p, false);
     fillTeam(p, g, side, opts);

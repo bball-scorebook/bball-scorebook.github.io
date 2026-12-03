@@ -118,6 +118,28 @@ The rules live in `src/live/game.ts` (tested in `tests/live.test.ts`).
 **Practice game (sample rosters)** on the `/live` page starts a game with two invented
 teams of ten (`src/live/samples.ts`) for trying it out.
 
+## Past games (copy a paper sheet)
+
+`/past` (buttons: "Copy a past paper sheet" on the Scorekeeper page, "Past game" on `/live`)
+recreates an old paper scoresheet on the laptop, for games that weren't scored live:
+
+- **Player marks by period, in any order:** click a player's period box, then +2 / +3 /
+  FT made / FT missed (keys 2, 3, 1, 0; Backspace removes the last mark in that box;
+  arrows, Tab and Enter move). Periods played are their own boxes (1-5, OT); nothing is
+  ticked for you, so the check can catch a sheet that scores a player in a period not marked.
+- **Fouls** are counts (P1-P5, T1-T2) with no period, as on paper. **Team fouls** are
+  entered by period, as kept on paper. **Running score:** click the numbers slashed on
+  the sheet; it is its own record, not built from the baskets.
+- **Opponent:** final score, plus team totals if wanted. The PDF is our page only.
+- **Checks (flag, never fix):** running score end vs. player marks, running-score jumps
+  of more than 3, team-foul total vs. players' fouls (personal + technical), marks with
+  no periods played, points in a period not marked as played, marks for a number no
+  longer on the roster. Points by period and the score boxes are shown to compare with
+  the sheet.
+- Saved on the laptop like live games (`LiveGame.past`); submitting uses the same review
+  screen. The saved `sheet` record carries `past: { running, teamFouls }` (whole numbers
+  only; the database enforces it), so the website's Scoresheets PDF matches.
+
 ## Printable scorebook
 
 `print/` holds the Python scripts that draw the paper scorebook and the finished

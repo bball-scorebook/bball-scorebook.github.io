@@ -1,0 +1,111 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as G from '../src/live/game.ts';
+import { runningTotals } from '../src/export/sheetPdf.ts';
+import { checkGame } from '../src/stats/validate.ts';
+import { draftToGame } from '../src/scan/draft.ts';
+
+type What = 2 | 3 | 'made' | 'missed';
+
+/** Ben's older-book page (Norup 31), entered out of order on purpose. */
+function norup(): G.LiveGame {
+  let g = G.newPastGame('p', new Date('2026-12-02T18:00:00'));
+  g = { ...g, date: '2026-11-20', usName: 'Norup', themName: 'Eastview' };
+  g = G.setRoster(g, 'us', ['2', '3', '4', '14', '20', '23', '32', '35', '43', '50'].map(jersey => ({ jersey, name: '' })));
+  const marks: [string, G.Period, What][] = [
+    ['14', 4, 3], ['2', 2, 2], ['4', 2, 2], ['14', 0, 2], ['14', 3, 2], ['14', 3, 'made'], ['14', 3, 'missed'],
+    ['20', 2, 2], ['23', 1, 2], ['23', 1, 2], ['23', 1, 2], ['23', 2, 'missed'], ['23', 2, 'made'],
+    ['32', 3, 2], ['32', 4, 2], ['35', 4, 2], ['43', 3, 2], ['50', 4, 2],
+  ];
+  for (const [j, p, w] of marks) g = G.addPastMark(g, 'us', j, p, w);
+  const played: [string, G.Period[]][] = [
+    ['2', [2]], ['3', [0, 2]], ['4', [2]], ['14', [0, 3, 4]], ['20', [2]], ['23', [1, 2, 3, 4]],
+    ['32', [3, 4]], ['35', [4]], ['43', [3]], ['50', [4]],
+  ];
+  for (const [j, ps] of played) for (const p of ps) g = G.togglePlayedIn(g, 'us', j, p);
+  g = G.setFoulCount(g, 'us', '3', 'foul', 3);
+  g = G.setFoulCount(g, 'us', '23', 'foul', 3);
+  g = G.setFoulCount(g, 'us', '14', 'foul', 1);
+  for (const [p, n] of [[0, 3], [1, 2], [2, 1], [3, 1], [4, 0]] as const) g = G.setPastTeamFouls(g, p, n);
+  for (const n of [2, 4, 6, 8, 9, 11, 13, 16, 17, 19, 21, 24, 26, 28, 31]) g = G.toggleRunning(g, n);
+  return G.setPastOpponent(g, { score: 20, totals: null });
+}
+
+test('past game: marks in any order give the sheet totals and points by period', () => {
+  const g = norup();
+  assert.equal(G.score(g, 'us'), 31);
+  assert.equal(G.score(g, 'them'), 20, 'opponent is the typed final score');
+  const d = G.toDraft(g);
+  assert.deepEqual(d.ourPeriods?.points, [2, 6, 7, 7, 9]);
+  assert.deepEqual(d.ourPeriods?.teamFouls, [3, 2, 1, 1, 0], 'team fouls as kept on paper, not from player fouls');
+  assert.equal(d.oppPeriods, null);
+  assert.equal(d.oppTotals, null);
+  const p23 = d.players.find(l => l.jersey === '23')!;
+  assert.deepEqual(p23, { jersey: '23', periods: 4, fouls: 3, techs: 0, fg2: 3, fg3: 0, fta: 2, ftm: 1 });
+  assert.deepEqual(G.pastChecks(g), []);
+  const game = { id: 'x', ...draftToGame(d) };
+  assert.deepEqual(checkGame(game).filter(i => i.level === 'error'), []);
+});
+
+test('past game: the running score is its own record, drawn as entered', () => {
+  const g = norup();
+  assert.deepEqual(runningTotals(g, 'us'), [2, 4, 6, 8, 9, 11, 13, 16, 17, 19, 21, 24, 26, 28, 31]);
+  assert.deepEqual(G.toggleRunning(g, 9).past!.running.includes(9), false, 'clicking a slashed number un-slashes it');
+});
+
+test('past game: checks flag disagreements and never change anything', () => {
+  let g = norup();
+  g = G.toggleRunning(g, 31);                         // running now ends at 28
+  g = G.toggleRunning(g, 13); g = G.toggleRunning(g, 11);  // 9 -> 16 jump
+  g = G.setPastTeamFouls(g, 4, 2);                    // 9 team fouls vs 7 player fouls
+  g = G.togglePlayedIn(g, 'us', '50', 4);             // #50 scored in the 5th but not marked
+  g = G.addPastMark(g, 'us', '10', 0, 2);             // not on the roster (e.g. removed after entering marks)
+  const texts = G.pastChecks(g).map(c => c.text).join('\n');
+  assert.match(texts, /running score ends at 28, but the player marks add up to 33/);
+  assert.match(texts, /#10 isn't on the roster, but their points still count/);
+  assert.match(texts, /jumps from 9 to 16/);
+  assert.match(texts, /Team fouls add up to 9, but the players have 7 fouls/);
+  assert.match(texts, /#50 has marks but no periods played/);
+  assert.equal(G.score(g, 'us'), 33, 'nothing was fixed');
+});
+
+test('past game: fouls are counts without a period; technicals count toward team fouls in the check', () => {
+  let g = norup();
+  g = G.setFoulCount(g, 'us', '3', 'foul', 5);
+  g = G.setFoulCount(g, 'us', '3', 'foul', 2);
+  assert.equal(G.lineFor(g, 'us', '3').fouls, 2);
+  g = G.setFoulCount(g, 'us', '3', 'foul', 9);
+  assert.equal(G.lineFor(g, 'us', '3').fouls, 5, 'capped at 5');
+  g = G.setFoulCount(g, 'us', '3', 'foul', 3);
+  g = G.setFoulCount(g, 'us', '4', 'tech', 1);
+  assert.match(G.pastChecks(g).map(c => c.text).join('\n'), /players have 8 fouls \(personal and technical\)/);
+});
+
+test('past game: remove last undoes the newest mark in that box only', () => {
+  let g = norup();
+  g = G.removeLastPastMark(g, 'us', '14', 3);
+  assert.deepEqual(G.lineFor(g, 'us', '14'), { ...G.lineFor(norup(), 'us', '14'), fta: 1, ftPct: 1 }, 'the missed free throw (entered last) is gone');
+});
+
+test('past game: saved record keeps running score and team fouls; numbers only', () => {
+  const g = norup();
+  const r = G.toSheetRecord(g);
+  assert.deepEqual(r.past, { running: g.past!.running, teamFouls: [3, 2, 1, 1, 0, 0] });
+  assert.deepEqual(r.rosters.them, []);
+  const parsed = G.parseSheetRecord(JSON.parse(JSON.stringify({ ...r, past: { running: [5, 2, 2, 'x', -1], teamFouls: [1, 'two', 3], scorer: 'Ben' } })))!;
+  assert.deepEqual(parsed.past, { running: [2, 5], teamFouls: [1, 3, 0, 0, 0, 0] }, 'cleaned: whole numbers only');
+  const back = G.fromSheetRecord(G.parseSheetRecord(JSON.parse(JSON.stringify(r)))!, { id: 'x', date: g.date, site: g.site });
+  assert.deepEqual(runningTotals(back, 'us'), g.past!.running);
+  assert.equal(G.teamFouls(back, 'us', 0), 3);
+  assert.equal(G.score(back, 'us'), 31);
+  const names = { ...g, rosters: { ...g.rosters, us: g.rosters.us.map(x => ({ ...x, name: 'Someone' })) } };
+  assert.doesNotMatch(JSON.stringify(G.toSheetRecord(names)), /Someone/);
+});
+
+test('live games are unchanged: team fouls still come from player fouls', () => {
+  let g = G.newGame('l', new Date('2026-12-02T18:00:00'));
+  g = G.setRoster(g, 'us', [{ jersey: '5', name: '' }]);
+  g = G.addFoul(g, 'us', '5');
+  assert.equal(G.teamFouls(g, 'us', 0), 1);
+  assert.equal(G.toDraft(g).oppPeriods?.points.length, 5);
+});
