@@ -148,7 +148,7 @@ function Dashboard({ liveId }: { liveId?: string }) {
           <p className="num mt-1 text-sm text-zinc-700">
             {shortDate(live.date)} · {live.usName || 'Our team'} {toDraft(live).ourScore}–{toDraft(live).oppScore} {live.themName || 'Opponent'}.
             {ourTeam?.link && ourTeam.link.teamId === teamId ? <> {ourTeam.name}'s games go to the team and season chosen below (same as last time).</> : <> Choose the team and season below{live.ourTeam ? ` for ${live.ourTeam.name}` : ''}; next time it will be picked for you.</>}
-            {' '}Review, then save. Only jersey numbers are sent.
+            {' '}Review, then save. Players are sent as jersey numbers only; coach, scorer and timer names go with the scoresheets.
           </p>
           <button type="button" disabled={!season} onClick={() => season && setView({ kind: 'game', seasonId: season.id, draft: toDraft(live) })}
             className="mt-3 rounded-lg bg-accent px-4 py-2 font-semibold text-white disabled:opacity-40">Review and save to {team?.name ?? '…'}{season ? ` (${season.label})` : ''}</button>

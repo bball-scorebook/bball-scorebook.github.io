@@ -75,7 +75,7 @@ function GameList() {
       <h1 className="text-2xl font-bold tracking-tight">Live scoring</h1>
       <p className="mt-2 text-sm text-zinc-600">
         Games are saved on this laptop after every click and work without internet. Player names stay on this laptop;
-        submitting sends jersey numbers only.
+        submitting sends players as jersey numbers only (plus the coach, scorer and timer names, if typed).
       </p>
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button type="button" onClick={() => {
@@ -227,7 +227,7 @@ function Setup({ g, onDone, onChange }: { g: LiveGame; onDone: () => void; onCha
           <input value={g.scorer ?? ''} maxLength={40} onChange={e => onChange({ ...g, scorer: e.target.value })} className="w-full rounded-md border border-zinc-300 px-2 py-1.5" /></label>
         <label className="text-sm"><span className="mb-1 block text-zinc-600">Timer</span>
           <input value={g.timer ?? ''} maxLength={40} onChange={e => onChange({ ...g, timer: e.target.value })} className="w-full rounded-md border border-zinc-300 px-2 py-1.5" /></label>
-        <p className="text-xs text-zinc-500 sm:col-span-4">Optional. These go on the printed scoresheets only and stay on this laptop.</p>
+        <p className="text-xs text-zinc-500 sm:col-span-4">Optional. These go on the printed scoresheets, including the ones downloaded from the website after you submit.</p>
       </div>
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         {(['us', 'them'] as const).map(side => (

@@ -118,6 +118,14 @@ test('a saved game record may hold jersey numbers only', async () => {
   await insert(ok);
   await assert.rejects(insert({ ...ok, rosters: { us: [{ jersey: '12', name: 'Maya' }], them: [] } }), /sheet_jersey_numbers_only/);
   await assert.rejects(insert({ ...ok, coaches: { us: 'Coach R' } }), /sheet_jersey_numbers_only/);
+  // Adults typed in live setup may be saved under staff; nothing else may hide there.
+  await insert({ ...ok, staff: { coaches: { us: 'Coach R', them: 'Coach P' }, scorer: 'Sam', timer: 'Lee' } });
+  await insert({ ...ok, staff: { scorer: 'Sam' } });
+  await assert.rejects(insert({ ...ok, staff: { players: ['Maya'] } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...ok, staff: { coaches: { us: 'Coach R', assistant: 'Maya' } } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...ok, staff: { scorer: ['Maya', 'Ava'] } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...ok, staff: { timer: 'x'.repeat(61) } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...ok, staff: 'Coach R' }), /sheet_jersey_numbers_only/);
   await assert.rejects(insert({ ...ok, marks: [{ id: 1, side: 'us', period: 0, kind: 'fg', jersey: '12', value: 2, player: 'Maya' }] }), /sheet_jersey_numbers_only/);
   await insert({ ...ok, letters: { us: 'N', them: 'EV' } });
   await assert.rejects(insert({ ...ok, letters: { us: 'Norup', them: 'E' } }), /sheet_jersey_numbers_only/);

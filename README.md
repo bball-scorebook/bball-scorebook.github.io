@@ -58,7 +58,9 @@ foul sends the other team to the line for two shots.
   with alerts for the 5th team foul, 4 and 5 personal fouls, and the last time-out;
 - works offline after one online visit (`public/sw.js`); every click is saved on
   the laptop (`src/live/storage.ts`). **Submit** opens the usual review screen and
-  sends jersey numbers only; names never leave the laptop.
+  sends players as jersey numbers only; player names never leave the laptop. The
+  coach, scorer and timer names typed in setup (adults) go with the saved sheet, so
+  the website's scoresheets show them too.
 
 - **Possession:** before the game the panel reads TIP-OFF; clicking the team that
   won sets the possession arrow (beside the scoreboard) toward the other team.
@@ -103,8 +105,8 @@ foul sends the other team to the line for two shots.
   time-outs show only the time.
 - **Scoresheets (PDF):** both teams' pages drawn in the printed layout and filled
   in (`src/export/sheetPdf.ts`), with or without player names. Works offline.
-- **Saved record:** submitting also saves the full click record with jersey numbers
-  only (`SheetRecord` in `src/live/game.ts`, the `sheet` column), so coach pages
+- **Saved record:** submitting also saves the full click record with players by jersey
+  number only, plus any coach, scorer and timer names (`staff`) (`SheetRecord` in `src/live/game.ts`, the `sheet` column), so coach pages
   offer the same filled-in sheets ("Sheets" in the Team tab's game list).
 
 - **Game page:** every saved game has a public page, `/game/<id>` (the long
@@ -164,7 +166,8 @@ Without it, the site still shows the two sample teams.
 ## Backend
 
 - `supabase/scorebook_setup.sql`: the `scorebook` schema (public read, editor-only
-  write, no name fields allowed), tested against local Postgres in `tests/database.test.ts`.
+  write, no player-name fields allowed; only the `staff` part of the sheet may hold
+  coach, scorer and timer names), tested against local Postgres in `tests/database.test.ts`.
 - `supabase/functions/scorebook-scan/`: reads one page photo with OpenAI vision.
   Only editors may call it. The shared request/response shape and the mapping from
   a scan to a draft game are in `src/scan/`.

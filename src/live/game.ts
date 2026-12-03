@@ -643,8 +643,9 @@ export function setRoster(g: LiveGame, side: Side, roster: RosterEntry[]): LiveG
 
 /**
  * The full click record saved with a submitted game, so coach pages can draw
- * the filled-in sheets. Jersey numbers only: no player, coach, scorer or timer
- * names. Version 1.
+ * the filled-in sheets. Players by jersey number only, never by name. The adults
+ * typed in live setup (each team's coach, the scorer, the timer) are kept in
+ * `staff` so the website's sheets match the laptop's. Version 1.
  */
 export interface SheetRecord {
   version: 1;
@@ -659,6 +660,24 @@ export interface SheetRecord {
    * written; for a points-only sheet, each player's total points instead.
    */
   past?: { running: number[]; teamFouls: number[]; points?: { jersey: string; points: number }[] };
+  /** Adults only, as typed in live setup: each team's coach, the scorer and the timer. Left out when all blank. */
+  staff?: Staff;
+}
+
+export interface Staff { coaches?: Partial<Record<Side, string>>; scorer?: string; timer?: string }
+
+const STAFF_MAX = 60;
+
+/** The coach, scorer and timer names worth saving with a submitted sheet (trimmed; blanks dropped). */
+export function staffOf(g: Pick<LiveGame, 'coaches' | 'scorer' | 'timer'>): Staff | undefined {
+  const clean = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, STAFF_MAX) : '');
+  const us = clean(g.coaches?.us), them = clean(g.coaches?.them), scorer = clean(g.scorer), timer = clean(g.timer);
+  const staff: Staff = {
+    ...(us || them ? { coaches: { ...(us ? { us } : {}), ...(them ? { them } : {}) } } : {}),
+    ...(scorer ? { scorer } : {}),
+    ...(timer ? { timer } : {}),
+  };
+  return Object.keys(staff).length ? staff : undefined;
 }
 
 export function toSheetRecord(g: LiveGame): SheetRecord {
@@ -672,6 +691,7 @@ export function toSheetRecord(g: LiveGame): SheetRecord {
     letters: teamLetters(g),
     ...(isPointsOnlySheet(g) ? { past: { running: [], teamFouls: [0, 0, 0, 0, 0, 0], points: pointsOnlyEntries(g) } }
       : g.past ? { past: { running: [...g.past.running], teamFouls: [...g.past.teamFouls] } } : {}),
+    ...(staffOf(g) ? { staff: staffOf(g) } : {}),
   };
 }
 
@@ -707,6 +727,8 @@ export function parseSheetRecord(v: unknown): SheetRecord | undefined {
       }
     }
   }
+  const st = isObj(v.staff) ? v.staff : {};
+  const staff = staffOf({ coaches: isObj(st.coaches) ? st.coaches as Record<Side, string> : undefined, scorer: st.scorer as string, timer: st.timer as string });
   return {
     version: 1,
     usName: typeof v.usName === 'string' ? v.usName.slice(0, 80) : '',
@@ -715,6 +737,7 @@ export function parseSheetRecord(v: unknown): SheetRecord | undefined {
     marks,
     ...(validLetters(v.letters) ? { letters: { us: v.letters.us, them: v.letters.them } } : {}),
     ...(isObj(v.past) ? { past: parsePast(v.past) } : {}),
+    ...(staff ? { staff } : {}),
   };
 }
 
@@ -740,13 +763,16 @@ const validLetters = (v: unknown): v is Record<Side, string> =>
   isObj(v) && typeof v.us === 'string' && typeof v.them === 'string'
   && /^[A-Z0-9]{1,2}$/.test(v.us) && /^[A-Z0-9]{1,2}$/.test(v.them) && v.us !== v.them;
 
-/** Rebuild a game for drawing its sheets (no names). `oppScore` fills in a past game's opponent, who has no page of their own. */
+/** Rebuild a game for drawing its sheets (no player names; coach, scorer and timer if saved). `oppScore` fills in a past game's opponent, who has no page of their own. */
 export function fromSheetRecord(r: SheetRecord, meta: { id: string; date: string; site: 'home' | 'away'; oppScore?: number }): LiveGame {
   return {
     id: meta.id, createdAt: '', date: meta.date, site: meta.site, usName: r.usName, themName: r.themName,
     rosters: { us: r.rosters.us.map(x => ({ jersey: x.jersey, name: '' })), them: r.rosters.them.map(x => ({ jersey: x.jersey, name: '' })) },
     period: 0, marks: r.marks, nextId: r.marks.reduce((n, m) => Math.max(n, m.id + 1), 1),
     ...(r.letters ? { letters: r.letters } : {}),
+    ...(r.staff?.coaches ? { coaches: { us: r.staff.coaches.us ?? '', them: r.staff.coaches.them ?? '' } } : {}),
+    ...(r.staff?.scorer ? { scorer: r.staff.scorer } : {}),
+    ...(r.staff?.timer ? { timer: r.staff.timer } : {}),
     // A past game's PDF is our page only; the opponent's final score goes in its header.
     ...(r.past ? { past: {
       running: r.past.running, teamFouls: r.past.teamFouls, opp: { score: meta.oppScore ?? 0, totals: null },

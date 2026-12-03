@@ -2,7 +2,7 @@
 
 Read README.md first. Rules for any change:
 
-- **No names, ever, on the website or in the database.** Players are stored and shown only by jersey number. Names typed for live scoring (players, coaches, scorer, timer) stay on the laptop and may appear only in a PDF made there. The saved `sheet` record holds jersey numbers only; the database enforces it.
+- **No player names, ever, on the website or in the database.** Players are stored and shown only by jersey number. Player names typed for live scoring stay on the laptop and may appear only in a PDF made there. The adults typed in live setup (each team's coach, the scorer, the timer) are the one exception (Ben, 2026-12-03): they are saved in the sheet record's `staff` part and appear on the website's scoresheet PDFs. The database enforces both.
 - **Opponents:** season stats use opponent team totals. Individual opponent players may appear only by jersey number (filled-in sheets, a game page's box score); never by name.
 - **Keep `src/stats/` pure.** No React, browser, network or database code there; every calculation in it has a test in `tests/`.
 - **Scoresheet checks flag, never fix.** `checkGame` reports problems for a person to correct; it must not change data.

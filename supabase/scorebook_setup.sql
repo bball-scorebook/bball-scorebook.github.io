@@ -138,7 +138,20 @@ set search_path = ''
 as $$
   select s is null or (
     jsonb_typeof(s) = 'object'
-    and not exists (select 1 from jsonb_object_keys(s) k where k not in ('version', 'usName', 'themName', 'rosters', 'marks', 'letters', 'past'))
+    and not exists (select 1 from jsonb_object_keys(s) k where k not in ('version', 'usName', 'themName', 'rosters', 'marks', 'letters', 'past', 'staff'))
+    -- Adults typed in live setup (coaches, scorer, timer) may be saved; players never are.
+    and (s->'staff' is null or (
+      jsonb_typeof(s->'staff') = 'object'
+      and not exists (select 1 from jsonb_object_keys(s->'staff') k where k not in ('coaches', 'scorer', 'timer'))
+      and not exists (
+        select 1 from jsonb_each(s->'staff') as st(key, val)
+        where st.key <> 'coaches' and (jsonb_typeof(st.val) <> 'string' or length(st.val #>> '{}') > 60))
+      and (s->'staff'->'coaches' is null or (
+        jsonb_typeof(s->'staff'->'coaches') = 'object'
+        and not exists (select 1 from jsonb_object_keys(s->'staff'->'coaches') k where k not in ('us', 'them'))
+        and not exists (
+          select 1 from jsonb_each(s->'staff'->'coaches') as c(key, val)
+          where jsonb_typeof(c.val) <> 'string' or length(c.val #>> '{}') > 60)))))
     and (s->'past' is null or (
       jsonb_typeof(s->'past') = 'object'
       and not exists (select 1 from jsonb_object_keys(s->'past') k where k not in ('running', 'teamFouls', 'points'))

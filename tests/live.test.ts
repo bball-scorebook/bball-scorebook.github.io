@@ -218,18 +218,26 @@ test('time-outs: four in regulation, the shaded 5th only in overtime', () => {
 
 import { fromSheetRecord, parseSheetRecord, toSheetRecord } from '../src/live/game.ts';
 
-test('saved record: no names, survives the round trip, and junk is dropped', () => {
-  let g: LiveGame = { ...start(), coaches: { us: 'Coach R', them: 'Coach P' }, scorer: 'Sam', timer: 'Lee' };
+test('saved record: no player names, coach/scorer/timer kept, survives the round trip, and junk is dropped', () => {
+  let g: LiveGame = { ...start(), coaches: { us: ' Coach R ', them: 'Coach P' }, scorer: 'Sam', timer: 'Lee' };
   g = recordTip(g, 'us');
   g = addFieldGoal(g, 'us', '12');
   g = addFreeThrow(g, 'them', '10');
   const rec = toSheetRecord(g);
   const json = JSON.stringify(rec);
-  for (const n of ['Maya', 'Ava', 'Coach R', 'Sam', 'Lee']) assert.equal(json.includes(n), false, `${n} must not be saved`);
+  for (const n of ['Maya', 'Ava']) assert.equal(json.includes(n), false, `${n} must not be saved`);
+  assert.deepEqual(rec.staff, { coaches: { us: 'Coach R', them: 'Coach P' }, scorer: 'Sam', timer: 'Lee' });
   assert.deepEqual(parseSheetRecord(JSON.parse(json)), rec);
   const back = fromSheetRecord(rec, { id: 'x', date: g.date, site: g.site });
   assert.equal(score(back, 'us'), 2);
   assert.equal(back.rosters.us[0].name, '');
+  assert.deepEqual(back.coaches, { us: 'Coach R', them: 'Coach P' });
+  assert.equal(back.scorer, 'Sam');
+  assert.equal(back.timer, 'Lee');
+  // Blank staff fields are left out entirely; junk staff values are dropped.
+  assert.equal(toSheetRecord({ ...g, coaches: { us: ' ', them: '' }, scorer: '', timer: undefined }).staff, undefined);
+  assert.deepEqual(toSheetRecord({ ...g, coaches: { us: '', them: 'Coach P' }, scorer: '', timer: '' }).staff, { coaches: { them: 'Coach P' } });
+  assert.deepEqual(parseSheetRecord({ ...rec, staff: { scorer: 7, timer: 'x'.repeat(80), coaches: 'Coach R', player: 'Maya' } })?.staff, { timer: 'x'.repeat(60) });
   assert.deepEqual(toDraft(g).sheet, rec);
 
   const junk = parseSheetRecord({ version: 1, usName: 'A', themName: 'B', rosters: { us: [{ jersey: '12', name: 'X' }, { jersey: 'abc' }], them: 'no' },
