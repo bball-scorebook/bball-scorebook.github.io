@@ -1,4 +1,4 @@
-import type { LiveGame, OurTeam } from './game.ts';
+import { upgradePast, type LiveGame, type OurTeam } from './game.ts';
 
 /**
  * Live games are saved on this laptop only (browser localStorage), after every
@@ -22,7 +22,7 @@ export function listGames(): LiveGame[] {
 export function loadGame(id: string): LiveGame | null {
   try {
     const g = JSON.parse(localStorage.getItem(key(id)) ?? 'null');
-    return g && typeof g === 'object' && Array.isArray(g.marks) ? (g as LiveGame) : null;
+    return g && typeof g === 'object' && Array.isArray(g.marks) ? upgradePast(g as LiveGame) : null;
   } catch { return null; }
 }
 

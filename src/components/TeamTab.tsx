@@ -15,19 +15,29 @@ function Card({ label, value, note }: { label: string; value: string; note?: str
   );
 }
 
+/** Says which games the shooting and foul numbers come from when some sheets didn't keep them. */
+export function KeptNote({ shooting, fouls, games, className = 'mt-2 text-xs text-zinc-500' }: { shooting: number; fouls: number; games: number; className?: string }) {
+  if (shooting >= games && fouls >= games) return null;
+  const of = (k: number) => `${k} of ${games} games`;
+  const text = shooting === fouls
+    ? `Shooting and fouls come from ${of(shooting)}; the other sheets didn't keep them.`
+    : [shooting < games ? `Shooting comes from ${of(shooting)}.` : '', fouls < games ? `Fouls come from ${of(fouls)}.` : ''].filter(Boolean).join(' ') + " The other sheets didn't keep them.";
+  return <p className={className}>{text} Points use every game.</p>;
+}
+
 export function TeamTab({ team, season, summary }: { team: Pick<Team, 'slug' | 'sample' | 'name'>; season: Season; summary: TeamSummary }) {
   const t = summary.team;
   const n = t.games;
-  // Shooting and fouls per game: only games with our full player detail (points-only sheets kept none).
-  const dn = summary.ourDetailGames;
+  // Shooting and fouls per game: only the games whose sheet kept them.
+  const sn = summary.ourShootingGames, fn = summary.ourFoulGames;
   const rows: [string, number, string][] = [
     ['Points', t.points, per(t.points, n)],
-    ['2-point field goals', t.fg2, per(t.fg2, dn)],
-    ['3-point field goals', t.fg3, per(t.fg3, dn)],
-    ['Free throws made', t.ftm, per(t.ftm, dn)],
-    ['Free throws attempted', t.fta, per(t.fta, dn)],
-    ['Personal fouls', t.fouls, per(t.fouls, dn)],
-    ['Technical fouls', t.techs, per(t.techs, dn)],
+    ['2-point field goals', t.fg2, per(t.fg2, sn)],
+    ['3-point field goals', t.fg3, per(t.fg3, sn)],
+    ['Free throws made', t.ftm, per(t.ftm, sn)],
+    ['Free throws attempted', t.fta, per(t.fta, sn)],
+    ['Personal fouls', t.fouls, per(t.fouls, fn)],
+    ['Technical fouls', t.techs, per(t.techs, fn)],
   ];
   return (
     <section className="space-y-6">
@@ -54,7 +64,7 @@ export function TeamTab({ team, season, summary }: { team: Pick<Team, 'slug' | '
               </tbody>
             </table>
           </div>
-          {dn < n && <p className="mt-2 text-xs text-zinc-500">Shooting and fouls come from {dn} of {n} games; the rest kept total points only. Points use every game.</p>}
+          <KeptNote shooting={sn} fouls={fn} games={n} />
         </div>
 
         <div>

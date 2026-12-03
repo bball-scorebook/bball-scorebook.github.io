@@ -30,7 +30,7 @@ const value = (p: PlayerTotals, k: Key): number => {
   return v === null ? -1 : v;
 };
 
-export function PlayersTab({ players, games, pointsOnlyGames = 0, onPlayer }: { players: PlayerTotals[]; games: number; pointsOnlyGames?: number; onPlayer: (p: PlayerTotals) => void }) {
+export function PlayersTab({ players, games, missing = { totalsOnly: 0, noShooting: 0, noFouls: 0 }, onPlayer }: { players: PlayerTotals[]; games: number; missing?: { totalsOnly: number; noShooting: number; noFouls: number }; onPlayer: (p: PlayerTotals) => void }) {
   const [sort, setSort] = useState<{ key: Key; desc: boolean }>({ key: 'points', desc: true });
 
   const rows = useMemo(() => [...players].sort((a, b) => {
@@ -47,10 +47,10 @@ export function PlayersTab({ players, games, pointsOnlyGames = 0, onPlayer }: { 
       <p className="mb-3 text-sm text-zinc-600">
         Season totals through {games} {games === 1 ? 'game' : 'games'}. Tap a column to sort, or a player for their game-by-game log.
       </p>
-      {pointsOnlyGames > 0 && (
+      {missing.totalsOnly > 0 && (
         <p className="mb-3 rounded-lg bg-zinc-100 px-3 py-2 text-sm text-zinc-700">
-          {pointsOnlyGames === 1 ? '1 game has' : `${pointsOnlyGames} games have`} total points only (the scorekeeper kept nothing else).
-          {pointsOnlyGames === 1 ? ' It counts' : ' They count'} in PTS, PPG and GP, but not in periods, per-period rates, fouls or shooting.
+          {missing.totalsOnly === 1 ? '1 game was' : `${missing.totalsOnly} games were`} copied from a paper sheet with player totals only.
+          {' '}{missing.totalsOnly === 1 ? 'It counts' : 'They count'} in PTS, PPG and GP, and in shooting and fouls when the sheet kept them, but never in periods or per-period rates.
         </p>
       )}
       <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">

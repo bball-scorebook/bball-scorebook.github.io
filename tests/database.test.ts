@@ -156,3 +156,31 @@ test('points-only games: a points key in player lines and a {jersey, points} lis
   await assert.rejects(insert([line], { ...sheet, past: { ...sheet.past, points: [{ jersey: '12', points: 'nine' }] } }), /sheet_jersey_numbers_only/);
   await assert.rejects(insert([line], { ...sheet, past: { ...sheet.past, points: 'Maya 9' } }), /sheet_jersey_numbers_only/);
 });
+
+test('player-totals games: a kept flag in player lines and a {kept, players} list in the record', async () => {
+  const db = await supabaseLike();
+  await db.exec(await setupSql());
+  const team = await db.query<{ id: string }>(teamInsert);
+  const season = await db.query<{ id: string }>("insert into scorebook.seasons (team_id, label) values ($1, 's') returning id", [team.rows[0].id]);
+  const insert = (players: unknown, sheet: unknown) => db.query(
+    `insert into scorebook.games (season_id, played_on, opponent, site, our_score, opp_score, players, sheet)
+     values ($1, '2027-01-08', 'X', 'away', 9, 4, $2, $3)`,
+    [season.rows[0].id, JSON.stringify(players), JSON.stringify(sheet)]);
+  const kept = { shooting: true, fouls: true };
+  const line = { jersey: '12', periods: 0, fouls: 2, techs: 0, fg2: 3, fg3: 1, fta: 0, ftm: 0, kept };
+  const totals = { kept, players: [{ jersey: '12', fg2: 3, fg3: 1, fta: 0, ftm: 0, fouls: 2, techs: 0 }] };
+  const sheet = { version: 1, usName: 'Norup', themName: 'X', rosters: { us: [{ jersey: '12' }], them: [] }, marks: [],
+    past: { running: [], teamFouls: [0, 0, 0, 0, 0, 0], totals } };
+  await insert([line], sheet);
+  await insert([{ ...line, kept: { shooting: false, fouls: false }, points: 9 }], { ...sheet, past: { ...sheet.past, totals: { kept: { shooting: false, fouls: false }, players: [{ jersey: '12', points: 9 }] } } });
+  await assert.rejects(insert([{ ...line, kept: { shooting: true, fouls: true, name: 'Maya' } }], sheet), /jersey_numbers_only/);
+  await assert.rejects(insert([{ ...line, kept: { shooting: 'Maya', fouls: true } }], sheet), /jersey_numbers_only/);
+  await assert.rejects(insert([{ ...line, kept: 'Maya' }], sheet), /jersey_numbers_only/);
+  const withTotals = (t: unknown) => ({ ...sheet, past: { ...sheet.past, totals: t } });
+  await assert.rejects(insert([line], withTotals({ ...totals, players: [{ jersey: '12', fg2: 3, name: 'Maya' }] })), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert([line], withTotals({ ...totals, players: [{ jersey: 'Maya', fg2: 3 }] })), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert([line], withTotals({ ...totals, players: [{ jersey: '12', fg2: 'Maya' }] })), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert([line], withTotals({ ...totals, kept: { shooting: true, fouls: true, coach: 'Maya' } })), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert([line], withTotals({ ...totals, note: 'Maya' })), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert([line], withTotals('Maya')), /sheet_jersey_numbers_only/);
+});

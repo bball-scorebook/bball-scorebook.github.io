@@ -33,18 +33,42 @@ export interface PlayerLine {
   readonly fta: number;
   readonly ftm: number;
   /**
-   * Points only: the sheet kept just this player's total points (e.g. an away
-   * scorekeeper's tally). When set, it is the player's points; periods, fouls
-   * and the shooting counts are unknown and stay 0, so the per-period rates,
-   * shooting and foul numbers leave this game out rather than count it as zeros.
+   * A player's total points when the sheet didn't keep 2s, 3s and free throws
+   * (e.g. an away scorekeeper's tally). Set only when shooting wasn't kept;
+   * otherwise points are 2s, 3s and free throws made.
    */
   readonly points?: number;
+  /**
+   * Totals-only sheets (a past game copied from paper with player totals but
+   * nothing by period): which stats the sheet kept beyond total points. Periods
+   * played are never kept on such a sheet. A stat that wasn't kept stays 0 and
+   * the season numbers leave this game out of it rather than count zeros.
+   * Absent on a full sheet. (Older points-only lines have `points` and no `kept`:
+   * they kept neither.)
+   */
+  readonly kept?: Kept;
 }
 
-/** True for a player line that recorded total points only. */
-export const isPointsOnly = (l: Pick<PlayerLine, 'points'>): boolean => l.points !== undefined;
+/** What a totals-only sheet kept beyond each player's total points. */
+export interface Kept {
+  /** 2s, 3s, free throws attempted and made. */
+  readonly shooting: boolean;
+  /** Personal fouls and technicals. */
+  readonly fouls: boolean;
+}
 
-/** An opponent's team totals for one game (from their facing page). */
+/** True for a line from a totals-only sheet (no periods played, nothing by period). */
+export const isTotalsOnly = (l: Pick<PlayerLine, 'points' | 'kept'>): boolean => l.kept !== undefined || l.points !== undefined;
+
+/** True when the line's 2s, 3s and free throws are known. */
+export const keptShooting = (l: Pick<PlayerLine, 'points' | 'kept'>): boolean => (l.kept ? l.kept.shooting : l.points === undefined);
+
+/** True when the line's personal fouls and technicals are known. */
+export const keptFouls = (l: Pick<PlayerLine, 'points' | 'kept'>): boolean => (l.kept ? l.kept.fouls : l.points === undefined);
+
+/** True when the line's periods played are known (full sheets; 0 still means not recorded on older-book scans). */
+export const keptPeriods = (l: Pick<PlayerLine, 'points' | 'kept'>): boolean => !isTotalsOnly(l);
+
 export interface TeamTotals {
   readonly fg2: number;
   readonly fg3: number;

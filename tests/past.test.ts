@@ -136,39 +136,81 @@ test('scoresheet check: technicals count toward the team-foul comparison', () =>
   assert.deepEqual(checkGame(game).filter(i => /Team-foul boxes/.test(i.message)), [], '8 team fouls = 7 personal + 1 technical');
 });
 
-test('points-only past game: totals only, no periods, and a record that rebuilds the same page', () => {
-  let g = G.newPastGame('po', new Date('2026-12-02T18:00:00'));
+test('player-totals past game: kept stats only, no periods, and a record that rebuilds the same page', () => {
+  let g = G.newPastGame('pt', new Date('2026-12-02T18:00:00'));
   g = { ...g, date: '2026-11-25', site: 'away', usName: 'Norup', themName: 'Eastview' };
   g = G.setRoster(g, 'us', ['2', '14', '23', '50'].map(jersey => ({ jersey, name: 'Name stays here' })));
   g = G.addPastMark(g, 'us', '14', 0, 2); // typed in full mode first: kept on the laptop, not submitted
-  g = G.setPastMode(g, 'points');
-  g = G.setPastPoints(g, '14', 12);
-  g = G.setPastPoints(g, '23', 7);
-  g = G.setPastPoints(g, '2', 0);
-  g = G.setPastPoints(g, '50', 4);
-  g = G.setPastPoints(g, '50', null);
+  g = G.setPastMode(g, 'totals');
+  assert.deepEqual(G.sheetKept(g), { shooting: false, fouls: false }, 'nothing beyond points until ticked');
+  g = G.setPastKept(g, { shooting: true, fouls: true });
+  g = G.setPastTotal(g, '14', 'fg2', 4);
+  g = G.setPastTotal(g, '14', 'fg3', 1);
+  g = G.setPastTotal(g, '14', 'fta', 3);
+  g = G.setPastTotal(g, '14', 'ftm', 2);
+  g = G.setPastTotal(g, '14', 'fouls', 3);
+  g = G.setPastTotal(g, '23', 'fg2', 2);
+  g = G.setPastTotal(g, '23', 'techs', 1);
+  g = G.setPastTotal(g, '23', 'fouls', 9); // clamped to 5
+  g = G.setPastPlayed(g, '50', false);
   g = G.setPastOpponent(g, { score: 16, totals: null });
-  assert.equal(G.score(g, 'us'), 19);
+  assert.equal(G.score(g, 'us'), 13 + 4);
   assert.ok(G.pastChecks(g).some(c => c.text.includes('full sheet')), 'flags the unused full-sheet marks');
+  assert.ok(G.pastChecks(g).some(c => c.text.includes('#23')), 'flags 5 fouls');
   const d = G.toDraft(g);
-  assert.deepEqual(d.players.map(l => [l.jersey, l.points, l.periods, l.fg2]), [['2', 0, 0, 0], ['14', 12, 0, 0], ['23', 7, 0, 0]]);
+  const both = { shooting: true, fouls: true };
+  assert.deepEqual(d.players, [
+    { jersey: '2', periods: 0, fouls: 0, techs: 0, fg2: 0, fg3: 0, fta: 0, ftm: 0, kept: both },
+    { jersey: '14', periods: 0, fouls: 3, techs: 0, fg2: 4, fg3: 1, fta: 3, ftm: 2, kept: both },
+    { jersey: '23', periods: 0, fouls: 5, techs: 1, fg2: 2, fg3: 0, fta: 0, ftm: 0, kept: both },
+  ], 'everyone played except #50; no points key when shooting is kept');
   assert.equal(d.ourPeriods, null);
   assert.equal(d.oppPeriods, null);
-  assert.equal(d.ourScore, 19);
-  const game = draftToGame(d);
-  assert.deepEqual(checkGame({ id: 'x', ...game }), []);
-  // Saved record: jersey numbers and points only, no marks.
+  assert.equal(d.ourScore, 17);
+  assert.deepEqual(checkGame({ id: 'x', ...draftToGame(d) }).filter(i => i.level === 'error'), []);
+  // Saved record: jersey numbers and the kept totals only, no marks.
   const rec = d.sheet!;
   assert.deepEqual(rec.marks, []);
-  assert.deepEqual(rec.past?.points, [{ jersey: '2', points: 0 }, { jersey: '14', points: 12 }, { jersey: '23', points: 7 }]);
+  assert.deepEqual(rec.past?.totals?.kept, both);
+  assert.deepEqual(rec.past?.totals?.players.map(p => p.jersey), ['2', '14', '23']);
   assert.ok(!JSON.stringify(rec).includes('Name stays here'));
   const back = G.fromSheetRecord(G.parseSheetRecord(JSON.parse(JSON.stringify(rec)))!, { id: 'x', date: g.date, site: g.site, oppScore: 16 });
-  assert.ok(G.isPointsOnlySheet(back));
-  assert.equal(G.score(back, 'us'), 19);
+  assert.ok(G.isTotalsSheet(back));
+  assert.equal(G.score(back, 'us'), 17);
   assert.equal(G.score(back, 'them'), 16);
-  assert.equal(G.lineFor(back, 'us', '23').points, 7);
-  assert.equal(G.lineFor(back, 'us', '2').entered, true);
-  assert.equal(G.lineFor(back, 'us', '50').entered, undefined);
+  assert.equal(G.lineFor(back, 'us', '14').points, 13);
+  assert.equal(G.lineFor(back, 'us', '14').fouls, 3);
+  assert.equal(G.lineFor(back, 'us', '2').inGame, true);
+  assert.equal(G.lineFor(back, 'us', '50').inGame, undefined);
+
+  // Unticking shooting: points are typed instead; the typed 2s stay on the laptop but aren't sent.
+  let p = G.setPastKept(g, { shooting: false, fouls: true });
+  p = G.setPastTotal(p, '14', 'points', 13);
+  const dp = G.toDraft(p);
+  assert.deepEqual(dp.players.find(l => l.jersey === '14'), { jersey: '14', periods: 0, fouls: 3, techs: 0, fg2: 0, fg3: 0, fta: 0, ftm: 0, points: 13, kept: { shooting: false, fouls: true } });
+  assert.equal(dp.ourScore, 13);
+  assert.deepEqual(dp.sheet?.past?.totals?.players.find(x => x.jersey === '14'), { jersey: '14', points: 13, fouls: 3, techs: 0 });
+  assert.equal(G.score(G.setPastKept(p, both), 'us'), 17, 'ticking it again brings the typed 2s back');
   // Switching back to the full sheet brings the marks back.
   assert.equal(G.score(G.setPastMode(g, 'full'), 'us'), 2);
+});
+
+test('older points-only games become player totals that kept nothing else', () => {
+  // A laptop game saved before player totals existed.
+  const old = { ...G.newPastGame('old', new Date('2026-12-02T18:00:00')), rosters: { us: [{ jersey: '3', name: '' }, { jersey: '4', name: '' }], them: [] } };
+  const saved = { ...old, past: { ...old.past!, mode: 'points', points: { 3: 8 } } } as unknown as G.LiveGame;
+  const g = G.upgradePast(saved);
+  assert.ok(G.isTotalsSheet(g));
+  assert.deepEqual(G.sheetKept(g), { shooting: false, fouls: false });
+  assert.equal(G.score(g, 'us'), 8);
+  assert.equal(G.lineFor(g, 'us', '4').inGame, undefined, 'no entry meant didn\'t play');
+  // A website record saved before player totals existed.
+  const rec = G.parseSheetRecord({ version: 1, usName: 'A', themName: 'B', rosters: { us: [{ jersey: '3' }, { jersey: '4' }], them: [] }, marks: [],
+    past: { running: [], teamFouls: [], points: [{ jersey: '3', points: 8 }, { jersey: 'x', points: 1 }] } })!;
+  assert.deepEqual(rec.past?.totals, { kept: { shooting: false, fouls: false }, players: [{ jersey: '3', points: 8 }] });
+  const back = G.fromSheetRecord(rec, { id: 'r', date: '2026-11-01', site: 'home' });
+  assert.equal(G.score(back, 'us'), 8);
+  // Junk in a totals record is dropped or zeroed.
+  const junk = G.parseSheetRecord({ ...rec, past: { running: [], teamFouls: [], totals: { kept: { shooting: 'yes', fouls: true }, players: [{ jersey: '3', points: 8, fouls: 'two', name: 'Maya' }] } } })!;
+  assert.deepEqual(junk.past?.totals, { kept: { shooting: false, fouls: true }, players: [{ jersey: '3', points: 8, fouls: 0, techs: 0 }] });
 });

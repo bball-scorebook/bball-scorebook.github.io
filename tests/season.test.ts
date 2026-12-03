@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { identify, playerTotals, teamSummary, linePoints, ftPct } from '../src/stats/season.ts';
+import { identify, playerTotals, teamSummary, linePoints, ftPct, missingStats } from '../src/stats/season.ts';
 import { checkGame } from '../src/stats/validate.ts';
 import { SAMPLE_TEAMS } from '../src/data/sample.ts';
 import type { Game, PlayerLine, Season } from '../src/stats/types.ts';
@@ -158,11 +158,44 @@ test('points-only games count in points, games and PPG but not in per-period, fo
   assert.equal(p12.pointsPerPeriod, 2, 'only the full game: 4 points in 2 periods');
   assert.equal(p12.foulsPerPeriod, 1);
   assert.equal(p12.fg2, 2);
-  assert.equal(p12.pointsOnlyGames, 1);
+  assert.equal(p12.totalsOnlyGames, 1);
   const p5 = playerTotals(season, 'single', []).find(p => p.key === '#5')!;
   assert.equal(p5.games, 2, 'a 0 entered on a points-only sheet still means the player played');
   const t = teamSummary(season);
   assert.equal(t.team.points, 17);
-  assert.equal(t.ourDetailGames, 1);
+  assert.equal(t.ourShootingGames, 1);
+  assert.equal(t.ourFoulGames, 1);
   assert.equal(t.team.games, 2);
+});
+
+test('totals-only games count each stat only where the sheet kept it, and never in periods', () => {
+  const full = game('g1', 'home', [line('12', { periods: 2, fg2: 2, fouls: 2, fta: 2, ftm: 1 })], 5);
+  const both = { shooting: true, fouls: true };
+  const kept = (j: string, o: Partial<PlayerLine>) => line(j, { periods: 0, kept: both, ...o });
+  // Shooting and fouls kept: points come from 2s, 3s and free throws.
+  const g2 = game('g2', 'away', [kept('12', { fg2: 3, fg3: 1, fta: 4, ftm: 2, fouls: 3, techs: 1 }), kept('5', {})], 11);
+  // Fouls only: points typed, shooting unknown.
+  const g3 = game('g3', 'home', [line('12', { periods: 0, points: 6, fouls: 1, kept: { shooting: false, fouls: true } })], 6);
+  const season: Season = { id: 's', label: 's', games: [full, g2, g3] };
+  assert.deepEqual(checkGame(g2), []);
+  assert.deepEqual(checkGame(g3), []);
+  const p12 = playerTotals(season, 'single', []).find(p => p.key === '#12')!;
+  assert.equal(p12.points, 5 + 11 + 6);
+  assert.equal(p12.games, 3);
+  assert.equal(p12.fg2, 2 + 3);
+  assert.equal(p12.fta, 2 + 4);
+  assert.equal(p12.ftPct, 3 / 6);
+  assert.equal(p12.fouls, 2 + 3 + 1);
+  assert.equal(p12.techs, 1);
+  assert.equal(p12.pointsPerPeriod, 2.5, 'per-period rates use only the full game');
+  assert.equal(p12.foulsPerPeriod, 1);
+  assert.equal(p12.totalsOnlyGames, 2);
+  const p5 = playerTotals(season, 'single', []).find(p => p.key === '#5')!;
+  assert.equal(p5.games, 1, 'a row with nothing but zeros still played on a totals sheet');
+  const t = teamSummary(season);
+  assert.equal(t.ourShootingGames, 2, 'g3 kept no shooting');
+  assert.equal(t.ourFoulGames, 3);
+  assert.deepEqual(missingStats(season.games), { totalsOnly: 2, noShooting: 1, noFouls: 0 });
+  const log = playerGameLog(season, '#12', 'single', []);
+  assert.deepEqual(log.map(e => e.points), [5, 11, 6]);
 });

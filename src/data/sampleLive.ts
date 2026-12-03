@@ -39,15 +39,16 @@ export function sampleLiveGame(id: string, date: string, ours: string[], opponen
 
 /**
  * An invented away game whose scorekeeper kept only each player's total points,
- * entered as a points-only past game, so the sample pages show how those look.
+ * entered as a player-totals past game that kept nothing else, so the sample pages show how those look.
  */
 export function samplePointsOnlyGame(id: string, date: string, ours: string[], opponent: string): Game {
   const points = [11, 0, 6, 4, 2, 0, 7, 3];
   let g = G.newPastGame(id, new Date(`${date}T18:00:00`));
   g = { ...g, date, site: 'away', usName: 'Sample Team', themName: opponent };
   g = G.setRoster(g, 'us', ours.map(jersey => ({ jersey, name: '' })));
-  g = G.setPastMode(g, 'points');
-  points.forEach((p, i) => { g = G.setPastPoints(g, ours[i], p); });
+  g = G.setPastMode(g, 'totals');
+  points.forEach((p, i) => { g = G.setPastTotal(g, ours[i], 'points', p); });
+  ours.slice(points.length).forEach(j => { g = G.setPastPlayed(g, j, false); });
   g = G.setPastOpponent(g, { score: 29, totals: null });
   return { id, ...draftToGame(G.toDraft(g)) };
 }

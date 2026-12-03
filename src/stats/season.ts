@@ -1,17 +1,32 @@
-import { BONUS_FOUL, isPointsOnly, type Game, type JerseyMode, type PlayerLine, type PlayerLink, type Season, type Site, type TeamTotals } from './types.ts';
+import { BONUS_FOUL, isTotalsOnly, keptFouls, keptShooting, type Game, type JerseyMode, type PlayerLine, type PlayerLink, type Season, type Site, type TeamTotals } from './types.ts';
 
-/** A line's points: the points-only total when that's all the sheet kept, otherwise 2s, 3s and free throws made. */
-export const linePoints = (l: { fg2: number; fg3: number; ftm: number; points?: number }): number =>
-  l.points !== undefined ? l.points : l.fg2 * 2 + l.fg3 * 3 + l.ftm;
+/** A line's points: 2s, 3s and free throws made, or the typed total when the sheet didn't keep shooting. */
+export const linePoints = (l: Pick<PlayerLine, 'fg2' | 'fg3' | 'ftm' | 'points' | 'kept'>): number =>
+  keptShooting(l) ? l.fg2 * 2 + l.fg3 * 3 + l.ftm : l.points ?? 0;
 
-/** Games in which our player lines kept total points only (no shooting, fouls or periods). */
-export const isPointsOnlyGame = (g: Pick<Game, 'players'>): boolean => g.players.some(isPointsOnly);
+/** Games copied from a paper sheet that kept player totals only (no periods played, nothing by period). */
+export const isTotalsOnlyGame = (g: Pick<Game, 'players'>): boolean => g.players.some(isTotalsOnly);
+
+/** Games whose sheet kept our 2s, 3s and free throws. */
+export const keptShootingGame = (g: Pick<Game, 'players'>): boolean => g.players.every(keptShooting);
+
+/** Games whose sheet kept our personal fouls and technicals. */
+export const keptFoulsGame = (g: Pick<Game, 'players'>): boolean => g.players.every(keptFouls);
+
+/** For the notes beside the stats: how many games left each stat out. */
+export function missingStats(games: readonly Game[]): { totalsOnly: number; noShooting: number; noFouls: number } {
+  return {
+    totalsOnly: games.filter(isTotalsOnlyGame).length,
+    noShooting: games.filter(g => !keptShootingGame(g)).length,
+    noFouls: games.filter(g => !keptFoulsGame(g)).length,
+  };
+}
 
 /** Free-throw percentage, or null when no free throws were attempted. */
 export const ftPct = (ftm: number, fta: number): number | null => (fta > 0 ? ftm / fta : null);
 
 const playedIn = (l: PlayerLine): boolean =>
-  isPointsOnly(l) || l.periods > 0 || l.fouls > 0 || l.techs > 0 || l.fg2 > 0 || l.fg3 > 0 || l.fta > 0;
+  isTotalsOnly(l) || l.periods > 0 || l.fouls > 0 || l.techs > 0 || l.fg2 > 0 || l.fg3 > 0 || l.fta > 0;
 
 // ---------------------------------------------------------------- player identity
 
@@ -70,8 +85,8 @@ export interface PlayerTotals {
   readonly foulsPerPeriod: number | null;
   /** Games in which the player had 4 or more personal fouls. */
   readonly foulTroubleGames: number;
-  /** Games that kept only this player's total points: in points, games and PPG, not in fouls, shooting or periods. */
-  readonly pointsOnlyGames: number;
+  /** Games from a totals-only sheet: in points, games and PPG (and shooting or fouls when kept), never in periods. */
+  readonly totalsOnlyGames: number;
 }
 
 /** Personal fouls at which a game counts as foul trouble. */
@@ -80,16 +95,16 @@ export const FOUL_TROUBLE = 4;
 export function playerTotals(season: Season, mode: JerseyMode, links: readonly PlayerLink[]): PlayerTotals[] {
   // perPeriod: points and fouls from games where periods played was recorded
   // (older-book scans leave it at 0), so per-period rates aren't inflated.
-  const acc = new Map<string, { id: PlayerIdentity; gameIds: Set<string>; trouble: number; pointsOnly: number; points: number; s: Omit<PlayerLine, 'jersey' | 'points'>; perPeriod: { points: number; fouls: number } }>();
+  const acc = new Map<string, { id: PlayerIdentity; gameIds: Set<string>; trouble: number; totalsOnly: number; points: number; s: Omit<PlayerLine, 'jersey' | 'points' | 'kept'>; perPeriod: { points: number; fouls: number } }>();
   for (const game of season.games) {
     for (const line of game.players) {
       if (!playedIn(line)) continue;
       const id = identify(line.jersey, game.site, mode, links);
-      const cur = acc.get(id.key) ?? { id, gameIds: new Set<string>(), trouble: 0, pointsOnly: 0, points: 0, s: { periods: 0, fouls: 0, techs: 0, fg2: 0, fg3: 0, fta: 0, ftm: 0 }, perPeriod: { points: 0, fouls: 0 } };
+      const cur = acc.get(id.key) ?? { id, gameIds: new Set<string>(), trouble: 0, totalsOnly: 0, points: 0, s: { periods: 0, fouls: 0, techs: 0, fg2: 0, fg3: 0, fta: 0, ftm: 0 }, perPeriod: { points: 0, fouls: 0 } };
       if (line.periods > 0) cur.perPeriod = { points: cur.perPeriod.points + linePoints(line), fouls: cur.perPeriod.fouls + line.fouls };
       cur.gameIds.add(game.id);
       cur.points += linePoints(line);
-      if (isPointsOnly(line)) cur.pointsOnly++;
+      if (isTotalsOnly(line)) cur.totalsOnly++;
       if (line.fouls >= FOUL_TROUBLE) cur.trouble++;
       cur.s = {
         periods: cur.s.periods + line.periods, fouls: cur.s.fouls + line.fouls, techs: cur.s.techs + line.techs,
@@ -98,13 +113,13 @@ export function playerTotals(season: Season, mode: JerseyMode, links: readonly P
       acc.set(id.key, cur);
     }
   }
-  return [...acc.values()].map(({ id, gameIds, trouble, pointsOnly, points, s, perPeriod }) => {
+  return [...acc.values()].map(({ id, gameIds, trouble, totalsOnly, points, s, perPeriod }) => {
     return {
       key: id.key, label: id.label, sortNumber: id.sortNumber, games: gameIds.size, ...s, points,
       ftPct: ftPct(s.ftm, s.fta), ppg: points / gameIds.size,
       pointsPerPeriod: s.periods > 0 ? perPeriod.points / s.periods : null,
       foulsPerPeriod: s.periods > 0 ? perPeriod.fouls / s.periods : null,
-      foulTroubleGames: trouble, pointsOnlyGames: pointsOnly,
+      foulTroubleGames: trouble, totalsOnlyGames: totalsOnly,
     };
   });
 }
@@ -195,8 +210,10 @@ export interface TeamSummary {
   readonly opponents: SideTotals;
   /** Games whose opponent page was scanned, which the opponent shooting and foul totals are based on. */
   readonly opponentDetailGames: number;
-  /** Games with our full player detail (not points only), which our shooting and foul averages are based on. */
-  readonly ourDetailGames: number;
+  /** Games whose sheet kept our 2s, 3s and free throws: our shooting averages are based on these. */
+  readonly ourShootingGames: number;
+  /** Games whose sheet kept our fouls: our foul averages are based on these. */
+  readonly ourFoulGames: number;
 }
 
 const emptyCounts = () => ({ fg2: 0, fg3: 0, fta: 0, ftm: 0, fouls: 0, techs: 0 });
@@ -206,18 +223,19 @@ const add = (a: ReturnType<typeof emptyCounts>, b: TeamTotals | PlayerLine) => (
 });
 
 export function teamSummary(season: Season): TeamSummary {
-  let wins = 0, losses = 0, pf = 0, pa = 0, detail = 0, ourDetail = 0;
+  let wins = 0, losses = 0, pf = 0, pa = 0, detail = 0, ourShooting = 0, ourFoul = 0;
   let us = emptyCounts(), them = emptyCounts();
   for (const g of season.games) {
     if (g.ourScore > g.oppScore) wins++; else if (g.ourScore < g.oppScore) losses++;
     pf += g.ourScore; pa += g.oppScore;
     for (const l of g.players) us = add(us, l);
-    if (!isPointsOnlyGame(g)) ourDetail++;
+    if (keptShootingGame(g)) ourShooting++;
+    if (keptFoulsGame(g)) ourFoul++;
     if (g.opponentTotals) { them = add(them, g.opponentTotals); detail++; }
   }
   const n = season.games.length;
   return {
-    wins, losses, opponentDetailGames: detail, ourDetailGames: ourDetail,
+    wins, losses, opponentDetailGames: detail, ourShootingGames: ourShooting, ourFoulGames: ourFoul,
     team: { games: n, points: pf, ...us, ftPct: ftPct(us.ftm, us.fta) },
     opponents: { games: n, points: pa, ...them, ftPct: ftPct(them.ftm, them.fta) },
   };

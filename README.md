@@ -141,13 +141,20 @@ recreates an old paper scoresheet on the laptop, for games that weren't scored l
 - Saved on the laptop like live games (`LiveGame.past`); submitting uses the same review
   screen. The saved `sheet` record carries `past: { running, teamFouls }` (whole numbers
   only; the database enforces it), so the website's Scoresheets PDF matches.
-- **Points only** ("What does the paper sheet have?"): for a sheet that kept only each
-  player's total points (e.g. an away scorekeeper's tally). One box per player; blank =
-  didn't play, 0 = played without scoring. Submitted player lines carry `points` (all
-  other counts 0) and no period numbers. Stats: these games count in PTS, PPG, GP and the
-  team's points; they stay out of periods, PTS/PER, PF/PER, fouls, shooting averages
-  (`TeamSummary.ourDetailGames`) and By Period. Coach pages show "—" for what wasn't kept.
-  The record carries `past.points: [{ jersey, points }]`; the PDF fills only TP.
+- **Player totals** ("What does the paper sheet have?"): for a sheet with each player's
+  totals but nothing reliable by period (e.g. an away scorekeeper's sheet). Checkboxes say
+  what the sheet kept beyond points: "2s, 3s and free throws" and "Personal fouls and
+  technicals". One row per roster player with a Played box (everyone is assumed to have
+  played) and a column per ticked stat; with shooting unticked, points are typed. Submitted
+  player lines carry `kept: { shooting, fouls }` (plus `points` only when shooting wasn't
+  kept), periods 0, and no period numbers. Stats (`src/stats/season.ts`): each stat counts
+  only where kept (`keptShooting`, `keptFouls`; `TeamSummary.ourShootingGames` /
+  `ourFoulGames`); these games never count in periods, PTS/PER, PF/PER or By Period. Coach
+  pages show "—" for what wasn't kept. The record carries
+  `past.totals: { kept, players: [{ jersey, ...kept numbers }] }`; the PDF fills the
+  summary columns (or just TP) and the foul boxes. Older points-only games (laptop
+  `mode: 'points'`, record `past.points`) are read as totals that kept nothing else
+  (`upgradePast`, `parsePast`).
 
 ## Filled-in PDFs
 

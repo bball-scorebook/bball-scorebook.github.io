@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { GameLogEntry, PlayerTotals } from '../stats/season.ts';
 import { result } from '../stats/season.ts';
 import { shortDate } from './format.ts';
-import { isPointsOnly } from '../stats/types.ts';
+import { isTotalsOnly, keptFouls, keptShooting } from '../stats/types.ts';
 
 const DASH = <span className="text-zinc-400" title="Not kept: this game's sheet has total points only">—</span>;
 
@@ -53,28 +53,28 @@ export function GameLogDialog({ player, log, onClose }: { player: PlayerTotals |
               </thead>
               <tbody className="divide-y divide-zinc-100">
                 {log.map(({ game, line, points }) => {
-                  const po = isPointsOnly(line);
+                  const np = isTotalsOnly(line), ns = !keptShooting(line), nf = !keptFouls(line);
                   return (
                   <tr key={game.id}>
                     <td className="px-1.5 py-2 sm:px-2">
                       <span className="block text-xs text-zinc-500 sm:inline sm:text-sm">{shortDate(game.date)} · {result(game)}</span>{' '}
                       <span>{game.site === 'away' ? '@' : 'vs.'} {game.opponent}</span>
                     </td>
-                    <td className="px-1.5 py-2 sm:px-2 text-right">{po ? DASH : line.periods}</td>
+                    <td className="px-1.5 py-2 sm:px-2 text-right">{np ? DASH : line.periods}</td>
                     <td className="bg-zinc-50 px-1.5 py-2 sm:px-2 text-right font-bold">{points}</td>
-                    <td className="px-1.5 py-2 sm:px-2 text-right">{po ? DASH : line.fg2}</td>
-                    <td className="px-1.5 py-2 sm:px-2 text-right">{po ? DASH : line.fg3}</td>
-                    <td className="px-1.5 py-2 sm:px-2 text-right whitespace-nowrap">{po ? DASH : `${line.ftm}/${line.fta}`}</td>
-                    <td className={`px-1.5 py-2 sm:px-2 text-right ${line.fouls >= 4 ? 'font-semibold text-orange-800' : ''}`}>{po ? DASH : line.fouls}</td>
-                    <td className="hidden px-1.5 py-2 text-right sm:table-cell sm:px-2">{po ? DASH : line.techs}</td>
+                    <td className="px-1.5 py-2 sm:px-2 text-right">{ns ? DASH : line.fg2}</td>
+                    <td className="px-1.5 py-2 sm:px-2 text-right">{ns ? DASH : line.fg3}</td>
+                    <td className="px-1.5 py-2 sm:px-2 text-right whitespace-nowrap">{ns ? DASH : `${line.ftm}/${line.fta}`}</td>
+                    <td className={`px-1.5 py-2 sm:px-2 text-right ${line.fouls >= 4 ? 'font-semibold text-orange-800' : ''}`}>{nf ? DASH : line.fouls}</td>
+                    <td className="hidden px-1.5 py-2 text-right sm:table-cell sm:px-2">{nf ? DASH : line.techs}</td>
                   </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-          {log.some(e => isPointsOnly(e.line)) && (
-            <p className="mt-2 text-xs text-zinc-500">— = not kept: that game's scoresheet has total points only. Those games count in points and per game, not in periods, fouls or shooting.</p>
+          {log.some(e => isTotalsOnly(e.line)) && (
+            <p className="mt-2 text-xs text-zinc-500">— = not kept: that game's paper scoresheet has player totals only. What it kept counts in the season numbers; what it didn't (always periods played) is left out, not counted as zero.</p>
           )}
         </div>
       )}

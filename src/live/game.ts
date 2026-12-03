@@ -1,4 +1,4 @@
-import type { PeriodLine, PlayerLine, TeamTotals } from '../stats/types.ts';
+import type { Kept, PeriodLine, PlayerLine, TeamTotals } from '../stats/types.ts';
 import { BONUS_FOUL, TEAM_FOUL_BOXES } from '../stats/types.ts';
 import type { Draft } from '../scan/draft.ts';
 
@@ -107,13 +107,43 @@ export interface PastSheet {
   opp: { score: number; totals: TeamTotals | null };
   /**
    * What the paper sheet kept. 'full' (the default): marks by period as above.
-   * 'points': only each player's total points (e.g. an away scorekeeper's tally),
-   * with no periods, fouls or shooting; then `points` holds them by jersey and the
-   * marks, running score and team fouls are not used.
+   * 'totals': each player's totals only, with nothing by period (no periods
+   * played, team fouls or running score); `kept` says which totals beyond points
+   * the sheet has, and `totals` holds them by jersey. Marks typed in full mode are
+   * kept on the laptop but not used. (Older laptops may hold mode 'points' with a
+   * `points` map: `upgradePast` turns that into totals with nothing kept.)
    */
-  mode?: 'full' | 'points';
-  /** Points-only sheets: each player's total points. A player with no entry didn't play (or wasn't recorded). */
-  points?: Record<string, number>;
+  mode?: 'full' | 'totals';
+  /** Totals sheets: which stats beyond total points the paper kept. */
+  kept?: Kept;
+  /** Totals sheets: each roster player's totals, by jersey. A player with no entry played and has zeros. */
+  totals?: Record<string, PastTotals>;
+}
+
+/** One player's totals on a totals sheet. Stats the sheet didn't keep are ignored. */
+export interface PastTotals {
+  /** Didn't play (everyone on the roster is assumed to have played). */
+  out?: boolean;
+  fg2?: number; fg3?: number; fta?: number; ftm?: number;
+  fouls?: number; techs?: number;
+  /** Total points, used when the sheet didn't keep 2s, 3s and free throws. */
+  points?: number;
+}
+
+export const NO_KEPT: Kept = { shooting: false, fouls: false };
+
+/**
+ * Bring a past game saved by an older version up to date: a points-only sheet
+ * (mode 'points', `points` by jersey; no entry = didn't play) becomes a totals
+ * sheet that kept nothing beyond points. Anything else is returned unchanged.
+ */
+export function upgradePast(g: LiveGame): LiveGame {
+  const old = g.past as (Omit<PastSheet, 'mode'> & { mode?: string; points?: Record<string, number> }) | undefined;
+  if (!old || old.mode !== 'points') return g;
+  const { points = {}, mode: _mode, ...rest } = old;
+  const totals: Record<string, PastTotals> = {};
+  for (const r of g.rosters.us) totals[r.jersey] = points[r.jersey] === undefined ? { out: true } : { points: points[r.jersey] };
+  return { ...g, past: { ...rest, mode: 'totals', kept: NO_KEPT, totals } };
 }
 
 export const blankPast = (): PastSheet => ({ running: [], teamFouls: [0, 0, 0, 0, 0, 0], opp: { score: 0, totals: null } });
@@ -517,16 +547,25 @@ export interface LiveLine extends PlayerLine {
   ftPct: number | null;
   /** Periods (0-5) the player is marked as having played. */
   playedIn: Period[];
-  /** A points-only sheet: only `points` is known. */
-  pointsOnly?: boolean;
-  /** Points-only sheets: the player has a points entry (so they played). */
-  entered?: boolean;
+  /** Totals sheets: what the paper kept beyond points (periods played never). Absent on a full sheet. */
+  kept?: Kept;
+  /** Totals sheets: the player played (not marked out). */
+  inGame?: boolean;
 }
 
 export function lineFor(g: LiveGame, side: Side, jersey: string): LiveLine {
-  if (side === 'us' && isPointsOnlySheet(g)) {
-    const points = g.past?.points?.[jersey];
-    return { jersey, fg2: 0, fg3: 0, fta: 0, ftm: 0, fouls: 0, techs: 0, periods: 0, points: points ?? 0, ftPct: null, playedIn: [], pointsOnly: true, ...(points === undefined ? {} : { entered: true }) };
+  if (side === 'us' && isTotalsSheet(g)) {
+    const kept = sheetKept(g);
+    const t = g.past?.totals?.[jersey] ?? {};
+    const n = (v: number | undefined) => v ?? 0;
+    const shoot = kept.shooting ? { fg2: n(t.fg2), fg3: n(t.fg3), fta: n(t.fta), ftm: n(t.ftm) } : { fg2: 0, fg3: 0, fta: 0, ftm: 0 };
+    const fouls = kept.fouls ? { fouls: n(t.fouls), techs: n(t.techs) } : { fouls: 0, techs: 0 };
+    return {
+      jersey, ...shoot, ...fouls, periods: 0,
+      points: kept.shooting ? shoot.fg2 * 2 + shoot.fg3 * 3 + shoot.ftm : n(t.points),
+      ftPct: kept.shooting && shoot.fta ? shoot.ftm / shoot.fta : null, playedIn: [], kept,
+      ...(t.out ? {} : { inGame: true }),
+    };
   }
   const ms = marksFor(g, side, jersey);
   const fg2 = ms.filter(m => m.kind === 'fg' && m.value === 2).length;
@@ -550,7 +589,7 @@ export const markPoints = (m: Mark) => (m.kind === 'fg' ? m.value : m.kind === '
 
 export const score = (g: LiveGame, side: Side) =>
   g.past && side === 'them' ? g.past.opp.score
-    : side === 'us' && isPointsOnlySheet(g) ? pointsOnlyEntries(g).reduce((s, e) => s + e.points, 0)
+    : side === 'us' && isTotalsSheet(g) ? totalsLines(g).reduce((s, l) => s + l.points, 0)
       : g.marks.filter(m => m.side === side).reduce((s, m) => s + markPoints(m), 0);
 
 /** Periods to show: 5, plus overtime once anything happens in it or it is selected. */
@@ -565,7 +604,7 @@ export const periodPoints = (g: LiveGame, side: Side): number[] =>
  * team fouls toward the bonus). Past games use the team fouls kept on paper.
  */
 export const teamFouls = (g: LiveGame, side: Side, period: Period) =>
-  g.past ? (side === 'us' && !isPointsOnlySheet(g) ? g.past.teamFouls[period] ?? 0 : 0)
+  g.past ? (side === 'us' && !isTotalsSheet(g) ? g.past.teamFouls[period] ?? 0 : 0)
     : g.marks.filter(m => m.side === side && m.period === period && (m.kind === 'foul' || m.kind === 'tech' || m.kind === 'coachTech')).length;
 
 /** Team fouls toward the bonus: every period starts at zero, overtime too (COMSAC 6e: "Fouls reset"). */
@@ -604,12 +643,12 @@ const periodsFor = (g: LiveGame, side: Side): PeriodLine => ({
  * the opponent as team totals only, and both teams' period numbers.
  */
 export function toDraft(g: LiveGame): Draft {
-  if (isPointsOnlySheet(g)) {
-    // Points only: players with an entry, their points and nothing else; no period numbers.
+  if (isTotalsSheet(g)) {
+    // Totals: players who played, with what the sheet kept (the rest 0); no period numbers.
     return {
       date: g.date, opponent: g.themName.trim(), site: g.site,
       ourScore: score(g, 'us'), oppScore: score(g, 'them'),
-      players: pointsOnlyEntries(g).map(({ jersey, points }) => ({ jersey, periods: 0, fouls: 0, techs: 0, fg2: 0, fg3: 0, fta: 0, ftm: 0, points })),
+      players: totalsLines(g).map(totalsPlayerLine),
       oppTotals: g.past!.opp.totals, ourPeriods: null, oppPeriods: null,
       sheet: toSheetRecord(g),
     };
@@ -659,9 +698,15 @@ export interface SheetRecord {
    * Past games (entered from a paper sheet): our running score and team fouls as
    * written; for a points-only sheet, each player's total points instead.
    */
-  past?: { running: number[]; teamFouls: number[]; points?: { jersey: string; points: number }[] };
+  past?: { running: number[]; teamFouls: number[]; totals?: SheetTotals };
   /** Adults only, as typed in live setup: each team's coach, the scorer and the timer. Left out when all blank. */
   staff?: Staff;
+}
+
+/** A totals sheet in the saved record: what it kept, and the players who played (stats not kept are left out). */
+export interface SheetTotals {
+  kept: Kept;
+  players: ({ jersey: string } & Partial<Record<'fg2' | 'fg3' | 'fta' | 'ftm' | 'fouls' | 'techs' | 'points', number>>)[];
 }
 
 export interface Staff { coaches?: Partial<Record<Side, string>>; scorer?: string; timer?: string }
@@ -686,10 +731,10 @@ export function toSheetRecord(g: LiveGame): SheetRecord {
     usName: g.usName.trim(),
     themName: g.themName.trim(),
     rosters: { us: g.rosters.us.map(r => ({ jersey: r.jersey })), them: g.rosters.them.map(r => ({ jersey: r.jersey })) },
-    // A points-only sheet keeps no marks: any typed in full mode first are left out.
-    marks: isPointsOnlySheet(g) ? [] : g.marks.map(m => ({ ...m })),
+    // A totals sheet keeps no marks: any typed in full mode first are left out.
+    marks: isTotalsSheet(g) ? [] : g.marks.map(m => ({ ...m })),
     letters: teamLetters(g),
-    ...(isPointsOnlySheet(g) ? { past: { running: [], teamFouls: [0, 0, 0, 0, 0, 0], points: pointsOnlyEntries(g) } }
+    ...(isTotalsSheet(g) ? { past: { running: [], teamFouls: [0, 0, 0, 0, 0, 0], totals: sheetTotals(g) } }
       : g.past ? { past: { running: [...g.past.running], teamFouls: [...g.past.teamFouls] } } : {}),
     ...(staffOf(g) ? { staff: staffOf(g) } : {}),
   };
@@ -746,17 +791,33 @@ const ints = (x: unknown, max: number, len: number) =>
 
 function parsePast(p: Record<string, unknown>): NonNullable<SheetRecord['past']> {
   const fouls = ints(p.teamFouls, 30, 6);
-  const seen = new Set<string>();
-  const points = Array.isArray(p.points)
-    ? p.points.slice(0, 40).filter(isObj)
-      .filter(e => typeof e.jersey === 'string' && /^\d{1,2}$/.test(e.jersey) && Number.isInteger(e.points) && (e.points as number) >= 0 && (e.points as number) <= 200)
-      .filter(e => !seen.has(e.jersey as string) && (seen.add(e.jersey as string), true))
-      .map(e => ({ jersey: e.jersey as string, points: e.points as number }))
-    : undefined;
+  const totals = isObj(p.totals) ? parseTotals(p.totals)
+    // Older records: a points-only list, i.e. totals that kept nothing beyond points.
+    : Array.isArray(p.points) ? parseTotals({ kept: NO_KEPT, players: p.points }) : undefined;
   return {
     running: [...new Set(ints(p.running, 200, 200))].sort((a, b) => a - b), teamFouls: [0, 1, 2, 3, 4, 5].map(i => fouls[i] ?? 0),
-    ...(points ? { points } : {}),
+    ...(totals ? { totals } : {}),
   };
+}
+
+const TOTAL_MAX = { fg2: 100, fg3: 100, fta: 100, ftm: 100, fouls: 10, techs: 5, points: 200 } as const;
+
+function parseTotals(t: Record<string, unknown>): SheetTotals {
+  const k = isObj(t.kept) ? t.kept : {};
+  const kept: Kept = { shooting: k.shooting === true, fouls: k.fouls === true };
+  const fields = [...(kept.shooting ? ['fg2', 'fg3', 'fta', 'ftm'] as const : ['points'] as const), ...(kept.fouls ? ['fouls', 'techs'] as const : [])];
+  const seen = new Set<string>();
+  const players = (Array.isArray(t.players) ? t.players : []).slice(0, 40).filter(isObj)
+    .filter(e => typeof e.jersey === 'string' && /^\d{1,2}$/.test(e.jersey) && !seen.has(e.jersey) && (seen.add(e.jersey), true))
+    .map(e => {
+      const out: SheetTotals['players'][number] = { jersey: e.jersey as string };
+      for (const f of fields) {
+        const v = e[f];
+        out[f] = Number.isInteger(v) && (v as number) >= 0 && (v as number) <= TOTAL_MAX[f] ? v as number : 0;
+      }
+      return out;
+    });
+  return { kept, players };
 }
 
 const validLetters = (v: unknown): v is Record<Side, string> =>
@@ -776,7 +837,7 @@ export function fromSheetRecord(r: SheetRecord, meta: { id: string; date: string
     // A past game's PDF is our page only; the opponent's final score goes in its header.
     ...(r.past ? { past: {
       running: r.past.running, teamFouls: r.past.teamFouls, opp: { score: meta.oppScore ?? 0, totals: null },
-      ...(r.past.points ? { mode: 'points' as const, points: Object.fromEntries(r.past.points.map(e => [e.jersey, e.points])) } : {}),
+      ...(r.past.totals ? { mode: 'totals' as const, kept: r.past.totals.kept, totals: totalsFromRecord(r.rosters.us, r.past.totals) } : {}),
     } } : {}),
   };
 }
@@ -853,27 +914,67 @@ export function removeLastPastMark(g: LiveGame, side: Side, jersey: string, peri
   return ms.length ? without(g, ms[ms.length - 1].id) : g;
 }
 
-// ------------------------------------------------------------------ points-only sheets
+// ------------------------------------------------------------------ totals sheets
 
-/** True when a past game's paper sheet kept only each player's total points. */
-export const isPointsOnlySheet = (g: Pick<LiveGame, 'past'>): boolean => g.past?.mode === 'points';
+/** True when a past game's paper sheet kept player totals only (nothing by period). */
+export const isTotalsSheet = (g: Pick<LiveGame, 'past'>): boolean => g.past?.mode === 'totals';
 
-/** Points-only sheets: roster players with a points entry, in roster order. */
-export const pointsOnlyEntries = (g: LiveGame): { jersey: string; points: number }[] =>
-  g.rosters.us.flatMap(r => (g.past?.points?.[r.jersey] !== undefined ? [{ jersey: r.jersey, points: g.past.points[r.jersey] }] : []));
+/** What a totals sheet kept beyond points. */
+export const sheetKept = (g: Pick<LiveGame, 'past'>): Kept => g.past?.kept ?? NO_KEPT;
+
+/** Totals sheets: the lines of roster players who played, in roster order. */
+export const totalsLines = (g: LiveGame): LiveLine[] =>
+  g.rosters.us.map(r => lineFor(g, 'us', r.jersey)).filter(l => l.inGame);
+
+/** A totals line as the website stores it: what was kept, 0 for the rest, `points` only when shooting wasn't kept. */
+const totalsPlayerLine = (l: LiveLine): PlayerLine => ({
+  jersey: l.jersey, periods: 0, fouls: l.fouls, techs: l.techs, fg2: l.fg2, fg3: l.fg3, fta: l.fta, ftm: l.ftm,
+  ...(l.kept!.shooting ? {} : { points: l.points }), kept: l.kept!,
+});
+
+function sheetTotals(g: LiveGame): SheetTotals {
+  const kept = sheetKept(g);
+  return {
+    kept,
+    players: totalsLines(g).map(l => ({
+      jersey: l.jersey,
+      ...(kept.shooting ? { fg2: l.fg2, fg3: l.fg3, fta: l.fta, ftm: l.ftm } : { points: l.points }),
+      ...(kept.fouls ? { fouls: l.fouls, techs: l.techs } : {}),
+    })),
+  };
+}
+
+/** Rebuild a totals map from a saved record: roster players missing from it didn't play. */
+function totalsFromRecord(roster: { jersey: string }[], t: SheetTotals): Record<string, PastTotals> {
+  const by = new Map(t.players.map(({ jersey, ...rest }) => [jersey, rest]));
+  return Object.fromEntries(roster.map(r => [r.jersey, by.get(r.jersey) ?? { out: true }]));
+}
 
 /** Switch what the paper sheet kept. Entries for the other kind are kept on the laptop but not used. */
-export function setPastMode(g: LiveGame, mode: 'full' | 'points'): LiveGame {
+export function setPastMode(g: LiveGame, mode: 'full' | 'totals'): LiveGame {
   return { ...g, past: { ...pastOf(g), mode } };
 }
 
-/** Set a player's total points on a points-only sheet; null clears it (didn't play). */
-export function setPastPoints(g: LiveGame, jersey: string, n: number | null): LiveGame {
+/** Totals sheets: tick or untick a stat the paper kept. Typed numbers stay on the laptop either way. */
+export function setPastKept(g: LiveGame, kept: Kept): LiveGame {
+  return { ...g, past: { ...pastOf(g), kept: { shooting: kept.shooting, fouls: kept.fouls } } };
+}
+
+const TOTAL_LIMIT: Record<keyof Omit<PastTotals, 'out'>, number> = { ...TOTAL_MAX, fouls: MAX_PERSONAL, techs: MAX_TECHS };
+
+/** Totals sheets: set one of a player's totals (clamped to what the sheet allows). */
+export function setPastTotal(g: LiveGame, jersey: string, field: keyof Omit<PastTotals, 'out'>, n: number): LiveGame {
   const p = pastOf(g);
-  const points = { ...(p.points ?? {}) };
-  if (n === null) delete points[jersey];
-  else points[jersey] = Math.max(0, Math.min(200, Math.floor(n)));
-  return { ...g, past: { ...p, points } };
+  const cur = p.totals?.[jersey] ?? {};
+  const v = Math.max(0, Math.min(TOTAL_LIMIT[field], Math.floor(Number.isFinite(n) ? n : 0)));
+  return { ...g, past: { ...p, totals: { ...(p.totals ?? {}), [jersey]: { ...cur, [field]: v } } } };
+}
+
+/** Totals sheets: mark whether a player played (everyone is assumed to have played). */
+export function setPastPlayed(g: LiveGame, jersey: string, played: boolean): LiveGame {
+  const p = pastOf(g);
+  const { out: _out, ...cur } = p.totals?.[jersey] ?? {};
+  return { ...g, past: { ...p, totals: { ...(p.totals ?? {}), [jersey]: played ? cur : { ...cur, out: true } } } };
 }
 
 export interface PastCheck { level: 'warn'; text: string }
@@ -885,9 +986,12 @@ export interface PastCheck { level: 'warn'; text: string }
 export function pastChecks(g: LiveGame): PastCheck[] {
   const out: PastCheck[] = [];
   const p = pastOf(g);
-  if (isPointsOnlySheet(g)) {
-    if (g.rosters.us.length && !pointsOnlyEntries(g).length) out.push({ level: 'warn', text: 'No points entered yet.' });
-    if (g.marks.some(m => m.side === 'us')) out.push({ level: 'warn', text: 'Marks entered on the full sheet are kept on this laptop but won\'t be submitted while "Points only" is chosen.' });
+  if (isTotalsSheet(g)) {
+    const lines = totalsLines(g);
+    if (g.rosters.us.length && !lines.length) out.push({ level: 'warn', text: 'No player is marked as having played.' });
+    else if (lines.length && !lines.some(l => l.points)) out.push({ level: 'warn', text: 'No points entered yet.' });
+    if (g.marks.some(m => m.side === 'us')) out.push({ level: 'warn', text: 'Marks entered on the full sheet are kept on this laptop but won\'t be submitted while "Player totals" is chosen.' });
+    for (const l of lines) if (l.fouls >= MAX_PERSONAL || l.techs >= MAX_TECHS) out.push({ level: 'warn', text: `#${l.jersey} has ${l.fouls} fouls and ${l.techs} technicals: fouled out or ejected? Check the sheet.` });
     if (!g.themName.trim()) out.push({ level: 'warn', text: 'Opponent name is missing.' });
     return out;
   }

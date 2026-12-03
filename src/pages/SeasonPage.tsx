@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { getTeam } from '../data/teams.ts';
 import type { Team } from '../stats/types.ts';
-import { isPointsOnlyGame, periodSummary, playerGameLog, playerTotals, teamSummary, type PlayerTotals } from '../stats/season.ts';
+import { missingStats, periodSummary, playerGameLog, playerTotals, teamSummary, type PlayerTotals } from '../stats/season.ts';
 import { PlayersTab } from '../components/PlayersTab.tsx';
 import { TeamTab } from '../components/TeamTab.tsx';
 import { VersusTab } from '../components/VersusTab.tsx';
@@ -104,7 +104,7 @@ export function SeasonPage() {
         {season.games.length === 0 ? (
           <p className="text-zinc-600">No games recorded yet this season.</p>
         ) : tab === 'players' ? (
-          <PlayersTab players={players} games={season.games.length} pointsOnlyGames={season.games.filter(isPointsOnlyGame).length} onPlayer={setOpenPlayer} />
+          <PlayersTab players={players} games={season.games.length} missing={missingStats(season.games)} onPlayer={setOpenPlayer} />
         ) : tab === 'team' ? (
           <TeamTab team={team} season={season} summary={summary} />
         ) : tab === 'versus' ? (

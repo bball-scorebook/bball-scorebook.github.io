@@ -4,7 +4,7 @@ import type { LiveGame, Period, RosterEntry } from '../live/game.ts';
 import * as G from '../live/game.ts';
 import { listOurTeams, loadGame, newId, saveGame } from '../live/storage.ts';
 import { scoresheetPdf, sheetFileName } from '../export/sheetPdf.ts';
-import { TEAM_FOUL_BOXES, type TeamTotals } from '../stats/types.ts';
+import { TEAM_FOUL_BOXES, type Kept, type TeamTotals } from '../stats/types.ts';
 
 /**
  * Past game: recreate a paper scoresheet after the fact. Player marks go in by
@@ -123,10 +123,10 @@ function PastEditor({ g, update, saveError, onSubmit }: {
 
       <SheetKind g={g} update={update} />
 
-      {G.isPointsOnlySheet(g) ? (
-        <div className="mt-5 grid gap-5 lg:grid-cols-2">
-          <PointsOnly g={g} update={update} />
-          <Opponent g={g} update={update} />
+      {G.isTotalsSheet(g) ? (
+        <div className="mt-5 grid gap-5 xl:grid-cols-[3fr_2fr]">
+          <Totals g={g} update={update} />
+          <div><Opponent g={g} update={update} /></div>
         </div>
       ) : (<>
       {/* Player rows */}
@@ -225,7 +225,7 @@ function PastEditor({ g, update, saveError, onSubmit }: {
       <section className="mt-5 rounded-xl border border-zinc-200 bg-white p-4">
         <h2 className="font-bold">Check against the paper</h2>
         {checks.length === 0
-          ? <p className="mt-2 text-sm text-emerald-800">Nothing to flag. {G.isPointsOnlySheet(g) ? "Compare each player's points and the total with the sheet" : "Compare the points by period with the sheet's score boxes"}, then submit.</p>
+          ? <p className="mt-2 text-sm text-emerald-800">Nothing to flag. {G.isTotalsSheet(g) ? "Compare each player's row and the team total with the sheet" : "Compare the points by period with the sheet's score boxes"}, then submit.</p>
           : <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-900">{checks.map(c => <li key={c.text}>{c.text}</li>)}</ul>}
         <p className="mt-2 text-xs text-zinc-500">These only flag; nothing is changed. The review screen after "Review and submit" runs the usual scoresheet checks too.</p>
       </section>
@@ -233,13 +233,20 @@ function PastEditor({ g, update, saveError, onSubmit }: {
   );
 }
 
-/** What the paper sheet kept: everything by period, or only each player's total points. */
+/** What the paper sheet kept: everything by period, or each player's totals with the stats ticked. */
 function SheetKind({ g, update }: { g: LiveGame; update: (fn: (x: LiveGame) => LiveGame) => void }) {
-  const mode = G.isPointsOnlySheet(g) ? 'points' : 'full';
+  const mode = G.isTotalsSheet(g) ? 'totals' : 'full';
+  const kept = G.sheetKept(g);
   const opts = [
     ['full', 'Full sheet', 'Baskets and free throws by period, periods played, fouls, running score'],
-    ['points', 'Points only', "Just each player's total points (e.g. an away scorekeeper's tally)"],
+    ['totals', 'Player totals', 'Each player\'s totals with nothing by period (e.g. an away scorekeeper\'s sheet)'],
   ] as const;
+  const box = (k: keyof Kept, label: string, note: string) => (
+    <label className="flex items-start gap-2 text-sm">
+      <input type="checkbox" checked={kept[k]} onChange={e => update(x => G.setPastKept(x, { ...G.sheetKept(x), [k]: e.target.checked }))} className="mt-1 h-4 w-4" />
+      <span><span className="font-semibold">{label}</span> <span className="text-xs text-zinc-500">{note}</span></span>
+    </label>
+  );
   return (
     <fieldset className="mt-4 rounded-xl border border-zinc-200 bg-white p-4">
       <legend className="px-1 font-bold">What does the paper sheet have?</legend>
@@ -252,54 +259,95 @@ function SheetKind({ g, update }: { g: LiveGame; update: (fn: (x: LiveGame) => L
           </button>
         ))}
       </div>
-      {mode === 'points' && (
-        <p className="mt-2 text-xs text-zinc-600">
-          Points only counts toward each player's points, games played and points per game, and the team's record and scoring.
-          It stays out of periods played, points and fouls per period, fouls, shooting and the By Period tab, so nothing is guessed.
-        </p>
+      {mode === 'totals' && (
+        <div className="mt-3 space-y-1.5 border-t border-zinc-100 pt-3">
+          <p className="text-sm text-zinc-700">Which totals can you trust on this sheet? Points are always entered.</p>
+          {box('shooting', '2s, 3s and free throws (FTA, FTM)', 'points add up from these')}
+          {box('fouls', 'Personal fouls and technicals', '')}
+          <p className="pt-1 text-xs text-zinc-600">
+            Ticked stats count in the season numbers. Unticked ones are left out for this game, not counted as zeros.
+            Periods played, points by period and team fouls are never taken from this kind of sheet, so the per-period rates and the By Period tab leave it out.
+          </p>
+        </div>
       )}
     </fieldset>
   );
 }
 
-/** Points-only sheets: one box per player for total points. Blank = didn't play. */
-function PointsOnly({ g, update }: { g: LiveGame; update: (fn: (x: LiveGame) => LiveGame) => void }) {
+type TotalField = keyof Omit<G.PastTotals, 'out'>;
+
+/** Totals sheets: one row per roster player, a column for each ticked stat, and a Played box. */
+function Totals({ g, update }: { g: LiveGame; update: (fn: (x: LiveGame) => LiveGame) => void }) {
   const roster = g.rosters.us;
-  const pts = g.past?.points ?? {};
-  const entered = G.pointsOnlyEntries(g);
+  const kept = G.sheetKept(g);
+  const cols: [TotalField, string][] = [
+    ...(kept.shooting ? [['fg2', '2s'], ['fg3', '3s'], ['fta', 'FTA'], ['ftm', 'FTM']] as [TotalField, string][] : [['points', 'Points']] as [TotalField, string][]),
+    ...(kept.fouls ? [['fouls', 'P'], ['techs', 'T']] as [TotalField, string][] : []),
+  ];
+  const lines = roster.map(r => G.lineFor(g, 'us', r.jersey));
+  const played = lines.filter(l => l.inGame);
   const ref = useRef<HTMLTableSectionElement>(null);
-  const focusRow = (i: number) => ref.current?.querySelector<HTMLInputElement>(`input[data-row="${i}"]`)?.focus();
+  const focus = (row: number, col: number) => ref.current?.querySelector<HTMLInputElement>(`input[data-cell="${row}-${col}"]`)?.focus();
+  const sum = (f: 'fg2' | 'fg3' | 'fta' | 'ftm' | 'fouls' | 'techs') => played.reduce((s, l) => s + l[f], 0);
   return (
     <section className="rounded-xl border border-zinc-200 bg-white p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-bold">{g.usName || 'Our team'}: points</h2>
-        <span className="num text-sm text-zinc-600">Total <b className="text-base text-zinc-900">{G.score(g, 'us')}</b> · {entered.length} played</span>
+        <h2 className="font-bold">{g.usName || 'Our team'}: player totals</h2>
+        <span className="num text-sm text-zinc-600">Total <b className="text-base text-zinc-900">{G.score(g, 'us')}</b> · {played.length} played</span>
       </div>
-      <p className="mt-1 text-xs text-zinc-500">Leave a player blank if they didn't play. Type 0 for a player who played but didn't score. Enter moves down.</p>
+      <p className="mt-1 text-xs text-zinc-500">Everyone is counted as having played; untick Played for anyone who didn't. Enter or arrows move between boxes.</p>
       {roster.length === 0 ? (
         <p className="mt-3 text-sm text-zinc-500">Add the roster above (jersey numbers) to start.</p>
       ) : (
-        <table className="num mt-2 w-full text-sm">
-          <thead className="text-xs text-zinc-500"><tr><th className="px-1 text-left font-medium">No.</th><th className="px-1 text-right font-medium">Points</th></tr></thead>
-          <tbody ref={ref}>
-            {roster.map((r, i) => (
-              <tr key={r.jersey} className="border-t border-zinc-100">
-                <th scope="row" className="px-1 py-1 text-left">
-                  <span className="text-base font-bold">#{r.jersey}</span>
-                  {r.name && <span className="ml-1 text-xs font-normal text-zinc-500">{r.name}</span>}
-                </th>
-                <td className="px-1 py-1 text-right">
-                  <input type="text" inputMode="numeric" pattern="[0-9]*" data-row={i} aria-label={`#${r.jersey} points`}
-                    value={pts[r.jersey] === undefined ? '' : String(pts[r.jersey])} placeholder="—"
-                    onFocus={e => e.currentTarget.select()}
-                    onChange={e => { const v = e.target.value.replace(/\D/g, '').slice(0, 3); update(x => G.setPastPoints(x, r.jersey, v === '' ? null : Number(v))); }}
-                    onKeyDown={e => { if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); focusRow(i + 1); } else if (e.key === 'ArrowUp') { e.preventDefault(); focusRow(i - 1); } }}
-                    className="w-16 rounded-md border border-zinc-300 px-2 py-1 text-right font-semibold" />
-                </td>
+        <div className="mt-2 overflow-x-auto">
+          <table className="num w-full text-sm">
+            <thead className="text-xs text-zinc-500">
+              <tr>
+                <th className="px-1 text-left font-medium">No.</th>
+                <th className="px-1 font-medium">Played</th>
+                {cols.map(([k, label]) => <th key={k} className="px-1 text-right font-medium">{label}</th>)}
+                {kept.shooting && <th className="px-1 text-right font-medium">TP</th>}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody ref={ref}>
+              {roster.map((r, row) => {
+                const l = lines[row];
+                const t = g.past?.totals?.[r.jersey] ?? {};
+                return (
+                  <tr key={r.jersey} className={`border-t border-zinc-100 ${l.inGame ? '' : 'text-zinc-400'}`}>
+                    <th scope="row" className="px-1 py-1 text-left">
+                      <span className="text-base font-bold">#{r.jersey}</span>
+                      {r.name && <span className="ml-1 text-xs font-normal text-zinc-500">{r.name}</span>}
+                    </th>
+                    <td className="px-1 py-1 text-center">
+                      <input type="checkbox" checked={!!l.inGame} aria-label={`#${r.jersey} played`} onChange={e => update(x => G.setPastPlayed(x, r.jersey, e.target.checked))} className="h-4 w-4" />
+                    </td>
+                    {cols.map(([k, label], col) => (
+                      <td key={k} className="px-1 py-1 text-right">
+                        <input type="text" inputMode="numeric" pattern="[0-9]*" data-cell={`${row}-${col}`} aria-label={`#${r.jersey} ${label}`} disabled={!l.inGame}
+                          value={t[k] === undefined ? '' : String(t[k])} placeholder="0"
+                          onFocus={e => e.currentTarget.select()}
+                          onChange={e => { const v = e.target.value.replace(/\D/g, '').slice(0, 3); update(x => G.setPastTotal(x, r.jersey, k, v === '' ? 0 : Number(v))); }}
+                          onKeyDown={e => {
+                            const moves: Record<string, [number, number]> = { Enter: [1, 0], ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowRight: [0, 1], ArrowLeft: [0, -1] };
+                            const m = moves[e.key];
+                            if (m) { e.preventDefault(); focus(row + m[0], col + m[1]); }
+                          }}
+                          className={`w-14 rounded-md border px-2 py-1 text-right font-semibold disabled:bg-zinc-50 ${(k === 'fouls' && (t.fouls ?? 0) >= 4) ? 'border-orange-400' : 'border-zinc-300'}`} />
+                      </td>
+                    ))}
+                    {kept.shooting && <td className="px-1 py-1 text-right font-bold">{l.inGame ? l.points : ''}</td>}
+                  </tr>
+                );
+              })}
+              <tr className="border-t-2 border-zinc-300 font-semibold">
+                <th scope="row" className="px-1 py-1 text-left" colSpan={2}>Team</th>
+                {cols.map(([k]) => <td key={k} className="px-1 py-1 text-right pr-3">{k === 'points' ? G.score(g, 'us') : sum(k)}</td>)}
+                {kept.shooting && <td className="px-1 py-1 text-right text-base">{G.score(g, 'us')}</td>}
+              </tr>
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );
