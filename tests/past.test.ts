@@ -109,3 +109,29 @@ test('live games are unchanged: team fouls still come from player fouls', () => 
   assert.equal(G.teamFouls(g, 'us', 0), 1);
   assert.equal(G.toDraft(g).oppPeriods?.points.length, 5);
 });
+
+test('coach technicals count as team fouls: live bonus and past-game check (NFHS)', () => {
+  let live = G.newGame('l', new Date('2026-12-02T18:00:00'));
+  live = G.setRoster(live, 'us', [{ jersey: '5', name: '' }, { jersey: '7', name: '' }]);
+  for (let i = 0; i < 4; i++) live = G.addFoul(live, 'us', i % 2 ? '5' : '7');
+  assert.equal(G.inBonusAgainst(live, 'us'), false);
+  live = G.addCoachTech(live, 'us');
+  assert.equal(G.teamFouls(live, 'us', 0), 5);
+  assert.equal(G.inBonusAgainst(live, 'us'), true, 'the coach technical is the 5th team foul');
+  assert.equal(G.toDraft(live).ourPeriods?.teamFouls[0], 5);
+
+  let g = norup();
+  g = G.setPastTeamFouls(g, 4, 1);                    // the paper shows one more team foul...
+  assert.match(G.pastChecks(g).map(c => c.text).join('\n'), /Team fouls add up to 8, but the players have 7 fouls/);
+  g = G.setCoachTechCount(g, 'us', 1);                // ...because of a coach technical
+  assert.deepEqual(G.pastChecks(g), []);
+  g = G.setCoachTechCount(g, 'us', 9);
+  assert.equal(g.marks.filter(m => m.kind === 'coachTech').length, 3, 'capped at T1-T3');
+  assert.match(G.pastChecks(g).map(c => c.text).join('\n'), /plus 3 coach technicals = 10/);
+});
+
+test('scoresheet check: technicals count toward the team-foul comparison', () => {
+  const d = G.toDraft(G.setFoulCount(norup(), 'us', '4', 'tech', 1));
+  const game = { id: 'x', ...draftToGame({ ...d, ourPeriods: { ...d.ourPeriods!, teamFouls: [3, 2, 1, 1, 1] } }) };
+  assert.deepEqual(checkGame(game).filter(i => /Team-foul boxes/.test(i.message)), [], '8 team fouls = 7 personal + 1 technical');
+});

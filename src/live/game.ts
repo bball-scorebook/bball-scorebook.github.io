@@ -540,9 +540,14 @@ export const periodCount = (g: LiveGame) => (g.period === 5 || g.marks.some(m =>
 export const periodPoints = (g: LiveGame, side: Side): number[] =>
   Array.from({ length: periodCount(g) }, (_, p) => g.marks.filter(m => m.side === side && m.period === p).reduce((s, m) => s + markPoints(m), 0));
 
-/** Team fouls: every personal and technical foul charged to a player in the period. */
+/**
+ * Team fouls: every personal and technical foul charged to a player in the period,
+ * plus coach and bench technicals (NFHS 4-8-2, 4-19-13: technical fouls count as
+ * team fouls toward the bonus). Past games use the team fouls kept on paper.
+ */
 export const teamFouls = (g: LiveGame, side: Side, period: Period) =>
-  g.past ? (side === 'us' ? g.past.teamFouls[period] ?? 0 : 0) : g.marks.filter(m => m.side === side && m.period === period && (m.kind === 'foul' || m.kind === 'tech')).length;
+  g.past ? (side === 'us' ? g.past.teamFouls[period] ?? 0 : 0)
+    : g.marks.filter(m => m.side === side && m.period === period && (m.kind === 'foul' || m.kind === 'tech' || m.kind === 'coachTech')).length;
 
 /** Team fouls toward the bonus: every period starts at zero, overtime too (COMSAC 6e: "Fouls reset"). */
 export const bonusFouls = (g: LiveGame, side: Side, period: Period = g.period) => teamFouls(g, side, period);
@@ -743,6 +748,19 @@ export function setFoulCount(g: LiveGame, side: Side, jersey: string, kind: 'fou
   return out;
 }
 
+/** Set the coach technicals (0-3). Past games: no period, so kept in period 0. */
+export function setCoachTechCount(g: LiveGame, side: Side, n: number): LiveGame {
+  const want = Math.max(0, Math.min(COACH_TECHS, n));
+  const mine = g.marks.filter(m => m.side === side && m.kind === 'coachTech');
+  if (mine.length > want) {
+    const drop = new Set(mine.slice(want).map(m => m.id));
+    return { ...g, marks: g.marks.filter(m => !drop.has(m.id)) };
+  }
+  let out = g;
+  for (let i = mine.length; i < want; i++) out = pushAt(out, 0, { kind: 'coachTech', side });
+  return out;
+}
+
 /** Tick or untick a period played. */
 export function togglePlayedIn(g: LiveGame, side: Side, jersey: string, period: Period): LiveGame {
   const m = g.marks.find(x => x.kind === 'played' && x.side === side && x.jersey === jersey && x.period === period);
@@ -782,8 +800,13 @@ export function pastChecks(g: LiveGame): PastCheck[] {
   }
   const lines = g.rosters.us.map(r => lineFor(g, 'us', r.jersey));
   const playerFouls = lines.reduce((s, l) => s + l.fouls + l.techs, 0);
+  const coachTechs = g.marks.filter(m => m.side === 'us' && m.kind === 'coachTech').length;
   const teamTotal = p.teamFouls.reduce((s, n) => s + n, 0);
-  if (teamTotal !== playerFouls) out.push({ level: 'warn', text: `Team fouls add up to ${teamTotal}, but the players have ${playerFouls} fouls (personal and technical).` });
+  if (teamTotal !== playerFouls + coachTechs) {
+    out.push({ level: 'warn', text: coachTechs
+      ? `Team fouls add up to ${teamTotal}, but the players have ${playerFouls} fouls (personal and technical) plus ${coachTechs} coach technical${coachTechs > 1 ? 's' : ''} = ${playerFouls + coachTechs}.`
+      : `Team fouls add up to ${teamTotal}, but the players have ${playerFouls} fouls (personal and technical).` });
+  }
   for (const l of lines) {
     const did = l.points || l.fta || l.fouls || l.techs;
     if (did && !l.playedIn.length) out.push({ level: 'warn', text: `#${l.jersey} has marks but no periods played.` });

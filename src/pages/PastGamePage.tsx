@@ -205,7 +205,9 @@ function PastEditor({ g, update, saveError, onSubmit }: {
       </section>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-2">
-        <TeamFouls fouls={past.teamFouls} onSet={(p, n) => update(x => G.setPastTeamFouls(x, p, n))} />
+        <TeamFouls fouls={past.teamFouls} onSet={(p, n) => update(x => G.setPastTeamFouls(x, p, n))}
+          coachTechs={g.marks.filter(m => m.side === 'us' && m.kind === 'coachTech').length}
+          onCoachTechs={n => update(x => G.setCoachTechCount(x, 'us', n))} />
         <Opponent g={g} update={update} />
       </div>
 
@@ -288,7 +290,9 @@ function ScoreBoxes({ pts }: { pts: number[] }) {
   );
 }
 
-function TeamFouls({ fouls, onSet }: { fouls: number[]; onSet: (p: Period, n: number) => void }) {
+function TeamFouls({ fouls, onSet, coachTechs, onCoachTechs }: {
+  fouls: number[]; onSet: (p: Period, n: number) => void; coachTechs: number; onCoachTechs: (n: number) => void;
+}) {
   return (
     <section className="rounded-xl border border-zinc-200 bg-white p-4">
       <h2 className="font-bold">Team fouls <span className="text-sm font-normal text-zinc-500">as kept on paper, by period</span></h2>
@@ -311,6 +315,11 @@ function TeamFouls({ fouls, onSet }: { fouls: number[]; onSet: (p: Period, n: nu
             <span className="num text-xs text-zinc-500">{fouls[p] || ''}</span>
           </div>
         ))}
+      </div>
+      <div className="mt-3 flex items-center gap-2 border-t border-zinc-100 pt-3">
+        <span className="text-sm font-semibold text-zinc-700">Coach technicals</span>
+        <CountBoxes n={coachTechs} max={G.COACH_TECHS} label="Coach technicals" prefix="T" warnAt={2} onSet={onCoachTechs} />
+        <span className="text-xs text-zinc-500">Each one also counts as a team foul.</span>
       </div>
     </section>
   );

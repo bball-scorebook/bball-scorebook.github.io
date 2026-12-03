@@ -40,8 +40,9 @@ export function checkGame(game: Game): Issue[] {
       issues.push({ level: 'error', where: 'Opponent', message: `Opponent totals add up to ${opp}, but the final score says ${game.oppScore}.` });
     }
   }
-  checkPeriods(issues, 'Team periods', game.ourPeriods, game.ourScore, game.players.reduce((s, l) => s + l.fouls, 0));
-  checkPeriods(issues, 'Opponent periods', game.oppPeriods, game.oppScore, game.opponentTotals?.fouls);
+  // Technicals count as team fouls (NFHS), so they count here too.
+  checkPeriods(issues, 'Team periods', game.ourPeriods, game.ourScore, game.players.reduce((s, l) => s + l.fouls + l.techs, 0));
+  checkPeriods(issues, 'Opponent periods', game.oppPeriods, game.oppScore, game.opponentTotals ? game.opponentTotals.fouls + game.opponentTotals.techs : undefined);
   return issues;
 }
 
@@ -56,6 +57,6 @@ function checkPeriods(issues: Issue[], where: string, p: PeriodLine | undefined,
   }
   const fouls = p.teamFouls.reduce((s, v) => s + v, 0);
   if (totalFouls !== undefined && fouls > totalFouls) {
-    issues.push({ level: 'warning', where, message: `Team-foul boxes add up to ${fouls}, more than the ${totalFouls} personal fouls recorded.` });
+    issues.push({ level: 'warning', where, message: `Team-foul boxes add up to ${fouls}, more than the ${totalFouls} player fouls recorded (personal and technical). A coach or bench technical also counts as a team foul.` });
   }
 }

@@ -96,7 +96,7 @@ foul sends the other team to the line for two shots.
   for the 5th team foul and running clock on/off at a 20-point lead. Badges for a running clock and a 15+ second-half lead (no backcourt press);
   rows turn amber at 4 fouls and red when out; ineligible players show a red ✕.
   "⚠ Try the warnings" on the live page opens a demo game with buttons for each.
-- **Team fouls** reset every period, overtime included (COMSAC 6e). Time-outs fill boxes 1-4 in regulation;
+- **Team fouls** count every player foul and technical plus coach/bench technicals (NFHS 4-8-2), and reset every period, overtime included (COMSAC 6e). Time-outs fill boxes 1-4 in regulation;
   the shaded 5th box is for overtime only. Clicking a time-out box opens the same
   clock wheels as a jump ball to record the time left; the scoresheet shows the
   period on the first line (1P) and the time on the second (2:41); overtime
@@ -127,12 +127,12 @@ recreates an old paper scoresheet on the laptop, for games that weren't scored l
   FT made / FT missed (keys 2, 3, 1, 0; Backspace removes the last mark in that box;
   arrows, Tab and Enter move). Periods played are their own boxes (1-5, OT); nothing is
   ticked for you, so the check can catch a sheet that scores a player in a period not marked.
-- **Fouls** are counts (P1-P5, T1-T2) with no period, as on paper. **Team fouls** are
+- **Fouls** are counts (P1-P5, T1-T2, coach T1-T3) with no period, as on paper. **Team fouls** are
   entered by period, as kept on paper. **Running score:** click the numbers slashed on
   the sheet; it is its own record, not built from the baskets.
 - **Opponent:** final score, plus team totals if wanted. The PDF is our page only.
 - **Checks (flag, never fix):** running score end vs. player marks, running-score jumps
-  of more than 3, team-foul total vs. players' fouls (personal + technical), marks with
+  of more than 3, team-foul total vs. players' fouls (personal + technical) plus coach technicals, marks with
   no periods played, points in a period not marked as played, marks for a number no
   longer on the roster. Points by period and the score boxes are shown to compare with
   the sheet.
