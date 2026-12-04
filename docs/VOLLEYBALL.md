@@ -28,7 +28,21 @@ Nothing here is on `main` or in the live database yet.
   colours, comments, season totals) and `tests/volleyball_db.test.ts` (the SQL in a local
   Postgres: runs twice, editors only, names refused).
 
-## Still to do
+## Built 2026-12-04 (second pass)
+
+- `/vb/live` (`src/pages/VbLivePage.tsx`, sheet `src/components/vb/VbSheet.tsx`, styles
+  `src/components/vb/vbapp.css` scoped under `.vbapp`): match list, new match (saved team
+  rosters on the laptop), lineups with roster chips, set-3 coin toss / losing-team serve,
+  the live sheet with buttons below, sub and penalty dialogs, comments with the score,
+  undo, swap sides, end of match: scoresheet PDF and "Save to the website" (sign in on the
+  Scorekeeper page first; picks a volleyball team and season; remembers it per laptop team),
+  then the match page link and QR code. Laptop storage: `src/volleyball/storage.ts`.
+- PDF: `src/export/vbSheetPdf.ts`, drawn with jsPDF (vector), two sets per landscape page,
+  comments under each set, key at the bottom. Also on the match page.
+- Scorekeeper page: new teams choose Basketball or Volleyball; a volleyball team shows its
+  matches (match page, delete) and a link to `/vb/live`.
+
+## Still to do (older list, mostly done above)
 
 1. (Done 2026-12-04.) Re-run `volleyball_setup.sql` after any re-run of `scorebook_setup.sql`
    (that one revokes function grants). Use `execute_sql`, never `apply_migration` (shared project).

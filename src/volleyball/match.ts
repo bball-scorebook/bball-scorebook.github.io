@@ -213,3 +213,19 @@ export function checkSub(m: Match, i: number, team: Side, pos: number, inN: stri
   if (pp != null && pp !== pos) warn.push(`#${inN} already played position ${ROMAN[pp]} this set.`);
   return { warn };
 }
+
+/** The record saved to scorebook.vb_matches (only the keys the database allows). */
+export function matchRecord(m: Match, meta: { start?: string; end?: string; scorer?: string; site?: string }) {
+  return {
+    version: 1, our: m.our, names: { home: m.names.home.slice(0, 80), away: m.names.away.slice(0, 80) }, swap: !!m.swap,
+    rules: { ...m.rules },
+    ...(meta.start ? { start: meta.start.slice(0, 60) } : {}), ...(meta.end ? { end: meta.end.slice(0, 60) } : {}),
+    ...(meta.scorer ? { scorer: meta.scorer.slice(0, 60) } : {}), ...(meta.site ? { site: meta.site.slice(0, 60) } : {}),
+    sets: m.sets.filter(s => s.started).map(s => ({
+      lineup: { home: [...s.lineup.home], away: [...s.lineup.away] }, first: s.first,
+      ...(s.toss ? { toss: { winner: s.toss.winner, choice: s.toss.choice } } : {}),
+      events: s.events.map(e => ({ ...e })), notes: s.notes.map(n => ({ txt: n.txt.slice(0, 200), at: n.at, sc: { home: n.sc.home, away: n.sc.away } })),
+      started: s.started, done: s.done,
+    })),
+  };
+}

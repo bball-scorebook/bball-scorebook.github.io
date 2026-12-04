@@ -1,0 +1,517 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import '../components/vb/vbapp.css';
+import { VbSheet } from '../components/vb/VbSheet.tsx';
+import { SharePanel } from '../components/SharePanel.tsx';
+import { usePageIcon } from '../components/usePageIcon.ts';
+import { supabase } from '../data/client.ts';
+import { listTeams, saveVbMatch, type TeamRecord } from '../data/editor.ts';
+import { vbPageUrl } from '../data/vb.ts';
+import { vbScoresheetPdf, vbSheetFileName } from '../export/vbSheetPdf.ts';
+import {
+  LEAGUE_RULES, PENALTIES, ROMAN, SIDES, cap, checkSub, deciding, isJersey, matchOverAfter, matchRecord, nextFirstServe, onCourt,
+  other, playSet, setsWon, sides, target, type Match, type MatchEvent, type PenaltyCode, type Rules, type Side, type VbSet,
+} from '../volleyball/match.ts';
+import { deleteMatch, listMatches, listOurTeams, loadMatch, newId, saveMatch, saveOurTeam, type VbLive } from '../volleyball/storage.ts';
+
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const clock = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const byJersey = (a: string, b: string) => +a - +b || a.length - b.length;
+const fmtDate = (v: string) => new Date(`${v}T12:00:00`).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+const blankSet = (lineup?: Record<Side, string[]>, first: Side | null = null): VbSet =>
+  ({ lineup: lineup ?? { home: ['', '', '', '', '', ''], away: ['', '', '', '', '', ''] }, first, events: [], notes: [], started: false, done: false });
+const lineupsIn = (s: VbSet) => SIDES.every(t => s.lineup[t].every(isJersey) && new Set(s.lineup[t]).size === 6);
+
+function useFonts() {
+  useEffect(() => {
+    if (document.getElementById('vb-fonts')) return;
+    const l = document.createElement('link');
+    l.id = 'vb-fonts'; l.rel = 'stylesheet';
+    l.href = 'https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800;900&family=Archivo+Narrow:wght@500;700&display=swap';
+    document.head.appendChild(l);
+  }, []);
+}
+
+export function VbLivePage() {
+  const { id } = useParams();
+  useFonts();
+  usePageIcon('/favicon-vb.svg', 'Volleyball scoring');
+  return (
+    <div className="vbapp">
+      <header className="flex flex-wrap items-center gap-3 bg-[#1d3f9b] px-4 py-2.5 text-white">
+        <Link to="/vb/live" className="text-lg font-black">Volleyball live scorebook</Link>
+        <span className="flex-1" />
+        <Link to="/scorekeeper" className="rounded-lg border border-white/40 px-3 py-1.5 text-sm font-semibold">Scorekeeper</Link>
+      </header>
+      {id ? <MatchView key={id} id={id} /> : <ListView />}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ list + setup */
+
+function ListView() {
+  const navigate = useNavigate();
+  const [items, setItems] = useState(listMatches);
+  const [setup, setSetup] = useState(false);
+  if (setup) return <Setup onCancel={() => setSetup(false)} onCreate={v => { saveMatch(v); navigate(`/vb/live/${v.id}`); }} />;
+  const practice = () => {
+    const v: VbLive = {
+      id: newId(), created: Date.now(), date: today(), site: 'Practice gym', scorer: '', start: '', end: '', practice: true,
+      roster: ['1', '2', '3', '4', '5', '7', '8', '10', '11', '12', '14', '15'],
+      match: { our: 'home', names: { home: 'Practice Owls', away: 'Practice Foxes' }, rules: { ...LEAGUE_RULES }, done: false,
+        sets: [blankSet({ home: ['3', '7', '10', '12', '1', '5'], away: ['2', '6', '9', '11', '13', '21'] }, 'home')] },
+    };
+    saveMatch(v); navigate(`/vb/live/${v.id}`);
+  };
+  return (
+    <main className="mx-auto max-w-4xl p-4">
+      <section className="card">
+        <h2>Matches on this laptop</h2>
+        <p className="lede">Enter each side's starting six, say who serves first, then score with one button per rally. The sheet fills in above the buttons as you go.</p>
+        <div className="actions" style={{ justifyContent: 'flex-start' }}>
+          <button type="button" className="pri" onClick={() => setSetup(true)}>+ New match</button>
+          <button type="button" className="sec" onClick={practice}>Practice match (sample teams)</button>
+        </div>
+        {items.length ? (
+          <table className="list" style={{ marginTop: 14 }}>
+            <thead><tr><th>Date</th><th>Match</th><th>Status</th><th /></tr></thead>
+            <tbody>
+              {items.map(v => {
+                const m = v.match, w = setsWon(m), i = m.sets.length - 1;
+                return (
+                  <tr key={v.id}>
+                    <td>{fmtDate(v.date)}</td>
+                    <td>{m.names.away} at {m.names.home}{v.practice && <span className="tag"> practice</span>}</td>
+                    <td><span className="tag">{m.done ? `Final ${w.home}–${w.away}${v.submittedId ? ' · saved' : ''}` : m.sets[i].started ? `Set ${i + 1} in progress` : `Set ${i + 1} lineups`}</span></td>
+                    <td>
+                      <Link className="sec" style={{ display: 'inline-block', marginLeft: 6 }} to={`/vb/live/${v.id}`}>Open</Link>
+                      <button type="button" className="sec" onClick={() => { if (window.confirm('Delete this match from this laptop?')) { deleteMatch(v.id); setItems(listMatches()); } }}>Delete</button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : <p className="note" style={{ marginTop: 14 }}>No matches on this laptop yet.</p>}
+        <p className="note">Matches stay on this laptop until you save them to the website at the end.</p>
+      </section>
+    </main>
+  );
+}
+
+function Setup({ onCancel, onCreate }: { onCancel: () => void; onCreate: (v: VbLive) => void }) {
+  const teams = listOurTeams();
+  const [f, setF] = useState({ teamId: teams[0]?.id ?? '', our: teams[0]?.name ?? '', roster: teams[0]?.roster.join(' ') ?? '', side: 'home' as Side,
+    opp: '', date: today(), site: '', scorer: '', fmt: '3all', pts: 25, capPts: 28, dec: 15, capDec: 18, tos: 2, subs: 18 });
+  const [err, setErr] = useState('');
+  const set = (p: Partial<typeof f>) => setF(x => ({ ...x, ...p }));
+  const create = () => {
+    if (!f.our.trim() || !f.opp.trim()) { setErr('Type both team names.'); return; }
+    const roster = [...new Set(f.roster.split(/[\s,;]+/).filter(isJersey))].sort(byJersey);
+    const tid = f.teamId || newId();
+    const prev = teams.find(t => t.id === tid);
+    saveOurTeam({ id: tid, name: f.our.trim(), roster, ...(prev?.link ? { link: prev.link } : {}) });
+    const rules: Rules = { bestOf: f.fmt === '3all' ? 3 : +f.fmt, all: f.fmt === '3all', pts: f.pts, capPts: f.capPts || 0, dec: f.dec, capDec: f.capDec || 0, tos: f.tos, subs: f.subs };
+    const names = f.side === 'home' ? { home: f.our.trim(), away: f.opp.trim() } : { home: f.opp.trim(), away: f.our.trim() };
+    onCreate({ id: newId(), created: Date.now(), date: f.date, site: f.site.trim(), scorer: f.scorer.trim(), start: '', end: '', roster, ourTeamId: tid,
+      match: { our: f.side, names, rules, sets: [blankSet()], done: false } });
+  };
+  const num = (k: 'pts' | 'capPts' | 'dec' | 'capDec' | 'tos' | 'subs', label: string, hint?: string) => (
+    <label className="f">{label}{hint && <small>{hint}</small>}<input type="number" value={f[k] || ''} onChange={e => set({ [k]: +e.target.value } as Partial<typeof f>)} /></label>
+  );
+  return (
+    <main className="mx-auto max-w-4xl p-4">
+      <section className="card">
+        <h2>New match</h2>
+        <p className="lede">Only the team names are required. Our team's uniform numbers are saved on this laptop so you can tap the starting six each set.</p>
+        <h3>Our team</h3>
+        <div className="fg">
+          <label className="f">Saved team
+            <select value={f.teamId} onChange={e => { const t = teams.find(x => x.id === e.target.value); set({ teamId: t?.id ?? '', our: t?.name ?? '', roster: t?.roster.join(' ') ?? '' }); }}>
+              <option value="">+ New team</option>{teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select></label>
+          <label className="f">Team name<input type="text" value={f.our} onChange={e => set({ our: e.target.value })} placeholder="e.g. Norup 8th Grade Girls" /></label>
+          <label className="f">Uniform numbers <small>space or comma between them (optional)</small><input type="text" value={f.roster} onChange={e => set({ roster: e.target.value })} placeholder="1 3 4 7 9 10 12 15" /></label>
+          <div className="f">We are<div className="seg">{SIDES.map(t => <button type="button" key={t} className={f.side === t ? `on ${t}` : ''} onClick={() => set({ side: t })}>{t === 'home' ? 'Home' : 'Visitor'}</button>)}</div></div>
+        </div>
+        <h3>Opponent</h3>
+        <div className="fg"><label className="f">Team name<input type="text" value={f.opp} onChange={e => set({ opp: e.target.value })} placeholder="e.g. Anderson" /></label></div>
+        <h3>Match</h3>
+        <div className="fg">
+          <label className="f">Date<input type="date" value={f.date} onChange={e => set({ date: e.target.value })} /></label>
+          <label className="f">Site<input type="text" value={f.site} onChange={e => set({ site: e.target.value })} /></label>
+          <label className="f">Official scorekeeper<input type="text" value={f.scorer} onChange={e => set({ scorer: e.target.value })} /></label>
+        </div>
+        <details><summary className="note" style={{ cursor: 'pointer' }}>Format: all 3 sets, 25 / 25 / 15, capped at 28 / 28 / 18 (change)</summary>
+          <div className="fg" style={{ marginTop: 10 }}>
+            <label className="f">Format<select value={f.fmt} onChange={e => set({ fmt: e.target.value })}>
+              {[['3all', '3 sets, always all 3'], ['3', 'Best of 3'], ['5', 'Best of 5'], ['1', 'One set']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+            {num('pts', 'Sets to')}{num('capPts', 'Capped at', 'blank = no cap')}{num('dec', 'Last set to')}{num('capDec', 'Last set capped at')}{num('tos', 'Time-outs per set')}{num('subs', 'Subs per set')}
+          </div>
+        </details>
+        {err && <p className="err">{err}</p>}
+        <div className="actions"><button type="button" className="sec" onClick={onCancel}>Cancel</button><button type="button" className="pri" onClick={create}>Continue to lineups</button></div>
+      </section>
+    </main>
+  );
+}
+
+/* ------------------------------------------------------------------ one match */
+
+type Modal =
+  | { type: 'sub'; team: Side; pos: number | null; inN: string }
+  | { type: 'pen'; team: Side | null; code: PenaltyCode | null; player: string }
+  | null;
+
+function MatchView({ id }: { id: string }) {
+  const [v, setV] = useState<VbLive | null>(() => loadMatch(id));
+  const [viewSet, setViewSet] = useState<number | null>(null);
+  const [modal, setModal] = useState<Modal>(null);
+  const [err, setErr] = useState('');
+  const [note, setNote] = useState('');
+  if (!v) return <main className="mx-auto max-w-xl p-6"><p>That match isn't on this laptop. <Link to="/vb/live" className="underline">All matches</Link></p></main>;
+
+  const update = (f: (x: VbLive) => void) => setV(prev => {
+    const n = structuredClone(prev!);
+    f(n);
+    saveMatch(n);
+    return n;
+  });
+  const m = v.match, cur = m.sets.length - 1, s = m.sets[cur], [L, R] = sides(m);
+  const meta = { date: v.date, site: v.site, start: v.start, end: v.end, scorer: v.scorer };
+
+  const push = (e: MatchEvent) => update(x => { x.match.sets[x.match.sets.length - 1].events.push(e); if (!x.start) x.start = clock(); });
+  const undo = () => {
+    if (s.events.length) { update(x => { x.match.sets[x.match.sets.length - 1].events.pop(); }); return; }
+    if (cur > 0 && window.confirm(`Reopen set ${cur}? Set ${cur + 1} hasn't started; this removes it and puts set ${cur} back in play.`))
+      update(x => { x.match.sets.pop(); x.match.sets[x.match.sets.length - 1].done = false; x.match.done = false; x.end = ''; });
+  };
+  const endSet = () => update(x => {
+    const mm = x.match, i = mm.sets.length - 1;
+    mm.sets[i].done = true;
+    if (matchOverAfter(mm, i)) { mm.done = true; x.end = clock(); return; }
+    mm.sets.push(blankSet(structuredClone(mm.sets[i].lineup), nextFirstServe(mm, i)));
+  });
+
+  const top = (
+    <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-2 px-3 pt-3">
+      <Link to="/vb/live" className="sec" style={{ padding: '6px 12px', minHeight: 0 }}>All matches</Link>
+      <div className="seg">
+        {m.sets.map((x, k) => {
+          const d = x.started && x.first ? playSet(m, k) : null;
+          return <button type="button" key={k} className={(viewSet ?? cur) === k ? 'on' : ''} onClick={() => setViewSet(k === cur ? null : k)}>
+            Set {k + 1}{x.done && d ? ` · ${d.score[L]}–${d.score[R]}` : x.started ? ' · live' : ''}</button>;
+        })}
+      </div>
+      <span className="flex-1" />
+      <button type="button" className="sec" style={{ padding: '6px 12px', minHeight: 0 }} onClick={() => update(x => { x.match.swap = !x.match.swap; })}>⇄ Swap sides</button>
+    </div>
+  );
+
+  // Lineups for a set that hasn't started
+  if (!s.started && viewSet == null) {
+    return <>{top}<Lineup v={v} update={update} err={err} setErr={setErr} /></>;
+  }
+
+  const vi = viewSet ?? cur;
+  const shown = m.sets[vi].started ? vi : cur - 1;
+  const d = playSet(m, cur);
+  const srv = d.serving, num = onCourt(d, srv)[d.ridx[srv]];
+  const w = setsWon(m);
+
+  let below: React.ReactNode;
+  if (m.done) below = <Done v={v} update={update} />;
+  else if (vi !== cur) below = <div className="viewing"><b>Viewing set {vi + 1} (finished).</b><button type="button" className="pri" onClick={() => setViewSet(null)}>Back to set {cur + 1}</button></div>;
+  else {
+    const dis = d.over;
+    const side = (t: Side) => (
+      <div className={`side ${t}`}>
+        <button type="button" className="big" disabled={dis} onClick={() => push({ t: 'rally', winner: t, kind: 'n' })}>{m.names[t]}<span>point</span></button>
+        <div className="two">
+          <button type="button" className="btn" disabled={dis} onClick={() => {
+            if (d.timeouts[t].length >= m.rules.tos && !window.confirm(`${m.names[t]} has used ${d.timeouts[t].length} of ${m.rules.tos} time-outs this set. Record another anyway?`)) return;
+            push({ t: 'to', team: t });
+          }}>Time-out<small>{Math.max(0, m.rules.tos - d.timeouts[t].length)} of {m.rules.tos} left</small></button>
+          <button type="button" className="btn" disabled={dis} onClick={() => setModal({ type: 'sub', team: t, pos: null, inN: '' })}>Sub<small>{d.subs[t]} of {m.rules.subs} used</small></button>
+        </div>
+      </div>
+    );
+    const started = s.events.some(e => e.t === 'rally' || (e.t === 'pen' && PENALTIES[e.code].point));
+    below = (
+      <>
+        <div className="ctl">
+          {side(L)}
+          <div className="center">
+            <div className="score">
+              <div className={`n l ${L}${!d.over && srv === L ? ' srv' : ''}`}>{d.score[L]}</div>
+              <div className="mid">Set {cur + 1}<br />to {target(m, cur)}{cap(m, cur) ? ` · cap ${cap(m, cur)}` : ''}<br />Sets {w[L]}–{w[R]}</div>
+              <div className={`n r ${R}${!d.over && srv === R ? ' srv' : ''}`}>{d.score[R]}</div>
+            </div>
+            {!d.over && <div className="srvl">{started ? 'Serving' : 'First serve'}: <b>{m.names[srv]} #{num}</b> ({ROMAN[d.ridx[srv]]})</div>}
+            {d.over ? (
+              <div className="banner">Set {cur + 1} goes to {m.names[d.winner!]}, {Math.max(d.score.home, d.score.away)}–{Math.min(d.score.home, d.score.away)}.<br /><small>Undo if the officials disagree.</small><br />
+                <button type="button" onClick={endSet}>End set {cur + 1}</button></div>
+            ) : (
+              <div className="grid4">
+                <button type="button" className="btn ace" onClick={() => push({ t: 'rally', winner: srv, kind: 'ace' })}>Ace<small>{m.names[srv]} #{num}</small></button>
+                <button type="button" className="btn" onClick={() => push({ t: 'rally', winner: other(srv), kind: 'serr' })}>Unsuccessful serve<small>{m.names[srv]} #{num}</small></button>
+                <button type="button" className="btn" onClick={() => setModal({ type: 'pen', team: null, code: null, player: '' })}>Penalty<small>card, delay…</small></button>
+                <button type="button" className="btn undo" disabled={!s.events.length && cur === 0} onClick={undo}>Undo<small>{s.events.length ? 'last press' : cur > 0 ? `reopen set ${cur}` : 'nothing yet'}</small></button>
+              </div>
+            )}
+            {d.over && s.events.length > 0 && <button type="button" className="btn undo" onClick={undo}>Undo<small>last press</small></button>}
+          </div>
+          {side(R)}
+        </div>
+        <div className="cmt">
+          <span>COMMENTS · set {cur + 1}</span>
+          <input type="text" value={note} onChange={e => setNote(e.target.value)} maxLength={200} autoComplete="off"
+            placeholder={`Use player numbers, not names; the score right now (${d.score[L]}-${d.score[R]}) is added`}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addNote(); } }} />
+          <button type="button" className="pri" onClick={addNote}>Enter comment</button>
+        </div>
+        {s.notes.length > 0 && (
+          <div className="cmtl">{s.notes.map((n, j) => <span key={j}>{n.txt} ({n.sc[L]}-{n.sc[R]})<button type="button" aria-label="Remove comment" onClick={() => update(x => { x.match.sets[x.match.sets.length - 1].notes.splice(j, 1); })}>×</button></span>)}</div>
+        )}
+      </>
+    );
+  }
+  function addNote() {
+    const t = note.trim();
+    if (!t) return;
+    update(x => { const ss = x.match.sets[x.match.sets.length - 1]; ss.notes.push({ txt: t.slice(0, 200), at: ss.events.length, sc: { ...playSet(x.match, x.match.sets.length - 1).score } }); });
+    setNote('');
+  }
+
+  return (
+    <>
+      {top}
+      <main className="mx-auto max-w-[1500px] px-3 pb-10 pt-3">
+        {shown >= 0 && <VbSheet key={`${shown}-${!!m.swap}`} m={m} i={shown} meta={meta} live={!m.done && shown === cur} />}
+        {below}
+      </main>
+      {modal?.type === 'sub' && <SubDialog m={m} cur={cur} v={v} modal={modal} setModal={setModal} onDone={e => { setModal(null); push(e); }} />}
+      {modal?.type === 'pen' && <PenDialog m={m} cur={cur} modal={modal} setModal={setModal} onDone={e => { setModal(null); push(e); }} />}
+    </>
+  );
+}
+
+function Lineup({ v, update, err, setErr }: { v: VbLive; update: (f: (x: VbLive) => void) => void; err: string; setErr: (s: string) => void }) {
+  const m = v.match, i = m.sets.length - 1, s = m.sets[i], [L, R] = sides(m);
+  const setSlot = (t: Side, p: number, val: string) => update(x => { x.match.sets[i].lineup[t][p] = val.replace(/\D/g, '').slice(0, 2); });
+  const chip = (t: Side, n: string) => update(x => {
+    const lu = x.match.sets[i].lineup[t], k = lu.indexOf(n);
+    if (k >= 0) lu[k] = ''; else { const e = lu.findIndex(y => !y); if (e >= 0) lu[e] = n; }
+  });
+  const w = setsWon(m);
+  let serve: React.ReactNode;
+  const btns = <div className="seg">{[L, R].map(t => <button type="button" key={t} className={s.first === t ? `on ${t}` : ''} onClick={() => update(x => { x.match.sets[i].first = t; })}>{m.names[t]}</button>)}</div>;
+  if (i > 0 && deciding(m, i)) {
+    if (w.home !== w.away) {
+      const lo: Side = w.home < w.away ? 'home' : 'away';
+      serve = <><h3>{m.names[lo]} lost {i === 2 ? 'sets 1 and 2' : `sets 1 through ${i}`}, so they serve first in set {i + 1}.</h3>{btns}</>;
+    } else if (!lineupsIn(s)) {
+      serve = <><h3>Set {i + 1} is tied {w.home}–{w.away}: coin toss.</h3><p className="note">Enter both starting lineups, then record who won the toss.</p></>;
+    } else {
+      const tw = s.toss?.winner, ch = s.toss?.choice;
+      serve = (
+        <>
+          <h3>Set {i + 1} is tied {w.home}–{w.away}. Who won the coin toss?</h3>
+          <div className="seg">{[L, R].map(t => <button type="button" key={t} className={tw === t ? `on ${t}` : ''} onClick={() => update(x => { x.match.sets[i].toss = { winner: t, choice: null }; x.match.sets[i].first = null; })}>{m.names[t]}</button>)}</div>
+          {tw && <>
+            <h3 style={{ marginTop: 12 }}>{m.names[tw]} chose to</h3>
+            <div className="seg">{(['serve', 'receive'] as const).map(c => <button type="button" key={c} className={ch === c ? `on ${tw}` : ''} onClick={() => update(x => { x.match.sets[i].toss = { winner: tw, choice: c }; x.match.sets[i].first = c === 'serve' ? tw : other(tw); })}>{c === 'serve' ? 'Serve' : 'Receive'}</button>)}</div>
+            {s.first && <p className="note">{m.names[s.first]} serves first.</p>}
+          </>}
+        </>
+      );
+    }
+  } else {
+    serve = <><h3>{i === 0 ? 'Who serves first? (from the coin toss)' : `Who serves first? Teams alternate, so it's ${m.names[other(m.sets[i - 1].first!)]}, who received first in set ${i}.`}</h3>{btns}</>;
+  }
+  const start = () => {
+    for (const t of SIDES) {
+      const lu = s.lineup[t];
+      if (lu.some(n => !isJersey(n))) return setErr(`${m.names[t]}: enter all six uniform numbers (1 or 2 digits).`);
+      if (new Set(lu).size < 6) return setErr(`${m.names[t]}: a number is listed twice.`);
+    }
+    if (!s.first) return setErr(deciding(m, i) && i > 0 && w.home === w.away ? 'Record who won the coin toss and what they chose.' : 'Choose who serves first.');
+    setErr('');
+    update(x => { x.match.sets[i].started = true; });
+  };
+  return (
+    <main className="mx-auto max-w-5xl p-3">
+      <section className="card" style={{ maxWidth: 1100 }}>
+        <h2>Set {i + 1} lineups</h2>
+        <p className="lede">{i ? "Filled in from last set's starting six. Change anyone who is starting in a different spot." : 'Enter the uniform numbers exactly as the lineup sheets list them.'}</p>
+        <div className="lu">
+          {[L, R].map(t => {
+            const ours = t === m.our;
+            return (
+              <section key={t} className={`lp ${t}`}>
+                <h3>{m.names[t]}<small>{t === 'home' ? 'Home' : 'Visitor'}{ours ? ' · our team' : ''}</small></h3>
+                <div className="note">Starting six, in serving order</div>
+                <div className="slots">{ROMAN.map((r, p) => <label key={r}>{r}<input type="text" inputMode="numeric" maxLength={2} value={s.lineup[t][p]} aria-label={`${m.names[t]} server ${r}`} onChange={e => setSlot(t, p, e.target.value)} /></label>)}</div>
+                {ours && v.roster.length > 0 && <>
+                  <div className="note">Tap numbers to fill I to VI; tap again to take one out.</div>
+                  <div className="chips">{v.roster.map(n => <button type="button" key={n} className={`chip${s.lineup[t].includes(n) ? ' on' : ''}`} onClick={() => chip(t, n)}>{n}</button>)}</div>
+                </>}
+              </section>
+            );
+          })}
+        </div>
+        {serve}
+        {err && <p className="err">{err}</p>}
+        <div className="actions">
+          {i > 0 && !s.events.length && <button type="button" className="sec" onClick={() => update(x => { x.match.sets.pop(); x.match.sets[x.match.sets.length - 1].done = false; })}>Back to set {i}</button>}
+          <button type="button" className="pri" onClick={start}>Start set {i + 1}</button>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function SubDialog({ m, cur, v, modal, setModal, onDone }: { m: Match; cur: number; v: VbLive; modal: Extract<Modal, { type: 'sub' }>; setModal: (x: Modal) => void; onDone: (e: MatchEvent) => void }) {
+  const d = playSet(m, cur), t = modal.team, court = onCourt(d, t);
+  const bench = t === m.our ? v.roster.filter(n => !court.includes(n)) : [];
+  const check = modal.pos != null && modal.inN ? checkSub(m, cur, t, modal.pos, modal.inN) : null;
+  const ok = modal.pos != null && !!check && !check.block;
+  return (
+    <div className="ov" onClick={e => { if (e.target === e.currentTarget) setModal(null); }}>
+      <div className="dlg" role="dialog" aria-modal="true">
+        <h3>{m.names[t]} substitution</h3>
+        <p>Who is coming out?</p>
+        <div className="pos">{court.map((n, p) => <button type="button" key={p} className={modal.pos === p ? 'on' : ''} onClick={() => setModal({ ...modal, pos: p })}><small>{ROMAN[p]}</small>#{n}</button>)}</div>
+        <p>Who is going in?</p>
+        {bench.length > 0 && <div className="chips">{bench.map(n => <button type="button" key={n} className={`chip${modal.inN === n ? ' on' : ''}`} onClick={() => setModal({ ...modal, inN: n })}>{n}</button>)}</div>}
+        <input type="text" inputMode="numeric" maxLength={2} placeholder="Uniform #" value={modal.inN} style={{ maxWidth: 140 }}
+          onChange={e => setModal({ ...modal, inN: e.target.value.replace(/\D/g, '') })}
+          onKeyDown={e => { if (e.key === 'Enter' && ok) onDone({ t: 'sub', team: t, pos: modal.pos!, inN: modal.inN }); }} />
+        {check?.block && <div className="warn bad">{check.block}</div>}
+        {check?.warn.map(x => <div key={x} className="warn">{x}</div>)}
+        <div className="actions"><button type="button" className="sec" onClick={() => setModal(null)}>Cancel</button>
+          <button type="button" className="pri" disabled={!ok} onClick={() => onDone({ t: 'sub', team: t, pos: modal.pos!, inN: modal.inN })}>Record sub</button></div>
+      </div>
+    </div>
+  );
+}
+
+function PenDialog({ m, cur, modal, setModal, onDone }: { m: Match; cur: number; modal: Extract<Modal, { type: 'pen' }>; setModal: (x: Modal) => void; onDone: (e: MatchEvent) => void }) {
+  const d = playSet(m, cur), [L, R] = sides(m);
+  const prior: { k: number; e: Extract<MatchEvent, { t: 'pen' }> }[] = [];
+  m.sets.forEach((s, k) => s.events.forEach(e => { if (e.t === 'pen' && e.team === modal.team) prior.push({ k, e }); }));
+  const delays = prior.filter(x => x.e.code === 'DY' || x.e.code === 'DR').length;
+  const court = modal.team ? onCourt(d, modal.team) : [];
+  return (
+    <div className="ov" onClick={e => { if (e.target === e.currentTarget) setModal(null); }}>
+      <div className="dlg" role="dialog" aria-modal="true">
+        <h3>Penalty</h3>
+        <p>Against which team?</p>
+        <div className="seg">{[L, R].map(t => <button type="button" key={t} className={modal.team === t ? `on ${t}` : ''} onClick={() => setModal({ ...modal, team: t, player: '' })}>{m.names[t]}</button>)}</div>
+        {modal.team && <>
+          <p>What was called?</p>
+          <div className="pens">{(Object.keys(PENALTIES) as PenaltyCode[]).map(c => (
+            <button type="button" key={c} className={modal.code === c ? 'on' : ''} onClick={() => setModal({ ...modal, code: c })}>
+              {PENALTIES[c].label}{((c === 'DY' && !delays) || (c === 'DR' && delays > 0)) && <span className="sug">{delays ? 'later delay' : '1st delay'}</span>}
+              <small>{PENALTIES[c].point ? 'Point to the opponent' : 'No point'}</small>
+            </button>))}</div>
+          {prior.length > 0 && <div className="hist">Already this match: {prior.map(x => `${PENALTIES[x.e.code].label}${x.e.player ? ` ${x.e.player === 'coach' ? 'coach' : '#' + x.e.player}` : ''} (set ${x.k + 1})`).join(' · ')}</div>}
+          <p>Player <span className="note">(optional)</span></p>
+          <div className="chips">
+            {court.map(n => <button type="button" key={n} className={`chip${modal.player === n ? ' on' : ''}`} onClick={() => setModal({ ...modal, player: modal.player === n ? '' : n })}>{n}</button>)}
+            <button type="button" className={`chip${modal.player === 'coach' ? ' on' : ''}`} onClick={() => setModal({ ...modal, player: modal.player === 'coach' ? '' : 'coach' })}>Coach</button>
+          </div>
+          <input type="text" inputMode="numeric" maxLength={2} placeholder="Bench #" style={{ maxWidth: 140 }}
+            value={modal.player && modal.player !== 'coach' && !court.includes(modal.player) ? modal.player : ''}
+            onChange={e => setModal({ ...modal, player: e.target.value.replace(/\D/g, '') })} />
+        </>}
+        {modal.team && modal.code && PENALTIES[modal.code].point && <div className="warn">{m.names[other(modal.team)]} gets the point{d.serving === modal.team ? ' and the serve' : ''}.</div>}
+        <div className="actions"><button type="button" className="sec" onClick={() => setModal(null)}>Cancel</button>
+          <button type="button" className="pri" disabled={!modal.team || !modal.code} onClick={() => onDone({ t: 'pen', team: modal.team!, code: modal.code!, player: modal.player })}>Record</button></div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ end of match: PDF + save */
+
+function Done({ v, update }: { v: VbLive; update: (f: (x: VbLive) => void) => void }) {
+  const m = v.match, [L, R] = sides(m), w = setsWon(m), win: Side = w.home > w.away ? 'home' : 'away';
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      <div className="viewing">
+        <div>
+          <h3 style={{ margin: 0 }}>{m.names[win]} win {Math.max(w.home, w.away)}–{Math.min(w.home, w.away)}</h3>
+          <div className="note">{m.sets.map((_, k) => { const d = playSet(m, k); return `${d.score[L]}–${d.score[R]}`; }).join(', ')} · use the set tabs to check each sheet</div>
+        </div>
+        <span style={{ flex: 1 }} />
+        <button type="button" className="sec" onClick={() => update(x => { x.match.done = false; x.end = ''; x.match.sets[x.match.sets.length - 1].done = false; })}>Reopen last set</button>
+        <button type="button" className="pri" disabled={busy} onClick={async () => {
+          setBusy(true);
+          try { (await vbScoresheetPdf(m, { date: v.date, site: v.site, start: v.start, end: v.end, scorer: v.scorer })).save(vbSheetFileName(m, v.date)); } finally { setBusy(false); }
+        }}>{busy ? 'Making the PDF…' : '⬇ Scoresheets (PDF)'}</button>
+      </div>
+      <SavePanel v={v} update={update} />
+    </>
+  );
+}
+
+function SavePanel({ v, update }: { v: VbLive; update: (f: (x: VbLive) => void) => void }) {
+  const [signedIn, setSignedIn] = useState<boolean | undefined>(undefined);
+  const [teams, setTeams] = useState<TeamRecord[] | null>(null);
+  const [teamId, setTeamId] = useState('');
+  const [seasonId, setSeasonId] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const link = listOurTeams().find(t => t.id === v.ourTeamId)?.link;
+
+  useEffect(() => {
+    if (!supabase || v.practice) { setSignedIn(false); return; }
+    supabase.auth.getSession().then(async ({ data }) => {
+      setSignedIn(!!data.session);
+      if (!data.session) return;
+      try {
+        const list = (await listTeams()).filter(t => t.sport === 'volleyball');
+        setTeams(list);
+        const t = list.find(x => x.id === link?.teamId) ?? list[0];
+        setTeamId(t?.id ?? '');
+        setSeasonId((t?.seasons.find(s => s.id === link?.seasonId) ?? t?.seasons[t.seasons.length - 1])?.id ?? '');
+      } catch (e) { setMsg(e instanceof Error ? e.message : 'Could not load teams.'); }
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (v.practice) return <p className="note" style={{ marginTop: 12 }}>Practice matches stay on this laptop.</p>;
+  const m = v.match, w = setsWon(m), team = teams?.find(t => t.id === teamId);
+  return (
+    <section className="card" style={{ marginTop: 14, maxWidth: 'none' }}>
+      <h3>Save to the website</h3>
+      {signedIn === false && <p className="note">Sign in on the <Link to="/scorekeeper" className="underline">Scorekeeper page</Link> first, then come back to this match.</p>}
+      {signedIn && teams && teams.length === 0 && <p className="note">No volleyball team on the website yet. Add one on the <Link to="/scorekeeper" className="underline">Scorekeeper page</Link> (choose Volleyball), then come back.</p>}
+      {signedIn && teams && teams.length > 0 && (
+        <div className="fg" style={{ alignItems: 'end' }}>
+          <label className="f">Team<select value={teamId} onChange={e => { const t = teams.find(x => x.id === e.target.value); setTeamId(e.target.value); setSeasonId(t?.seasons[t.seasons.length - 1]?.id ?? ''); }}>
+            {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+          <label className="f">Season<select value={seasonId} onChange={e => setSeasonId(e.target.value)}>{team?.seasons.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
+          <button type="button" className="pri" disabled={!seasonId || busy} onClick={async () => {
+            setBusy(true); setMsg('');
+            try {
+              const id = await saveVbMatch(seasonId, {
+                date: v.date, opponent: m.names[other(m.our)], site: m.our, setsWon: w[m.our], setsLost: w[other(m.our)], finished: m.done,
+                record: matchRecord(m, { start: v.start, end: v.end, scorer: v.scorer, site: v.site }),
+              }, v.submittedId);
+              update(x => { x.submittedId = id; });
+              const ot = listOurTeams().find(t => t.id === v.ourTeamId);
+              if (ot) saveOurTeam({ ...ot, link: { teamId, seasonId } });
+              setMsg(v.submittedId ? 'Updated on the website.' : 'Saved to the website.');
+            } catch (e) { setMsg(e instanceof Error ? e.message : 'Saving failed.'); } finally { setBusy(false); }
+          }}>{v.submittedId ? 'Update the saved match' : 'Save match'}</button>
+        </div>
+      )}
+      {msg && <p className="note" role="status">{msg}</p>}
+      {v.submittedId && <div style={{ marginTop: 12 }}><SharePanel url={vbPageUrl(v.submittedId)} title="Match page for the visiting coach" note="Scan with a phone: score, team stats, both box scores (numbers only) and the scoresheet PDF." /></div>}
+      <p className="note">Saved: jersey numbers, the button record and your comments (numbers only, never names).</p>
+    </section>
+  );
+}

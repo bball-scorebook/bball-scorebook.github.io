@@ -111,3 +111,12 @@ test('sample volleyball team: three finished league matches, all three sets play
   }
   assert.equal(seasonStats(ms.map(r => r.match)).matches.length, 3);
 });
+
+test('the scoresheet PDF draws every set: two per page', async () => {
+  const { SAMPLE_VB_TEAM } = await import('../src/volleyball/sample.ts');
+  const { vbScoresheetPdf, vbSheetFileName } = await import('../src/export/vbSheetPdf.ts');
+  const r = SAMPLE_VB_TEAM.seasons[0].matches[0];
+  const doc = await vbScoresheetPdf(r.match, { date: r.date, site: 'Gym', start: '6:00 PM', end: '7:00 PM', scorer: 'B. Scorer' });
+  assert.equal(doc.getNumberOfPages(), 2);
+  assert.equal(vbSheetFileName(r.match, r.date), '2026-09-10 Riverside at Sample Owls volleyball.pdf');
+});

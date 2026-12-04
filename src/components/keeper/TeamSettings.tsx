@@ -10,6 +10,7 @@ export interface TeamForm {
   slug: string;
   jerseyMode: JerseyMode;
   links: PlayerLink[];
+  sport?: 'basketball' | 'volleyball';
 }
 
 export function TeamSettings({ initial, onSave, onCancel, onDelete }: {
@@ -27,7 +28,7 @@ export function TeamSettings({ initial, onSave, onCancel, onDelete }: {
   const dupHome = new Set(links.map(l => l.home)).size !== links.length;
   const dupAway = new Set(links.map(l => l.away)).size !== links.length;
   const incomplete = links.some(l => !l.home || !l.away);
-  const slugOk = SLUG.test(t.slug) && t.slug.length >= 2 && !t.slug.startsWith('sample') && !['scorekeeper', 'live', 'game', 'past'].includes(t.slug);
+  const slugOk = SLUG.test(t.slug) && t.slug.length >= 2 && !t.slug.startsWith('sample') && !['scorekeeper', 'live', 'game', 'past', 'vb'].includes(t.slug);
   const ok = t.name.trim() && slugOk && !(t.jerseyMode === 'home-away' && (dupHome || dupAway || incomplete));
 
   const setLink = (i: number, patch: Partial<PlayerLink>) => setT({ ...t, links: links.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
@@ -43,6 +44,17 @@ export function TeamSettings({ initial, onSave, onCancel, onDelete }: {
         <h2 className="text-lg font-bold">{t.id ? 'Team settings' : 'New team'}</h2>
         <button type="button" onClick={onCancel} className="text-sm font-semibold text-zinc-600 hover:text-zinc-900">Cancel</button>
       </div>
+
+      {!t.id ? (
+        <fieldset className="text-sm">
+          <legend className="mb-1 text-zinc-600">Sport</legend>
+          <div className="flex gap-4">
+            {(['basketball', 'volleyball'] as const).map(sp => (
+              <label key={sp} className="flex items-center gap-2"><input type="radio" name="sport" checked={(t.sport ?? 'basketball') === sp} onChange={() => setT({ ...t, sport: sp, jerseyMode: sp === 'volleyball' ? 'single' : t.jerseyMode })} />{sp === 'basketball' ? 'Basketball' : 'Volleyball'}</label>
+            ))}
+          </div>
+        </fieldset>
+      ) : t.sport === 'volleyball' && <p className="text-sm text-zinc-600">Volleyball team</p>}
 
       <label className="block text-sm">
         <span className="mb-1 block text-zinc-600">Team name (shown at the top of the coach's page)</span>
@@ -62,7 +74,7 @@ export function TeamSettings({ initial, onSave, onCancel, onDelete }: {
         {t.id && t.slug !== initial.slug && <span className="mt-1 block text-xs text-amber-800">Changing the link breaks the old one; tell the coach the new link.</span>}
       </label>
 
-      <fieldset className="text-sm">
+      {t.sport !== 'volleyball' && <fieldset className="text-sm">
         <legend className="mb-1 text-zinc-600">Jersey numbers</legend>
         <div className="space-y-1.5">
           <label className="flex items-start gap-2">
@@ -74,7 +86,7 @@ export function TeamSettings({ initial, onSave, onCancel, onDelete }: {
             <span>Players wear <strong>different home and away numbers</strong>.</span>
           </label>
         </div>
-      </fieldset>
+      </fieldset>}
 
       {t.jerseyMode === 'home-away' && (
         <div className="rounded-lg bg-zinc-50 p-3">

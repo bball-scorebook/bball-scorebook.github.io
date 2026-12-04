@@ -1,5 +1,11 @@
 # Scorebook
 
+**Volleyball** (added 2026-12-04, see `docs/VOLLEYBALL.md`): score live at `/vb/live` on a
+laptop (one button per rally; the rally-scoring sheet fills in above the buttons), save the
+match to a volleyball team from the end-of-match screen, share `/vb/game/<id>` (QR code,
+scoresheet PDF), and coaches see season stats at their team link. Teams get a sport
+(Basketball/Volleyball) when created on the Scorekeeper page.
+
 Season totals for school basketball teams, built from the paper scorebook.
 Each coach gets one page, such as `bball-scorebook.github.io/smith`, with four tabs:
 

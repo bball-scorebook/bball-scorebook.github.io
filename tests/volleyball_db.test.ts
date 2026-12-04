@@ -94,3 +94,16 @@ test('a record may hold jersey numbers only: names and unknown keys are refused'
     await assert.rejects(insert(d, EDITOR, seasonId, r), /vb_matches_record_check/);
   }
 });
+
+test('a scored match record (matchRecord) passes the database check', async () => {
+  const { SAMPLE_VB_TEAM } = await import('../src/volleyball/sample.ts');
+  const { matchRecord } = await import('../src/volleyball/match.ts');
+  const d = await db();
+  const seasonId = await setup(d);
+  for (const r of SAMPLE_VB_TEAM.seasons[0].matches) {
+    const m = structuredClone(r.match);
+    m.sets[0].notes.push({ txt: '#6 injured, play stopped', at: 3, sc: { home: 2, away: 1 } });
+    m.sets[1].toss = { winner: 'home', choice: null };
+    await insert(d, EDITOR, seasonId, matchRecord(m, { start: '6:00 PM', end: '7:10 PM', scorer: 'B. Scorer', site: 'Norup gym' }));
+  }
+});

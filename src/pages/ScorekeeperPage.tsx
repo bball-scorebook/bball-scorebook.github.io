@@ -4,7 +4,7 @@ import { startPastGame } from './PastGamePage.tsx';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../data/client.ts';
 import {
-  addSeason, deleteGame, deleteTeam, isEditor, listTeams, saveGame, saveLinks, saveTeam, signIn, signOut, type TeamRecord,
+  addSeason, deleteGame, deleteTeam, deleteVbMatch, isEditor, listTeams, saveGame, saveLinks, saveTeam, signIn, signOut, type TeamRecord,
 } from '../data/editor.ts';
 import { blankDraft, draftFromGame, draftToGame, type Draft } from '../scan/draft.ts';
 import { GameEditor } from '../components/keeper/GameEditor.tsx';
@@ -13,6 +13,7 @@ import { shortDate } from '../components/format.ts';
 import { linkOurTeam, loadGame, loadOurTeam, saveGame as saveLive } from '../live/storage.ts';
 import { SharePanel } from '../components/SharePanel.tsx';
 import { gamePageUrl } from '../data/games.ts';
+import { vbPageUrl } from '../data/vb.ts';
 import { toDraft } from '../live/game.ts';
 
 function Shell({ children, onSignOut }: { children: React.ReactNode; onSignOut?: () => void }) {
@@ -25,6 +26,7 @@ function Shell({ children, onSignOut }: { children: React.ReactNode; onSignOut?:
         </div>
         <div className="flex items-center gap-4">
           <Link to="/live" className="text-sm font-semibold text-accent underline">Live scoring</Link>
+          <Link to="/vb/live" className="text-sm font-semibold text-accent underline">Volleyball</Link>
           {onSignOut && <button type="button" onClick={onSignOut} className="text-sm font-semibold text-zinc-600 hover:text-zinc-900">Sign out</button>}
         </div>
       </div>
@@ -98,7 +100,7 @@ function Dashboard({ liveId }: { liveId?: string }) {
         initial={view.form}
         onCancel={() => setView({ kind: 'home' })}
         onSave={async f => {
-          const id = await saveTeam({ id: f.id, slug: f.slug, name: f.name, jerseyMode: f.jerseyMode });
+          const id = await saveTeam({ id: f.id, slug: f.slug, name: f.name, jerseyMode: f.jerseyMode, sport: f.sport });
           await saveLinks(id, f.links);
           if (!f.id) await addSeason(id, defaultSeasonLabel());
           await reload(id);
@@ -187,12 +189,32 @@ function Dashboard({ liveId }: { liveId?: string }) {
                 <div>
                   <h2 className="text-lg font-bold">{team.name}</h2>
                   <Link to={`/${team.slug}`} className="text-sm text-accent underline">bball-scorebook.github.io/{team.slug}</Link>
-                  <span className="ml-2 text-xs text-zinc-500">{team.jerseyMode === 'single' ? 'one number per player' : `home/away numbers (${team.links.length} pairs)`}</span>
+                  <span className="ml-2 text-xs text-zinc-500">{team.sport === 'volleyball' ? 'volleyball' : team.jerseyMode === 'single' ? 'one number per player' : `home/away numbers (${team.links.length} pairs)`}</span>
                 </div>
-                <button type="button" onClick={() => setView({ kind: 'team', form: { id: team.id, name: team.name, slug: team.slug, jerseyMode: team.jerseyMode, links: team.links } })} className="text-sm font-semibold text-zinc-600 underline">Team settings</button>
+                <button type="button" onClick={() => setView({ kind: 'team', form: { id: team.id, name: team.name, slug: team.slug, jerseyMode: team.jerseyMode, links: team.links, sport: team.sport } })} className="text-sm font-semibold text-zinc-600 underline">Team settings</button>
               </div>
 
-              {season ? (
+              {season && team.sport === 'volleyball' ? (
+                <>
+                  <Link to="/vb/live" className="mt-4 inline-block w-full rounded-lg bg-accent py-3 text-center text-lg font-semibold text-white sm:w-auto sm:px-6">Score a match (volleyball live)</Link>
+                  <p className="mt-2 text-sm text-zinc-600">Matches are scored on the laptop, then saved here from the end-of-match screen.</p>
+                  <h3 className="mt-5 text-sm font-semibold uppercase tracking-wide text-zinc-500">{season.label}: {season.vb.length} {season.vb.length === 1 ? 'match' : 'matches'}</h3>
+                  <ul className="mt-2 divide-y divide-zinc-100">
+                    {[...season.vb].reverse().map(g => (
+                      <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                        <span className="num"><span className="text-zinc-500">{shortDate(g.date)}</span> {g.site === 'away' ? '@' : 'vs.'} {g.opponent} <strong>{g.setsWon}–{g.setsLost}</strong></span>
+                        <span className="flex gap-3">
+                          <a href={vbPageUrl(g.id)} className="font-semibold text-accent underline">Match page</a>
+                          <button type="button" className="text-red-700 underline" onClick={async () => {
+                            if (!window.confirm(`Delete the ${shortDate(g.date)} match vs. ${g.opponent}?`)) return;
+                            try { await deleteVbMatch(g.id); await reload(teamId, season.id); } catch (e) { setError(e instanceof Error ? e.message : 'Delete failed.'); }
+                          }}>Delete</button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : season ? (
                 <>
                   <button type="button" onClick={() => { setFlash(''); setShared(null); setView({ kind: 'game', seasonId: season.id, draft: blankDraft('') }); }}
                     className="mt-4 w-full rounded-lg bg-accent py-3 text-lg font-semibold text-white sm:w-auto sm:px-6">+ Add a game</button>

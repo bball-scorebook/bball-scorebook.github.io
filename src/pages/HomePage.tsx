@@ -10,7 +10,7 @@ export function HomePage() {
         <h1 className="text-3xl font-bold tracking-tight">Scorebook</h1>
       </div>
       <p className="mt-4 text-lg text-zinc-700">
-        Season totals for school basketball teams, updated from the paper scorebook after every game.
+        Season totals for school basketball and volleyball teams, updated after every game.
       </p>
       <p className="mt-3 text-zinc-700">
         Each team has its own page. Ask your scorekeeper for your team's link.
@@ -18,6 +18,7 @@ export function HomePage() {
 
       <p className="mt-3 text-sm text-zinc-500">
         Scorekeepers: <Link to="/live" className="font-medium text-accent underline underline-offset-4">live scoring</Link> ·{' '}
+        <Link to="/vb/live" className="font-medium text-accent underline underline-offset-4">volleyball scoring</Link> ·{' '}
         <Link to="/scorekeeper" className="font-medium text-accent underline underline-offset-4">scorekeeper sign-in</Link>
       </p>
 
@@ -37,7 +38,7 @@ export function HomePage() {
           ))}
           <li>
             <Link to={`/${SAMPLE_VB_TEAM.slug}`} className="font-medium text-accent underline underline-offset-4 hover:no-underline">{SAMPLE_VB_TEAM.name}</Link>
-            <span className="text-sm text-zinc-500"> — volleyball (coming soon)</span>
+            <span className="text-sm text-zinc-500"> — volleyball</span>
           </li>
         </ul>
       </section>

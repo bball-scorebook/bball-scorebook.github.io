@@ -26,29 +26,40 @@ export async function isEditor(): Promise<boolean> {
   return !error && data === true;
 }
 
+export type Sport = 'basketball' | 'volleyball';
+export interface VbMatchSummary { id: string; date: string; opponent: string; site: 'home' | 'away'; setsWon: number; setsLost: number }
+
 export interface TeamRecord {
   id: string;
   slug: string;
   name: string;
+  sport: Sport;
   jerseyMode: JerseyMode;
   links: PlayerLink[];
-  seasons: { id: string; label: string; games: (Game & { seasonId: string })[] }[];
+  seasons: { id: string; label: string; games: (Game & { seasonId: string })[]; vb: VbMatchSummary[] }[];
 }
 
+const KEEPER_SELECT = TEAM_SELECT.replace('jersey_mode,', 'jersey_mode, sport,').replace('games(*)', 'games(*), vb_matches(id, played_on, opponent, site, sets_won, sets_lost)');
+type VbRow = { id: string; played_on: string; opponent: string; site: 'home' | 'away'; sets_won: number; sets_lost: number };
+
 export async function listTeams(): Promise<TeamRecord[]> {
-  const { data, error } = await db().from('teams').select(TEAM_SELECT).order('name');
+  const { data, error } = await db().from('teams').select(KEEPER_SELECT).order('name');
   fail('Loading teams', error);
-  return ((data ?? []) as unknown as TeamRow[]).map(r => {
+  return ((data ?? []) as unknown as (TeamRow & { sport?: string })[]).map(r => {
     const t = teamFromRow(r);
+    const rawSeasons = (r.seasons ?? []) as unknown as { id: string; vb_matches?: VbRow[] | null }[];
+    const vb = (id: string) => (rawSeasons.find(s => s.id === id)?.vb_matches ?? [])
+      .map(x => ({ id: x.id, date: x.played_on, opponent: x.opponent, site: x.site, setsWon: x.sets_won, setsLost: x.sets_lost }))
+      .sort((a, b) => a.date.localeCompare(b.date));
     return {
-      id: r.id, slug: t.slug, name: t.name, jerseyMode: t.jerseyMode, links: [...t.playerLinks],
-      seasons: t.seasons.map(s => ({ id: s.id, label: s.label, games: s.games.map(g => ({ ...g, seasonId: s.id })) })),
+      id: r.id, slug: t.slug, name: t.name, sport: r.sport === 'volleyball' ? 'volleyball' : 'basketball', jerseyMode: t.jerseyMode, links: [...t.playerLinks],
+      seasons: t.seasons.map(s => ({ id: s.id, label: s.label, games: s.games.map(g => ({ ...g, seasonId: s.id })), vb: vb(s.id) })),
     };
   });
 }
 
-export async function saveTeam(t: { id?: string; slug: string; name: string; jerseyMode: JerseyMode }): Promise<string> {
-  const values = { slug: t.slug, name: t.name.trim(), jersey_mode: t.jerseyMode };
+export async function saveTeam(t: { id?: string; slug: string; name: string; jerseyMode: JerseyMode; sport?: Sport }): Promise<string> {
+  const values = { slug: t.slug, name: t.name.trim(), jersey_mode: t.jerseyMode, ...(t.id ? {} : { sport: t.sport ?? 'basketball' }) };
   const res = t.id
     ? await db().from('teams').update(values).eq('id', t.id).select('id').single()
     : await db().from('teams').insert(values).select('id').single();
@@ -83,4 +94,18 @@ export async function saveGame(seasonId: string, game: Omit<Game, 'id'>, id?: st
 
 export async function deleteGame(id: string) {
   fail('Deleting the game', (await db().from('games').delete().eq('id', id)).error);
+}
+
+/** Volleyball: save a scored match (the full button record, numbers only). */
+export async function saveVbMatch(seasonId: string, v: { date: string; opponent: string; site: 'home' | 'away'; setsWon: number; setsLost: number; finished: boolean; record: unknown }, id?: string): Promise<string> {
+  const row = { season_id: seasonId, played_on: v.date, opponent: v.opponent.trim().slice(0, 80), site: v.site, sets_won: v.setsWon, sets_lost: v.setsLost, finished: v.finished, record: v.record };
+  const res = id
+    ? await db().from('vb_matches').update(row).eq('id', id).select('id').single()
+    : await db().from('vb_matches').insert(row).select('id').single();
+  fail('Saving the match', res.error);
+  return (res.data as { id: string }).id;
+}
+
+export async function deleteVbMatch(id: string) {
+  fail('Deleting the match', (await db().from('vb_matches').delete().eq('id', id)).error);
 }

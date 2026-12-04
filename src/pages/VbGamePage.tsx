@@ -5,6 +5,7 @@ import { sides, type Side } from '../volleyball/match.ts';
 import { analyzeMatch, pct, type PlayerStats, type TeamStats } from '../volleyball/stats.ts';
 import { SharePanel } from '../components/SharePanel.tsx';
 import { usePageIcon } from '../components/usePageIcon.ts';
+import { vbScoresheetPdf, vbSheetFileName } from '../export/vbSheetPdf.ts';
 
 const sgn = (n: number) => (n > 0 ? `+${n}` : String(n));
 const byJersey = (a: string, b: string) => +a - +b || a.length - b.length;
@@ -69,6 +70,7 @@ export function VbGamePage() {
   const { id = '' } = useParams();
   const [view, setView] = useState<VbMatchView | null | undefined>(undefined);
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true;
     getVbMatch(id).then(v => { if (live) setView(v ?? null); }).catch(e => { if (live) { setError(e.message); setView(null); } });
@@ -109,7 +111,14 @@ export function VbGamePage() {
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-sm text-zinc-500">Scoresheet PDF download: coming in the next step.</p>
+      <div className="mt-4">
+        <button type="button" disabled={busy} onClick={async () => {
+          setBusy(true);
+          const r = m as typeof m & { start?: string; end?: string; scorer?: string; site?: string };
+          try { (await vbScoresheetPdf(m, { date: view.rec.date, site: r.site, start: r.start, end: r.end, scorer: r.scorer })).save(vbSheetFileName(m, view.rec.date)); } finally { setBusy(false); }
+        }} className="w-full rounded-xl bg-accent px-5 py-4 text-lg font-bold text-white disabled:opacity-50 sm:w-auto">{busy ? 'Making the PDF…' : '⬇ Download scoresheets (PDF)'}</button>
+        <p className="mt-2 text-sm text-zinc-600">Both teams' sheets from the scorer's table, two sets per page. Jersey numbers only.</p>
+      </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[2fr_3fr]">
         <section className="rounded-xl border border-zinc-200 bg-white p-4">
