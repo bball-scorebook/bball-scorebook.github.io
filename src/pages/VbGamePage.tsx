@@ -4,6 +4,7 @@ import { getVbMatch, vbPageUrl, type VbMatchView } from '../data/vb.ts';
 import { sides, type Side } from '../volleyball/match.ts';
 import { analyzeMatch, pct, type PlayerStats, type TeamStats } from '../volleyball/stats.ts';
 import { SharePanel } from '../components/SharePanel.tsx';
+import { usePageIcon } from '../components/usePageIcon.ts';
 
 const sgn = (n: number) => (n > 0 ? `+${n}` : String(n));
 const byJersey = (a: string, b: string) => +a - +b || a.length - b.length;
@@ -74,6 +75,7 @@ export function VbGamePage() {
     return () => { live = false; };
   }, [id]);
   const stats = useMemo(() => (view ? analyzeMatch(view.rec.match) : null), [view]);
+  usePageIcon('/favicon-vb.svg', view ? `${view.rec.match.names.away} at ${view.rec.match.names.home} · volleyball` : 'Volleyball match');
 
   if (view === undefined) return <main className="mx-auto max-w-4xl px-4 py-10 text-zinc-500">Loading…</main>;
   if (!view || !stats) {

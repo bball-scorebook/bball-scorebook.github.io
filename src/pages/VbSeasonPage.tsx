@@ -5,6 +5,7 @@ import { ROMAN, other } from '../volleyball/match.ts';
 import { pct, seasonStats, type PlayerStats } from '../volleyball/stats.ts';
 import { vbPageId } from '../data/vb.ts';
 import { CompareTable, teamRows } from './VbGamePage.tsx';
+import { usePageIcon } from '../components/usePageIcon.ts';
 
 const sgn = (n: number) => (n > 0 ? `+${n}` : String(n));
 const byJersey = (a: string, b: string) => +a - +b || a.length - b.length;
@@ -37,6 +38,7 @@ const TABS = [{ id: 'players', label: 'Players' }, { id: 'rotations', label: 'Ro
 
 export function VbSeasonPage({ team }: { team: VbTeam }) {
   const [params, setParams] = useSearchParams();
+  usePageIcon('/favicon-vb.svg', team.name);
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: 'n', dir: 1 });
   const [open, setOpen] = useState<string | null>(null);
   const season = team.seasons.find(s => s.id === params.get('season')) ?? team.seasons[team.seasons.length - 1];

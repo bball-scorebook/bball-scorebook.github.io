@@ -1,7 +1,7 @@
 -- Volleyball, added to the scorebook schema. Run AFTER scorebook_setup.sql.
 -- Safe to run more than once. Touches nothing outside the scorebook schema.
 --
--- Ben approved running this on the live database 2026-12-04 ("Go ahead").
+-- Applied to the live database 2026-12-04 after Ben's go-ahead, through the Supabase connector (execute_sql).
 --
 -- Same rules as basketball (AGENTS.md): players are jersey numbers only, never names;
 -- anyone may read (coach pages and game pages are public by link); only editors write.
