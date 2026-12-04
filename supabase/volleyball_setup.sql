@@ -1,7 +1,7 @@
 -- Volleyball, added to the scorebook schema. Run AFTER scorebook_setup.sql.
 -- Safe to run more than once. Touches nothing outside the scorebook schema.
 --
--- DRAFT (2026-12-04): not applied to the live database yet. Ben approves before it runs.
+-- Ben approved running this on the live database 2026-12-04 ("Go ahead").
 --
 -- Same rules as basketball (AGENTS.md): players are jersey numbers only, never names;
 -- anyone may read (coach pages and game pages are public by link); only editors write.
@@ -20,10 +20,9 @@
 --                notes: [{txt, at, sc: {home, away}}],     -- typed comments (see note below)
 --                done }] }
 --
--- NOTE for Ben: `notes` is free text typed by the scorer. The database can check that
--- every other field is a number, a jersey or a fixed word, but it cannot tell whether
--- a comment contains a player's name. Decide: allow comments (scorer's responsibility),
--- or keep comments on the laptop only (then drop `notes` from the allowed keys).
+-- Comments: `notes` is free text typed by the scorer. Ben (2026-12-04): comments are saved;
+-- the scorer refers to players by number in them, never by name. The database checks
+-- every other field (numbers, jerseys, fixed words) but cannot read the comment text.
 
 alter table scorebook.teams add column if not exists sport text not null default 'basketball';
 
