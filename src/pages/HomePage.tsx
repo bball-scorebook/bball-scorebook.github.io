@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { sampleTeams } from '../data/teams.ts';
+import { SAMPLE_VB_TEAM } from '../volleyball/sample.ts';
 
 export function HomePage() {
   return (
@@ -34,6 +35,10 @@ export function HomePage() {
               </span>
             </li>
           ))}
+          <li>
+            <Link to={`/${SAMPLE_VB_TEAM.slug}`} className="font-medium text-accent underline underline-offset-4 hover:no-underline">{SAMPLE_VB_TEAM.name}</Link>
+            <span className="text-sm text-zinc-500"> — volleyball (coming soon)</span>
+          </li>
         </ul>
       </section>
     </main>

@@ -99,3 +99,15 @@ test('season totals add matches for our team and combine opponents', () => {
   assert.equal(s.us.pf, 8);
   assert.equal(s.them.pf, 6);
 });
+
+test('sample volleyball team: three finished league matches, all three sets played', async () => {
+  const { SAMPLE_VB_TEAM } = await import('../src/volleyball/sample.ts');
+  const ms = SAMPLE_VB_TEAM.seasons[0].matches;
+  assert.equal(ms.length, 3);
+  for (const r of ms) {
+    assert.equal(r.match.sets.length, 3);
+    assert.ok(r.match.sets.every((s, i) => s.done && playSet(r.match, i).over));
+    assert.equal(r.match.names[r.match.our], 'Sample Owls');
+  }
+  assert.equal(seasonStats(ms.map(r => r.match)).matches.length, 3);
+});

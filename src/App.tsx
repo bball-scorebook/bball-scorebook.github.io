@@ -1,10 +1,11 @@
 import { HashRouter, Route, Routes } from 'react-router-dom';
 import { HomePage } from './pages/HomePage.tsx';
-import { SeasonPage } from './pages/SeasonPage.tsx';
 import { ScorekeeperPage } from './pages/ScorekeeperPage.tsx';
 import { LivePage } from './pages/LivePage.tsx';
 import { GamePage } from './pages/GamePage.tsx';
 import { PastGamePage } from './pages/PastGamePage.tsx';
+import { TeamRoute } from './pages/TeamRoute.tsx';
+import { VbGamePage } from './pages/VbGamePage.tsx';
 
 export function App() {
   return (
@@ -18,7 +19,8 @@ export function App() {
         <Route path="/live/:id" element={<LivePage />} />
         <Route path="/past" element={<PastGamePage />} />
         <Route path="/past/:id" element={<PastGamePage />} />
-        <Route path="/:slug" element={<SeasonPage />} />
+        <Route path="/vb/game/:id" element={<VbGamePage />} />
+        <Route path="/:slug" element={<TeamRoute />} />
       </Routes>
     </HashRouter>
   );

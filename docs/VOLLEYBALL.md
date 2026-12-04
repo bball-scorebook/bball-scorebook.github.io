@@ -19,6 +19,11 @@ Nothing here is on `main` or in the live database yet.
   'volleyball'), the `vb` slug reserved, and `scorebook.vb_matches` (one row per match, the
   full button record in `record`, checked so it can only hold jersey numbers, fixed words,
   numbers and the typed comments). Same access as games: anyone reads, editors write.
+- Coach page and match page (React): `/<slug>` shows `VbSeasonPage` for a volleyball team
+  (`TeamRoute` asks `getVbTeam` first, then falls back to the basketball page; before the SQL
+  is applied that query simply fails and basketball pages are unaffected). `/vb/game/<id>`
+  shows `VbGamePage` (score, set scores, team stats, both box scores, share QR). Sample at
+  `/sample-vb` and `/vb/game/sample-vb-m1` (invented, labeled), linked from the home page.
 - Tests: `tests/volleyball.test.ts` (a hand-worked rally sequence, caps, set-3 serve, sub
   colours, comments, season totals) and `tests/volleyball_db.test.ts` (the SQL in a local
   Postgres: runs twice, editors only, names refused).
@@ -31,11 +36,9 @@ Nothing here is on `main` or in the live database yet.
 2. Port the scorer UI to React: `/vb/live` (setup, lineups with roster chips, coin toss,
    the live sheet with buttons below, comments, undo), saving every press on the laptop.
 3. Submit: the review screen, then save to `vb_matches`; show the game link and QR code.
-4. `/vb/game/<id>`: score, set scores, team stats, both box scores, scoresheet PDF
-   (two sets per landscape page, comments under each set, key at the bottom), QR code.
-   `public/404.html` must pass `/vb/game/<id>` through like `/game/<id>`.
-5. Coach page: `/<slug>` for a team with `sport = 'volleyball'` shows the volleyball season
-   page (tiles, Players, Rotations & team, Matches) instead of the basketball tabs.
+4. Scoresheet PDF on the match page (two sets per landscape page, comments under each set,
+   key at the bottom). `public/404.html` already passes `/vb/game/<id>` through.
+5. Coach page polish once real matches exist (player match log, as in the prototype).
 6. Scorekeeper page: create volleyball teams (sport picker), seasons, edit/delete matches.
 7. PDF: draw the sheet with jsPDF like `src/export/sheetPdf.ts` (the prototype rasterised
    the page with html2canvas; vector drawing is sharper and smaller).
