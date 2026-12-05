@@ -25,8 +25,8 @@ function Shell({ children, onSignOut }: { children: React.ReactNode; onSignOut?:
           <h1 className="text-2xl font-bold tracking-tight">Scorekeeper</h1>
         </div>
         <div className="flex items-center gap-4">
-          <Link to="/live" className="text-sm font-semibold text-accent underline">Live scoring</Link>
-          <Link to="/vb/live" className="text-sm font-semibold text-accent underline">Volleyball</Link>
+          <Link to="/live" className="text-sm font-semibold text-accent underline">Basketball scoring</Link>
+          <Link to="/vb/live" className="text-sm font-semibold text-accent underline">Volleyball scoring</Link>
           {onSignOut && <button type="button" onClick={onSignOut} className="text-sm font-semibold text-zinc-600 hover:text-zinc-900">Sign out</button>}
         </div>
       </div>
@@ -156,6 +156,15 @@ function Dashboard({ liveId }: { liveId?: string }) {
             className="mt-3 rounded-lg bg-accent px-4 py-2 font-semibold text-white disabled:opacity-40">Review and save to {team?.name ?? '…'}{season ? ` (${season.label})` : ''}</button>
         </div>
       )}
+
+      <section aria-label="Score a game" className="grid gap-3 sm:grid-cols-2">
+        {([['/live', '/favicon.svg', 'Score basketball', 'Live scoring on this laptop'], ['/vb/live', '/favicon-vb.svg', 'Score volleyball', 'Live scoring on this laptop']] as const).map(([to, icon, label, sub]) => (
+          <Link key={to} to={to} className="flex items-center gap-4 rounded-xl border-2 border-zinc-200 bg-white px-4 py-3 hover:border-accent">
+            <img src={icon} alt="" className="h-10 w-10" />
+            <span><span className="block text-lg font-bold">{label}</span><span className="block text-sm text-zinc-600">{sub}</span></span>
+          </Link>
+        ))}
+      </section>
 
       {teams.length === 0 ? (
         <div className="rounded-xl border border-zinc-200 bg-white p-4">
