@@ -293,9 +293,14 @@ function MatchView({ id }: { id: string }) {
       </div>
     );
     const started = s.events.some(e => e.t === 'rally' || (e.t === 'pen' && PENALTIES[e.code].point));
+    const pending = !chk && !modal && !d.over;
     below = (
       <>
-        <div className="ctl">
+        {pending ? (
+          <ServeCheck m={m} srv={srv} num={num} d={d} L={L} R={R} first={d.rallies.length === 0}
+            onOk={() => update(x => { x.serveCheck = { key: checkKey, status: 'ok' }; })}
+            onOther={() => update(x => { x.serveCheck = { key: checkKey, status: 'other' }; })} />
+        ) : <div className="ctl">
           {side(L)}
           <div className="center">
             <div className="score">
@@ -329,7 +334,7 @@ function MatchView({ id }: { id: string }) {
             {d.over && s.events.length > 0 && <button type="button" className="btn undo" onClick={undo}>Undo<small>last press</small></button>}
           </div>
           {side(R)}
-        </div>
+        </div>}
         <div className="cmt">
           <span>COMMENTS · set {cur + 1}</span>
           <input type="text" value={note} onChange={e => setNote(e.target.value)} maxLength={200} autoComplete="off"
@@ -360,11 +365,6 @@ function MatchView({ id }: { id: string }) {
       </main>
       {modal?.type === 'sub' && <SubDialog m={m} cur={cur} v={v} modal={modal} setModal={setModal} onDone={e => { setModal(null); push(e); }} />}
       {modal?.type === 'pen' && <PenDialog m={m} cur={cur} modal={modal} setModal={setModal} onDone={e => { setModal(null); push(e); }} />}
-      {!m.done && vi === cur && s.started && !d.over && !chk && !modal && (
-        <ServeCheck team={m.names[srv]} side={srv} num={num} score={`${d.score[srv]} serving ${d.score[other(srv)]}`} first={d.rallies.length === 0}
-          onOk={() => update(x => { x.serveCheck = { key: checkKey, status: 'ok' }; })}
-          onOther={() => update(x => { x.serveCheck = { key: checkKey, status: 'other' }; })} />
-      )}
       {modal?.type === 'ooo' && (
         <div className="ov"><div className="dlg" role="alertdialog" aria-modal="true">
           {modal.step === 1 ? <>
@@ -498,27 +498,36 @@ function Lineup({ v, update, err, setErr }: { v: VbLive; update: (f: (x: VbLive)
   );
 }
 
-function ServeCheck({ team, side, num, score, first, onOk, onOther }: { team: string; side: Side; num: string; score: string; first: boolean; onOk: () => void; onOther: () => void }) {
+/** The serve-order question, in place of the scoring buttons so the sheet and score stay in view. */
+function ServeCheck({ m, srv, num, d, L, R, first, onOk, onOther }: {
+  m: Match; srv: Side; num: string; d: ReturnType<typeof playSet>; L: Side; R: Side; first: boolean; onOk: () => void; onOther: () => void;
+}) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      const onButton = (e.target as HTMLElement | null)?.tagName === 'BUTTON';
-      if (e.key === 'Escape' || (e.key === 'Enter' && !onButton)) { e.preventDefault(); onOk(); }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'Escape' || (e.key === 'Enter' && tag !== 'BUTTON')) { e.preventDefault(); onOk(); }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [onOk]);
+  const team = (t: Side) => (
+    <div className={`scs ${t}${t === srv ? ' on' : ''}`}><span>{m.names[t]}</span><b>{d.score[t]}</b>{t === srv && <em>serving</em>}</div>
+  );
   return (
-    <div className="ov">
-      <div className={`dlg srvchk ${side}`} role="alertdialog" aria-modal="true" aria-labelledby="srvchk-t">
-        <p className="sc">{first ? 'First serve of the set' : 'Change of serve'} · {score}</p>
-        <h3 id="srvchk-t"><span>{team}</span>#{num} set to serve</h3>
+    <div className="srvchk" role="alertdialog" aria-labelledby="srvchk-t">
+      {team(L)}
+      <div className={`mid ${srv}`}>
+        <p className="sc">{first ? 'First serve of the set' : 'Change of serve'} · {d.score[srv]} serving {d.score[other(srv)]}</p>
+        <h3 id="srvchk-t">#{num} set to serve</h3>
         <button type="button" className="ok" autoFocus onClick={onOk}>#{num} is set to serve</button>
         <div className="row2">
           <button type="button" className="lnk" onClick={onOther}>Other teammate is set to serve</button>
           <button type="button" className="lnk" onClick={onOk} title={`Same as confirming #${num}`}>Cancel</button>
         </div>
-        <p className="note">Enter confirms. Cancel or Esc also counts as #{num} serving.</p>
+        <p className="note">Enter confirms · Cancel or Esc also counts as #{num} serving</p>
       </div>
+      {team(R)}
     </div>
   );
 }

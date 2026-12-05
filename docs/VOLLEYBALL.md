@@ -49,8 +49,9 @@ Nothing here is on `main` or in the live database yet.
   "Fix this substitution" (change the number or remove the sub). Every recorded rally stays;
   the sheet re-draws (marks follow serving positions, so the right players get the points).
 - Serve-order check at every new service turn (and the first serve): "{server's score}
-  serving {receiver's score} · #N set to serve" as a prompt over the whole screen that must be
-  answered (Ben, 2026-12-05): big "#N is set to serve", small "Other teammate is set to serve"
+  serving {receiver's score} · #N set to serve", shown in place of the scoring buttons (both
+  scores beside it; the sheet and lineups stay visible and fixable) and must be answered
+  before scoring continues (Ben, 2026-12-05): big "#N is set to serve", small "Other teammate is set to serve"
   and "Cancel" (= #N). Enter and Esc also confirm #N. A sub into the serving spot asks again.
   Other teammate → red warning (be ready to tell the referee; optional "who is serving?").
   The next rally button press asks "Confirm out-of-order server" or "Actually, #N served
