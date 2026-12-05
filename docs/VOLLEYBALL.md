@@ -42,6 +42,13 @@ Nothing here is on `main` or in the live database yet.
 - Scorekeeper page: new teams choose Basketball or Volleyball; a volleyball team shows its
   matches (match page, delete) and a link to `/vb/live`.
 
+## Squads (Ben, 2026-12-05)
+
+- New match asks for each team's full squad (uniform numbers): ours is saved with the laptop
+  team, the opponent's is kept with the match (`VbLive.oppRoster`). Starting six are chosen
+  set by set on the lineup page by tapping squad chips (both teams); subs offer the bench as
+  chips for both teams. "Full squad: edit" on the lineup page changes either squad later.
+
 ## Corrections and serve order (Ben, 2026-12-05)
 
 - Fixing mistakes without losing anything: tap a number in a PLAYER'S # box on the sheet.

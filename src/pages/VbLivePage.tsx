@@ -43,6 +43,9 @@ function ColorPick({ value, onPick, label }: { value: string; onPick: (hex: stri
     </div>
   );
 }
+const parseSquad = (txt: string) => [...new Set(txt.split(/[\s,;]+/).filter(isJersey))].sort(byJersey);
+/** Full squad for a side: our saved roster, or the opponent's numbers for this match. */
+const squadOf = (v: VbLive, t: Side) => (t === v.match.our ? v.roster : v.oppRoster ?? []);
 const lineupsIn = (s: VbSet) => SIDES.every(t => s.lineup[t].every(isJersey) && new Set(s.lineup[t]).size === 6);
 
 function useFonts() {
@@ -87,7 +90,7 @@ function ListView() {
   const practice = () => {
     const v: VbLive = {
       id: newId(), created: Date.now(), date: today(), site: 'Practice gym', scorer: '', start: '', end: '', practice: true,
-      roster: ['1', '2', '3', '4', '5', '7', '8', '10', '11', '12', '14', '15'],
+      roster: ['1', '2', '3', '4', '5', '7', '8', '10', '11', '12', '14', '15'], oppRoster: ['2', '4', '6', '9', '11', '13', '17', '21', '22'],
       match: { our: 'home', names: { home: 'Practice Owls', away: 'Practice Foxes' }, rules: { ...LEAGUE_RULES }, done: false, colors: { home: '#1f4fbf', away: '#e8650c' },
         sets: [blankSet({ home: ['3', '7', '10', '12', '1', '5'], away: ['2', '6', '9', '11', '13', '21'] }, 'home')] },
     };
@@ -132,18 +135,18 @@ function ListView() {
 function Setup({ onCancel, onCreate }: { onCancel: () => void; onCreate: (v: VbLive) => void }) {
   const teams = listOurTeams();
   const [f, setF] = useState({ teamId: teams[0]?.id ?? '', our: teams[0]?.name ?? '', roster: teams[0]?.roster.join(' ') ?? '', side: 'home' as Side,
-    opp: '', colorUs: teams[0]?.color ?? '#1f4fbf', colorThem: '#c8102e', date: today(), site: '', scorer: '', fmt: '3all', pts: 25, capPts: 28, dec: 15, capDec: 18, tos: 2, subs: 18 });
+    opp: '', oppRoster: '', colorUs: teams[0]?.color ?? '#1f4fbf', colorThem: '#c8102e', date: today(), site: '', scorer: '', fmt: '3all', pts: 25, capPts: 28, dec: 15, capDec: 18, tos: 2, subs: 18 });
   const [err, setErr] = useState('');
   const set = (p: Partial<typeof f>) => setF(x => ({ ...x, ...p }));
   const create = () => {
     if (!f.our.trim() || !f.opp.trim()) { setErr('Type both team names.'); return; }
-    const roster = [...new Set(f.roster.split(/[\s,;]+/).filter(isJersey))].sort(byJersey);
+    const roster = parseSquad(f.roster);
     const tid = f.teamId || newId();
     const prev = teams.find(t => t.id === tid);
     saveOurTeam({ id: tid, name: f.our.trim(), roster, color: f.colorUs, ...(prev?.link ? { link: prev.link } : {}) });
     const rules: Rules = { bestOf: f.fmt === '3all' ? 3 : +f.fmt, all: f.fmt === '3all', pts: f.pts, capPts: f.capPts || 0, dec: f.dec, capDec: f.capDec || 0, tos: f.tos, subs: f.subs };
     const names = f.side === 'home' ? { home: f.our.trim(), away: f.opp.trim() } : { home: f.opp.trim(), away: f.our.trim() };
-    onCreate({ id: newId(), created: Date.now(), date: f.date, site: f.site.trim(), scorer: f.scorer.trim(), start: '', end: '', roster, ourTeamId: tid,
+    onCreate({ id: newId(), created: Date.now(), date: f.date, site: f.site.trim(), scorer: f.scorer.trim(), start: '', end: '', roster, oppRoster: parseSquad(f.oppRoster), ourTeamId: tid,
       match: { our: f.side, names, rules, sets: [blankSet()], done: false,
         colors: f.side === 'home' ? { home: f.colorUs, away: f.colorThem } : { home: f.colorThem, away: f.colorUs } } });
   };
@@ -154,7 +157,7 @@ function Setup({ onCancel, onCreate }: { onCancel: () => void; onCreate: (v: VbL
     <main className="mx-auto max-w-4xl p-4">
       <section className="card">
         <h2>New match</h2>
-        <p className="lede">Only the team names are required. Our team's uniform numbers are saved on this laptop so you can tap the starting six each set.</p>
+        <p className="lede">Only the team names are required. With each team's full squad entered here, the starting six and subs are a tap instead of typing; the starting six come on the next page, set by set. Our team's squad is saved on this laptop. Squads can be changed on the lineup page too.</p>
         <h3>Our team</h3>
         <div className="fg">
           <label className="f">Saved team
@@ -162,12 +165,13 @@ function Setup({ onCancel, onCreate }: { onCancel: () => void; onCreate: (v: VbL
               <option value="">+ New team</option>{teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select></label>
           <label className="f">Team name<input type="text" value={f.our} onChange={e => set({ our: e.target.value })} placeholder="e.g. Norup 8th Grade Girls" /></label>
-          <label className="f">Uniform numbers <small>space or comma between them (optional)</small><input type="text" value={f.roster} onChange={e => set({ roster: e.target.value })} placeholder="1 3 4 7 9 10 12 15" /></label>
+          <label className="f">Full squad: uniform numbers <small>space or comma between them; saved with the team</small><input type="text" value={f.roster} onChange={e => set({ roster: e.target.value })} placeholder="1 3 4 7 9 10 12 15" /></label>
           <div className="f">Button color<ColorPick label="Our team's color" value={f.colorUs} onPick={c => set({ colorUs: c })} /></div>
           <div className="f">We are<div className="seg">{SIDES.map(t => <button type="button" key={t} className={f.side === t ? `on ${t}` : ''} onClick={() => set({ side: t })}>{t === 'home' ? 'Home' : 'Visitor'}</button>)}</div></div>
         </div>
         <h3>Opponent</h3>
         <div className="fg"><label className="f">Team name<input type="text" value={f.opp} onChange={e => set({ opp: e.target.value })} placeholder="e.g. Anderson" /></label>
+          <label className="f">Full squad: uniform numbers <small>optional; from their lineup sheet</small><input type="text" value={f.oppRoster} onChange={e => set({ oppRoster: e.target.value })} placeholder="2 4 6 9 11 13 17 21" /></label>
           <div className="f">Button color<ColorPick label="Opponent's color" value={f.colorThem} onPick={c => set({ colorThem: c })} /></div></div>
         {f.colorUs === f.colorThem && <p className="note">Both teams have the same color; pick a different one for one of them so the buttons are easy to tell apart.</p>}
         <h3>Match</h3>
@@ -479,10 +483,17 @@ function Lineup({ v, update, err, setErr }: { v: VbLive; update: (f: (x: VbLive)
                 })} />
                 <div className="note">Starting six, in serving order</div>
                 <div className="slots">{ROMAN.map((r, p) => <label key={r}>{r}<input type="text" inputMode="numeric" maxLength={2} value={s.lineup[t][p]} aria-label={`${m.names[t]} server ${r}`} onChange={e => setSlot(t, p, e.target.value)} /></label>)}</div>
-                {ours && v.roster.length > 0 && <>
+                {squadOf(v, t).length > 0 && <>
                   <div className="note">Tap numbers to fill I to VI; tap again to take one out.</div>
-                  <div className="chips">{v.roster.map(n => <button type="button" key={n} className={`chip${s.lineup[t].includes(n) ? ' on' : ''}`} onClick={() => chip(t, n)}>{n}</button>)}</div>
+                  <div className="chips">{squadOf(v, t).map(n => <button type="button" key={n} className={`chip${s.lineup[t].includes(n) ? ' on' : ''}`} onClick={() => chip(t, n)}>{n}</button>)}</div>
                 </>}
+                <SquadEdit squad={squadOf(v, t)} onSave={nums => update(x => {
+                  if (t === x.match.our) {
+                    x.roster = nums;
+                    const ot = x.ourTeamId ? listOurTeams().find(o => o.id === x.ourTeamId) : undefined;
+                    if (ot) saveOurTeam({ ...ot, roster: nums });
+                  } else x.oppRoster = nums;
+                })} />
               </section>
             );
           })}
@@ -532,6 +543,20 @@ function ServeCheck({ m, srv, num, d, L, R, first, onOk, onOther }: {
   );
 }
 
+function SquadEdit({ squad, onSave }: { squad: string[]; onSave: (nums: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const [txt, setTxt] = useState(squad.join(' '));
+  if (!open) return <button type="button" className="sec" style={{ minHeight: 36, padding: '4px 10px', fontSize: 14 }} onClick={() => { setTxt(squad.join(' ')); setOpen(true); }}>{squad.length ? `Full squad (${squad.length}): edit` : '+ Add full squad'}</button>;
+  return (
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+      <input type="text" value={txt} autoFocus onChange={e => setTxt(e.target.value)} placeholder="All uniform numbers" style={{ flex: 1, minWidth: 180 }}
+        onKeyDown={e => { if (e.key === 'Enter') { onSave(parseSquad(txt)); setOpen(false); } }} />
+      <button type="button" className="pri" style={{ minHeight: 40, padding: '6px 12px' }} onClick={() => { onSave(parseSquad(txt)); setOpen(false); }}>Save</button>
+      <button type="button" className="sec" style={{ minHeight: 40, padding: '6px 12px' }} onClick={() => setOpen(false)}>Cancel</button>
+    </div>
+  );
+}
+
 function LineupFix({ m, modal, setModal, onSave }: { m: Match; modal: Extract<Modal, { type: 'lineup' }>; setModal: (x: Modal) => void; onSave: (si: number, t: Side, nums: string[]) => void }) {
   const ok = modal.nums.every(isJersey) && new Set(modal.nums).size === 6;
   const changed = modal.nums.join() !== m.sets[modal.set].lineup[modal.team].join();
@@ -556,7 +581,7 @@ function LineupFix({ m, modal, setModal, onSave }: { m: Match; modal: Extract<Mo
 
 function SubDialog({ m, cur, v, modal, setModal, onDone }: { m: Match; cur: number; v: VbLive; modal: Extract<Modal, { type: 'sub' }>; setModal: (x: Modal) => void; onDone: (e: MatchEvent) => void }) {
   const d = playSet(m, cur), t = modal.team, court = onCourt(d, t);
-  const bench = t === m.our ? v.roster.filter(n => !court.includes(n)) : [];
+  const bench = squadOf(v, t).filter(n => !court.includes(n));
   const check = modal.pos != null && modal.inN ? checkSub(m, cur, t, modal.pos, modal.inN) : null;
   const ok = modal.pos != null && !!check && !check.block;
   return (

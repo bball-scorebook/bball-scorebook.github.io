@@ -13,6 +13,8 @@ export interface VbLive {
   start: string;
   end: string;
   roster: string[];
+  /** The opponent's full squad (jersey numbers), optional. */
+  oppRoster?: string[];
   ourTeamId?: string;
   practice?: boolean;
   match: Match;
