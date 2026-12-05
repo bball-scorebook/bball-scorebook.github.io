@@ -9,7 +9,7 @@ import { listTeams, saveVbMatch, type TeamRecord } from '../data/editor.ts';
 import { vbPageUrl } from '../data/vb.ts';
 import { vbScoresheetPdf, vbSheetFileName } from '../export/vbSheetPdf.ts';
 import {
-  LEAGUE_RULES, PENALTIES, ROMAN, SIDES, cap, checkSub, deciding, isJersey, matchOverAfter, matchRecord, nextFirstServe, onCourt,
+  LEAGUE_RULES, PENALTIES, ROMAN, SIDES, cap, checkSub, deciding, firstTurnForPosition, isJersey, matchOverAfter, matchRecord, nextFirstServe, onCourt,
   other, playSet, setsWon, sides, target, type Match, type MatchEvent, type PenaltyCode, type Rules, type Side, type VbSet,
 } from '../volleyball/match.ts';
 import { deleteMatch, listMatches, listOurTeams, loadMatch, newId, saveMatch, saveOurTeam, type VbLive } from '../volleyball/storage.ts';
@@ -188,6 +188,9 @@ function Setup({ onCancel, onCreate }: { onCancel: () => void; onCreate: (v: VbL
 type Modal =
   | { type: 'sub'; team: Side; pos: number | null; inN: string }
   | { type: 'pen'; team: Side | null; code: PenaltyCode | null; player: string }
+  | { type: 'ooo'; step: 1 | 2; pending: { winner: Side; kind: 'n' | 'ace' | 'serr' } }
+  | { type: 'lineup'; set: number; team: Side; nums: string[]; hint?: string }
+  | { type: 'subfix'; set: number; ei: number; inN: string }
   | null;
 
 function MatchView({ id }: { id: string }) {
@@ -245,6 +248,25 @@ function MatchView({ id }: { id: string }) {
   const d = playSet(m, cur);
   const srv = d.serving, num = onCourt(d, srv)[d.ridx[srv]];
   const w = setsWon(m);
+  const checkKey = `${cur}:${d.terms}`;
+  const chk = v.serveCheck?.key === checkKey ? v.serveCheck : undefined;
+  const record = (e: MatchEvent, keepOk = true) => update(x => {
+    x.match.sets[x.match.sets.length - 1].events.push(e);
+    if (!x.start) x.start = clock();
+    x.serveCheck = keepOk ? { key: checkKey, status: 'ok' } : undefined;
+  });
+  const rally = (winner: Side, kind: 'n' | 'ace' | 'serr') => {
+    if (chk?.status === 'other') { setModal({ type: 'ooo', step: 1, pending: { winner, kind } }); return; }
+    record({ t: 'rally', winner, kind });
+  };
+  const openPlayerFix = (si: number) => (t: Side, p: number, k: number) => {
+    const ss = m.sets[si];
+    if (k === 0) { setModal({ type: 'lineup', set: si, team: t, nums: [...ss.lineup[t]] }); return; }
+    let n = 0;
+    const ei = ss.events.findIndex(e => e.t === 'sub' && e.team === t && e.pos === p && ++n === k);
+    const e = ss.events[ei];
+    if (e && e.t === 'sub') setModal({ type: 'subfix', set: si, ei, inN: e.inN });
+  };
 
   let below: React.ReactNode;
   if (m.done) below = <Done v={v} update={update} />;
@@ -253,7 +275,7 @@ function MatchView({ id }: { id: string }) {
     const dis = d.over;
     const side = (t: Side) => (
       <div className={`side ${t}`}>
-        <button type="button" className="big" disabled={dis} onClick={() => push({ t: 'rally', winner: t, kind: 'n' })}>{m.names[t]}<span>point</span></button>
+        <button type="button" className="big" disabled={dis} onClick={() => rally(t, 'n')}>{m.names[t]}<span>point</span></button>
         <div className="two">
           <button type="button" className="btn" disabled={dis} onClick={() => {
             if (d.timeouts[t].length >= m.rules.tos && !window.confirm(`${m.names[t]} has used ${d.timeouts[t].length} of ${m.rules.tos} time-outs this set. Record another anyway?`)) return;
@@ -274,14 +296,34 @@ function MatchView({ id }: { id: string }) {
               <div className="mid">Set {cur + 1}<br />to {target(m, cur)}{cap(m, cur) ? ` · cap ${cap(m, cur)}` : ''}<br />Sets {w[L]}–{w[R]}</div>
               <div className={`n r ${R}${!d.over && srv === R ? ' srv' : ''}`}>{d.score[R]}</div>
             </div>
-            {!d.over && <div className="srvl">{started ? 'Serving' : 'First serve'}: <b>{m.names[srv]} #{num}</b> ({ROMAN[d.ridx[srv]]})</div>}
+            {!d.over && !chk && (
+              <div className="chk ask">
+                <b className="big2">{d.score[srv]} serving {d.score[other(srv)]} · #{num} set to serve</b>
+                <div className="row2">
+                  <button type="button" className="go" onClick={() => update(x => { x.serveCheck = { key: checkKey, status: 'ok' }; })}>#{num} is set to serve</button>
+                  <button type="button" className="lnk" onClick={() => update(x => { x.serveCheck = { key: checkKey, status: 'other' }; })}>Other teammate is set to serve</button>
+                </div>
+              </div>
+            )}
+            {!d.over && chk?.status === 'other' && (
+              <div className="chk bad" role="alert">
+                <b className="big2">Wrong server: #{num} should serve for {m.names[srv]}.</b>
+                <span>Be ready to tell the referee as soon as this rally ends.</span>
+                <span className="note" style={{ color: 'inherit' }}>Who is serving? (optional)</span>
+                <div className="row2">{onCourt(d, srv).filter(n => n !== num).map(n => (
+                  <button type="button" key={n} className={`chip${chk.actual === n ? ' on' : ''}`} onClick={() => update(x => { x.serveCheck = { key: checkKey, status: 'other', actual: chk.actual === n ? undefined : n }; })}>{n}</button>
+                ))}</div>
+                <button type="button" className="lnk" onClick={() => update(x => { x.serveCheck = { key: checkKey, status: 'ok' }; })}>Never mind: #{num} is serving</button>
+              </div>
+            )}
+            {!d.over && chk?.status === 'ok' && <div className="srvl">{started ? 'Serving' : 'First serve'}: <b>{m.names[srv]} #{num}</b> ({ROMAN[d.ridx[srv]]})</div>}
             {d.over ? (
               <div className="banner">Set {cur + 1} goes to {m.names[d.winner!]}, {Math.max(d.score.home, d.score.away)}–{Math.min(d.score.home, d.score.away)}.<br /><small>Undo if the officials disagree.</small><br />
                 <button type="button" onClick={endSet}>End set {cur + 1}</button></div>
             ) : (
               <div className="grid4">
-                <button type="button" className="btn ace" onClick={() => push({ t: 'rally', winner: srv, kind: 'ace' })}>Ace<small>{m.names[srv]} #{num}</small></button>
-                <button type="button" className="btn" onClick={() => push({ t: 'rally', winner: other(srv), kind: 'serr' })}>Unsuccessful serve<small>{m.names[srv]} #{num}</small></button>
+                <button type="button" className="btn ace" onClick={() => rally(srv, 'ace')}>Ace<small>{m.names[srv]} #{num}</small></button>
+                <button type="button" className="btn" onClick={() => rally(other(srv), 'serr')}>Unsuccessful serve<small>{m.names[srv]} #{num}</small></button>
                 <button type="button" className="btn" onClick={() => setModal({ type: 'pen', team: null, code: null, player: '' })}>Penalty<small>card, delay…</small></button>
                 <button type="button" className="btn undo" disabled={!s.events.length && cur === 0} onClick={undo}>Undo<small>{s.events.length ? 'last press' : cur > 0 ? `reopen set ${cur}` : 'nothing yet'}</small></button>
               </div>
@@ -297,6 +339,7 @@ function MatchView({ id }: { id: string }) {
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addNote(); } }} />
           <button type="button" className="pri" onClick={addNote}>Enter comment</button>
         </div>
+        <p className="note" style={{ marginTop: 8 }}>Recorded something wrong? Tap a number in a PLAYER'S # box on the sheet to fix a lineup or a substitution. Nothing else is lost.</p>
         {s.notes.length > 0 && (
           <div className="cmtl">{s.notes.map((n, j) => <span key={j}>{n.txt} ({n.sc[L]}-{n.sc[R]})<button type="button" aria-label="Remove comment" onClick={() => update(x => { x.match.sets[x.match.sets.length - 1].notes.splice(j, 1); })}>×</button></span>)}</div>
         )}
@@ -314,11 +357,60 @@ function MatchView({ id }: { id: string }) {
     <div style={colorVars(m.colors)}>
       {top}
       <main className="mx-auto max-w-[1500px] px-3 pb-10 pt-3">
-        {shown >= 0 && <VbSheet key={`${shown}-${!!m.swap}`} m={m} i={shown} meta={meta} live={!m.done && shown === cur} />}
+        {shown >= 0 && <VbSheet key={`${shown}-${!!m.swap}`} m={m} i={shown} meta={meta} live={!m.done && shown === cur} onPlayer={openPlayerFix(shown)} />}
         {below}
       </main>
       {modal?.type === 'sub' && <SubDialog m={m} cur={cur} v={v} modal={modal} setModal={setModal} onDone={e => { setModal(null); push(e); }} />}
       {modal?.type === 'pen' && <PenDialog m={m} cur={cur} modal={modal} setModal={setModal} onDone={e => { setModal(null); push(e); }} />}
+      {modal?.type === 'ooo' && (
+        <div className="ov"><div className="dlg" role="alertdialog" aria-modal="true">
+          {modal.step === 1 ? <>
+            <h3>Confirm out-of-order server?</h3>
+            <p style={{ fontWeight: 400 }}>{chk?.actual ? `#${chk.actual}` : 'A teammate'} served for {m.names[srv]} instead of #{num}.</p>
+            <div className="actions" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+              <button type="button" className="pri" style={{ background: '#c4162a' }} onClick={() => setModal({ ...modal, step: 2 })}>Confirm out-of-order server</button>
+              <button type="button" className="sec" style={{ border: 0, textDecoration: 'underline', fontWeight: 500, fontSize: 14 }} onClick={() => { const pnd = modal.pending; setModal(null); record({ t: 'rally', winner: pnd.winner, kind: pnd.kind }); }}>Actually, #{num} served this point</button>
+            </div>
+          </> : <>
+            <h3 style={{ color: '#c4162a' }}>Inform the referee</h3>
+            <p style={{ fontWeight: 400 }}>{chk?.actual ? `#${chk.actual}` : 'A teammate'} served out of order for {m.names[srv]} (#{num} should have served). The rule: the point and the serve go to {m.names[other(srv)]}.</p>
+            <div className="actions" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+              <button type="button" className="pri" style={{ background: '#c4162a' }} onClick={() => {
+                setModal(null);
+                record({ t: 'rally', winner: other(srv), kind: 'rot', ...(chk?.actual ? { served: chk.actual } : {}) }, false);
+              }}>Referee was notified: point to {m.names[other(srv)]}</button>
+              {firstTurnForPosition(d, srv) ? (
+                <button type="button" className="sec" onClick={() => {
+                  const pnd = modal.pending, nums = [...m.sets[cur].lineup[srv]];
+                  if (chk?.actual) {
+                    const pos = d.ridx[srv], at = onCourt(d, srv).indexOf(chk.actual);
+                    const startAt = nums.indexOf(chk.actual);
+                    if (startAt >= 0) { nums[startAt] = nums[pos]; nums[pos] = chk.actual; } else if (at < 0) nums[pos] = chk.actual;
+                  }
+                  record({ t: 'rally', winner: pnd.winner, kind: pnd.kind });
+                  setModal({ type: 'lineup', set: cur, team: srv, nums, hint: 'Scorekeeper error: the point stands as recorded. Enter the correct uniform numbers in serving order (I to VI) so the sheet shows who really served.' });
+                }} style={{ fontSize: 14 }}>Scorekeeper error (the lineup was entered wrong)</button>
+              ) : <p className="note">It can't be a lineup entry error: #{num}'s spot has already served this set.</p>}
+              <button type="button" className="sec" onClick={() => setModal(null)}>Back</button>
+            </div>
+          </>}
+        </div></div>
+      )}
+      {modal?.type === 'lineup' && <LineupFix m={m} modal={modal} setModal={setModal} onSave={(si, t, nums) => { setModal(null); update(x => { x.match.sets[si].lineup[t] = nums; }); }} />}
+      {modal?.type === 'subfix' && (
+        <div className="ov" onClick={e => { if (e.target === e.currentTarget) setModal(null); }}><div className="dlg" role="dialog" aria-modal="true">
+          <h3>Fix this substitution</h3>
+          <p>Uniform number of the player who went in</p>
+          <input type="text" inputMode="numeric" maxLength={2} value={modal.inN} style={{ maxWidth: 140 }} onChange={e => setModal({ ...modal, inN: e.target.value.replace(/\D/g, '') })} />
+          <div className="actions" style={{ justifyContent: 'space-between' }}>
+            <button type="button" className="sec" onClick={() => { if (window.confirm('Remove this substitution from the sheet?')) { const mo = modal; setModal(null); update(x => { x.match.sets[mo.set].events.splice(mo.ei, 1); }); } }}>Remove this sub</button>
+            <span style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="sec" onClick={() => setModal(null)}>Cancel</button>
+              <button type="button" className="pri" disabled={!isJersey(modal.inN)} onClick={() => { const mo = modal; setModal(null); update(x => { const e = x.match.sets[mo.set].events[mo.ei]; if (e && e.t === 'sub') e.inN = mo.inN; }); }}>Save</button>
+            </span>
+          </div>
+        </div></div>
+      )}
     </div>
   );
 }
@@ -400,6 +492,28 @@ function Lineup({ v, update, err, setErr }: { v: VbLive; update: (f: (x: VbLive)
         </div>
       </section>
     </main>
+  );
+}
+
+function LineupFix({ m, modal, setModal, onSave }: { m: Match; modal: Extract<Modal, { type: 'lineup' }>; setModal: (x: Modal) => void; onSave: (si: number, t: Side, nums: string[]) => void }) {
+  const ok = modal.nums.every(isJersey) && new Set(modal.nums).size === 6;
+  const changed = modal.nums.join() !== m.sets[modal.set].lineup[modal.team].join();
+  return (
+    <div className="ov" onClick={e => { if (e.target === e.currentTarget) setModal(null); }}>
+      <div className="dlg" role="dialog" aria-modal="true">
+        <h3>Fix {m.names[modal.team]}'s set {modal.set + 1} lineup</h3>
+        {modal.hint && <div className="warn">{modal.hint}</div>}
+        <p>Starting six, in serving order</p>
+        <div className="slots">{ROMAN.map((r, p) => (
+          <label key={r}>{r}<input type="text" inputMode="numeric" maxLength={2} value={modal.nums[p]} aria-label={`Server ${r}`}
+            onChange={e => { const nums = [...modal.nums]; nums[p] = e.target.value.replace(/\D/g, ''); setModal({ ...modal, nums }); }} /></label>
+        ))}</div>
+        <p className="note" style={{ fontWeight: 400 }}>Every point, sub and time-out already recorded stays; the sheet re-draws with the corrected numbers.</p>
+        {!ok && <div className="warn bad">Six different uniform numbers (1 or 2 digits).</div>}
+        <div className="actions"><button type="button" className="sec" onClick={() => setModal(null)}>Cancel</button>
+          <button type="button" className="pri" disabled={!ok || !changed} onClick={() => onSave(modal.set, modal.team, modal.nums)}>Save lineup</button></div>
+      </div>
+    </div>
   );
 }
 

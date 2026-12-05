@@ -36,7 +36,7 @@ const goodRecord = () => ({
     lineup: { home: ['3', '7', '10', '12', '1', '5'], away: ['2', '6', '9', '11', '13', '21'] },
     first: 'home', toss: { winner: 'away', choice: 'receive' }, started: true, done: true,
     events: [
-      { t: 'rally', winner: 'home', kind: 'ace' }, { t: 'to', team: 'away' },
+      { t: 'rally', winner: 'home', kind: 'ace' }, { t: 'rally', winner: 'away', kind: 'rot', served: '7' }, { t: 'to', team: 'away' },
       { t: 'sub', team: 'home', pos: 2, inN: '8' }, { t: 'pen', team: 'away', code: 'Y', player: '9' },
       { t: 'pen', team: 'home', code: 'DR', player: 'coach' },
     ],
@@ -80,13 +80,14 @@ test('a record may hold jersey numbers only: names and unknown keys are refused'
   const seasonId = await setup(d);
   const bad: ((r: ReturnType<typeof goodRecord>) => void)[] = [
     r => { (r.sets[0].lineup.home as string[])[0] = 'Maya'; },
-    r => { (r.sets[0].events[2] as Record<string, unknown>).inN = 'Ava'; },
-    r => { (r.sets[0].events[3] as Record<string, unknown>).player = 'Jo'; },
+    r => { (r.sets[0].events[3] as Record<string, unknown>).inN = 'Ava'; },
+    r => { (r.sets[0].events[4] as Record<string, unknown>).player = 'Jo'; },
     r => { (r.sets[0].events[0] as Record<string, unknown>).name = 'x'; },
     r => { (r.sets[0] as Record<string, unknown>).roster = [{ jersey: '3', name: 'Maya' }]; },
     r => { (r as Record<string, unknown>).players = ['Maya']; },
     r => { r.sets[0].lineup.home.pop(); },
     r => { r.sets[0].notes[0].txt = 'x'.repeat(201); },
+    r => { (r.sets[0].events[1] as Record<string, unknown>).served = 'Maya'; },
   ];
   for (const change of bad) {
     const r = goodRecord();

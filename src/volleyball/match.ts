@@ -18,7 +18,7 @@ export const PENALTIES: Record<PenaltyCode, { label: string; point: boolean; cod
 };
 
 export type MatchEvent =
-  | { t: 'rally'; winner: Side; kind: 'n' | 'ace' | 'serr' }
+  | { t: 'rally'; winner: Side; kind: 'n' | 'ace' | 'serr' | 'rot'; served?: string } // rot: served out of order, point to the other team
   | { t: 'to'; team: Side }
   | { t: 'sub'; team: Side; pos: number; inN: string }
   | { t: 'pen'; team: Side; code: PenaltyCode; player: string }; // player: jersey, 'coach' or ''
@@ -79,7 +79,7 @@ export type SheetMark =
   | { k: 'S' | 'SX'; inN: string; out: string; ei: number }; // S/SX always black (Ben)
 
 export interface Rally {
-  srv: Side; pos: number; num: string; w: Side; kind: 'n' | 'ace' | 'serr' | 'pen'; pen: boolean; term: number;
+  srv: Side; pos: number; num: string; w: Side; kind: 'n' | 'ace' | 'serr' | 'rot' | 'pen'; pen: boolean; term: number;
   rot: Record<Side, number>; on: Record<Side, string[]>; sb: Record<Side, number>;
 }
 
@@ -94,6 +94,8 @@ export interface SetState {
   players: Record<Side, { num: string; col: SubColor; at: Record<Side, number> | null }[][]>;
   played: Record<Side, Record<string, number>>;
   penalties: { ei: number; team: Side; code: PenaltyCode; player: string; score: Record<Side, number> }[];
+  faults: { ei: number; team: Side; should: string; served: string; score: Record<Side, number> }[]; // out-of-order serves
+  terms: number; // service terms started so far (the first serve counts as term 0)
   rallies: Rally[];
   subLog: { team: Side; pos: number; inN: string; out: string; score: Record<Side, number> }[];
   over: boolean;
@@ -109,7 +111,7 @@ export function playSet(m: Match, i: number): SetState {
     rows: { home: ROMAN.map(() => []), away: ROMAN.map(() => []) },
     points: { home: [], away: [] }, timeouts: { home: [], away: [] }, subs: { home: 0, away: 0 },
     players: { home: s.lineup.home.map(n => [{ num: n, col: '', at: null }]), away: s.lineup.away.map(n => [{ num: n, col: '', at: null }]) },
-    played: { home: {}, away: {} }, penalties: [], rallies: [], subLog: [], over: false, winner: null,
+    played: { home: {}, away: {} }, penalties: [], faults: [], terms: 0, rallies: [], subLog: [], over: false, winner: null,
   };
   const posSubs: Record<Side, string[][]> = { home: ROMAN.map(() => []), away: ROMAN.map(() => []) };
   for (const t of SIDES) s.lineup[t].forEach((n, p) => { d.played[t][n] = p; });
@@ -123,6 +125,7 @@ export function playSet(m: Match, i: number): SetState {
     }
     if (e.t === 'rally' || e.t === 'pen') {
       const w = e.t === 'rally' ? e.winner : other(e.team), pen = e.t === 'pen', srv = d.serving;
+      if (e.t === 'rally' && e.kind === 'rot') d.faults.push({ ei, team: srv, should: court(srv)[d.ridx[srv]], served: e.served ?? '', score: { ...d.score } });
       d.rallies.push({ srv, pos: d.ridx[srv], num: court(srv)[d.ridx[srv]], w, kind: e.t === 'pen' ? 'pen' : e.kind, pen, term,
         rot: { ...d.ridx }, on: { home: court('home'), away: court('away') }, sb: { ...d.score } });
       if (w === srv) {
@@ -135,7 +138,7 @@ export function playSet(m: Match, i: number): SetState {
         d.score[w]++;
         d.rows[w][d.ridx[w]].push({ k: 'pt', n: d.score[w], ace: false, so: true, pen, ei, col: occ(w, d.ridx[w]) });
         d.points[w].push({ so: true, ei });
-        d.serving = w; term++;
+        d.serving = w; term++; d.terms = term;
       }
     } else if (e.t === 'to') {
       d.timeouts[e.team].push({ score: { ...d.score }, ei });
@@ -199,6 +202,7 @@ export function commentLine(m: Match, i: number): string {
     const who = p.player ? (p.player === 'coach' ? ' Coach' : ` #${p.player}`) : '';
     return { pos: p.ei, txt: `${PENALTIES[p.code].code}${who} ${m.names[p.team]} (${p.score[L]}-${p.score[R]})` };
   });
+  d.faults.forEach(f => items.push({ pos: f.ei, txt: `Served out of order: ${f.served ? `#${f.served}` : 'a teammate'} served for #${f.should}, ${m.names[f.team]}; point to ${m.names[other(f.team)]} (${f.score[L]}-${f.score[R]})` }));
   s.notes.forEach((n, j) => items.push({ pos: n.at - 0.5 + j * 1e-3, txt: `${n.txt} (${n.sc[L]}-${n.sc[R]})` }));
   return items.sort((a, b) => a.pos - b.pos).map(x => x.txt).join('; ');
 }
@@ -230,4 +234,15 @@ export function matchRecord(m: Match, meta: { start?: string; end?: string; scor
       started: s.started, done: s.done,
     })),
   };
+}
+
+/** Whether the current server's position is serving for the first time this set (so a wrong lineup could still be a recording error). */
+export function firstTurnForPosition(d: SetState, team: Side): boolean {
+  const pos = d.ridx[team];
+  return !d.rallies.some(r => r.srv === team && r.pos === pos && r.term !== d.terms);
+}
+
+/** Who should serve now: the serving team, its position and uniform number. */
+export function scheduledServer(d: SetState): { team: Side; pos: number; num: string } {
+  return { team: d.serving, pos: d.ridx[d.serving], num: onCourt(d, d.serving)[d.ridx[d.serving]] };
 }

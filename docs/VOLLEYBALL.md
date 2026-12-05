@@ -42,6 +42,25 @@ Nothing here is on `main` or in the live database yet.
 - Scorekeeper page: new teams choose Basketball or Volleyball; a volleyball team shows its
   matches (match page, delete) and a link to `/vb/live`.
 
+## Corrections and serve order (Ben, 2026-12-05)
+
+- Fixing mistakes without losing anything: tap a number in a PLAYER'S # box on the sheet.
+  A starter opens "Fix lineup" (six numbers in serving order for that set); a sub opens
+  "Fix this substitution" (change the number or remove the sub). Every recorded rally stays;
+  the sheet re-draws (marks follow serving positions, so the right players get the points).
+- Serve-order check at every new service turn (and the first serve): "{server's score}
+  serving {receiver's score} · #N set to serve" with "#N is set to serve" and a smaller
+  "Other teammate is set to serve". Pressing a rally button without answering counts as #N.
+  Other teammate → red warning (be ready to tell the referee; optional "who is serving?").
+  The next rally button press asks "Confirm out-of-order server" or "Actually, #N served
+  this point" (records the rally normally). Confirm → "Inform the referee": "Referee was
+  notified: point to {opponent}" records `{t:'rally', kind:'rot', winner: opponent,
+  served?}` (loss mark, point and serve to the other team, auto comment, no serve stat), or
+  "Scorekeeper error" (only while that serving spot hasn't served yet this set,
+  `firstTurnForPosition`): the rally stands as pressed and the lineup fix opens, pre-filled
+  with the actual server swapped into the spot.
+- Database: `vb_set_ok` allows rally kind 'rot' and a `served` jersey (applied live 2026-12-05).
+
 ## Still to do (older list, mostly done above)
 
 1. (Done 2026-12-04.) Re-run `volleyball_setup.sql` after any re-run of `scorebook_setup.sql`

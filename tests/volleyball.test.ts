@@ -120,3 +120,18 @@ test('the scoresheet PDF draws every set: two per page', async () => {
   assert.equal(doc.getNumberOfPages(), 2);
   assert.equal(vbSheetFileName(r.match, r.date), '2026-09-10 Riverside at Sample Owls volleyball.pdf');
 });
+
+test('a serve out of order gives the point and serve to the other team, with a comment, not a serve stat', async () => {
+  const { firstTurnForPosition, scheduledServer } = await import('../src/volleyball/match.ts');
+  const m = match([set([H, A, { t: 'rally', winner: 'home', kind: 'rot', served: '9' }])]);
+  const d = playSet(m, 0);
+  assert.deepEqual(d.score, { home: 2, away: 1 });
+  assert.equal(d.serving, 'home');
+  assert.equal(d.faults[0].should, '2');
+  assert.match(commentLine(m, 0), /Served out of order: #9 served for #2, Foxes; point to Owls \(1-1\)/);
+  assert.equal(analyzeMatch(m).players.away['2'].srv, 0);
+  assert.deepEqual(scheduledServer(d), { team: 'home', pos: 1, num: '7' });
+  assert.equal(firstTurnForPosition(d, 'home'), true);
+  const m2 = match([set([...Array.from({ length: 12 }, (_, k) => (k % 2 ? H : A))])]); // full rotation both ways
+  assert.equal(firstTurnForPosition(playSet(m2, 0), playSet(m2, 0).serving), false);
+});

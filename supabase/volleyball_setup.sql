@@ -15,7 +15,7 @@
 --       start, end, scorer,                                -- clock times; scorer is an adult
 --       sets: [{ lineup: {home: [6 jerseys], away: [6 jerseys]},
 --                first: 'home'|'away', toss?: {winner, choice},
---                events: [{t:'rally', winner, kind} | {t:'to', team} |
+--                events: [{t:'rally', winner, kind, served?} |   -- kind 'rot' = served out of order (2026-12-05) {t:'to', team} |
 --                         {t:'sub', team, pos, inN} | {t:'pen', team, code, player}],
 --                notes: [{txt, at, sc: {home, away}}],     -- typed comments (see note below)
 --                done }] }
@@ -91,9 +91,10 @@ as $$
     and not exists (
       select 1 from jsonb_array_elements(s->'events') as e(ev)
       where jsonb_typeof(e.ev) <> 'object'
-         or exists (select 1 from jsonb_object_keys(e.ev) k where k not in ('t', 'winner', 'kind', 'team', 'pos', 'inN', 'code', 'player'))
+         or exists (select 1 from jsonb_object_keys(e.ev) k where k not in ('t', 'winner', 'kind', 'served', 'team', 'pos', 'inN', 'code', 'player'))
          or not (
-              ((e.ev->>'t') = 'rally' and scorebook.vb_side(e.ev->'winner') and (e.ev->>'kind') in ('n', 'ace', 'serr'))
+              ((e.ev->>'t') = 'rally' and scorebook.vb_side(e.ev->'winner') and (e.ev->>'kind') in ('n', 'ace', 'serr', 'rot')
+               and (e.ev->'served' is null or scorebook.vb_jersey(e.ev->'served')))
            or ((e.ev->>'t') = 'to' and scorebook.vb_side(e.ev->'team'))
            or ((e.ev->>'t') = 'sub' and scorebook.vb_side(e.ev->'team') and scorebook.vb_jersey(e.ev->'inN')
                and jsonb_typeof(e.ev->'pos') = 'number' and (e.ev->>'pos') in ('0', '1', '2', '3', '4', '5'))

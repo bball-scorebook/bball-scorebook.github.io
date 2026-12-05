@@ -56,7 +56,7 @@ export function analyzeMatch(m: Match): MatchStats {
     for (const r of d.rallies) {
       for (const t of SIDES) {
         const tt = R.team[t], won = r.w === t;
-        if (!r.pen) {
+        if (!r.pen && r.kind !== 'rot') {
           if (r.srv === t) { tt.psN++; if (won) tt.psW++; } else { tt.soN++; if (won) tt.soW++; }
         }
         tt.rot[r.rot[t]][won ? 'w' : 'l']++;
@@ -66,7 +66,7 @@ export function analyzeMatch(m: Match): MatchStats {
         const after = { mine: r.sb[t] + (won ? 1 : 0), theirs: r.sb[other(t)] + (won ? 0 : 1) };
         behind[t] = Math.max(behind[t], after.theirs - after.mine);
       }
-      if (!r.pen) {
+      if (!r.pen && r.kind !== 'rot') {
         const p = P(r.srv, r.num), tt = R.team[r.srv];
         p.srv++; tt.srv++;
         if (r.w === r.srv) p.won++;

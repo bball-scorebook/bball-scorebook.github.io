@@ -24,7 +24,8 @@ function Mark({ mk, last }: { mk: SheetMark; last: number }) {
   return <span className={`${cls} tx`} style={style}>{mk.k}</span>;
 }
 
-function Box({ m, i, d, t, mirror, live }: { m: Match; i: number; d: SetState; t: Side; mirror: boolean; live: boolean }) {
+type PlayerClick = (t: Side, pos: number, entry: number) => void;
+function Box({ m, i, d, t, mirror, live, onPlayer }: { m: Match; i: number; d: SetState; t: Side; mirror: boolean; live: boolean; onPlayer?: PlayerClick }) {
   const s = m.sets[i], last = live ? s.events.length - 1 : -9, [L, R] = sides(m), opp = t === L ? R : L;
   const nTo = Math.max(m.rules.tos, d.timeouts[t].length);
   const nSub = Math.max(m.rules.subs, d.subs[t]);
@@ -50,7 +51,9 @@ function Box({ m, i, d, t, mirror, live }: { m: Match; i: number; d: SetState; t
             <div key={r} className={`row${p % 2 ? ' alt' : ''}`}>
               <div className={`rn${cur ? ' cur' : ''}${nxt ? ' nxt' : ''}`}>{r}</div>
               <div className={`pl${col.length < 2 ? '' : col.length < 7 ? ' z2' : ' z4'}`}>
-                {col.map((x, k) => <span key={k} style={x.col ? { color: SUB_HEX[x.col] } : undefined}>{x.num}</span>)}
+                {col.map((x, k) => onPlayer
+                  ? <button type="button" key={k} className="fix" title={k ? 'Fix this substitution' : 'Fix the lineup'} style={x.col ? { color: SUB_HEX[x.col] } : undefined} onClick={() => onPlayer(t, p, k)}>{x.num}</button>
+                  : <span key={k} style={x.col ? { color: SUB_HEX[x.col] } : undefined}>{x.num}</span>)}
               </div>
               <div className="pbp">{Array.from({ length: n }, (_, k) => (marks[k] ? <Mark key={k} mk={marks[k]} last={last} /> : <span key={k} className="c" />))}</div>
             </div>
@@ -90,7 +93,7 @@ export function KeyLine({ withScores }: { withScores: boolean }) {
 }
 
 /** The current set's sheet, scaled to fit its container. */
-export function VbSheet({ m, i, meta, live }: { m: Match; i: number; meta: SheetMeta; live: boolean }) {
+export function VbSheet({ m, i, meta, live, onPlayer }: { m: Match; i: number; meta: SheetMeta; live: boolean; onPlayer?: PlayerClick }) {
   const wrap = useRef<HTMLDivElement>(null), sheet = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const w = wrap.current, s = sheet.current;
@@ -109,7 +112,7 @@ export function VbSheet({ m, i, meta, live }: { m: Match; i: number; meta: Sheet
           <div className="f">Start<span>{meta.start || ' '}</span></div><div className="f">End<span>{meta.end || ' '}</span></div>
           <div className="f">Official scorekeeper<span>{meta.scorer || ' '}</span></div>
         </div>
-        <div className="spread"><Box m={m} i={i} d={d} t={L} mirror={false} live={live} /><Box m={m} i={i} d={d} t={R} mirror live={live} /></div>
+        <div className="spread"><Box m={m} i={i} d={d} t={L} mirror={false} live={live} onPlayer={onPlayer} /><Box m={m} i={i} d={d} t={R} mirror live={live} onPlayer={onPlayer} /></div>
         <div className="com">COMMENTS <span>{com}</span></div>
         <KeyLine withScores={!!com} />
       </div>

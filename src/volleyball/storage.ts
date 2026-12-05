@@ -17,6 +17,8 @@ export interface VbLive {
   practice?: boolean;
   match: Match;
   submittedId?: string;
+  /** Serve-order check for the current service turn (`set:term`), laptop only. */
+  serveCheck?: { key: string; status: 'ok' | 'other'; actual?: string };
 }
 
 export interface VbOurTeam { id: string; name: string; roster: string[]; color?: string; link?: { teamId: string; seasonId: string } }
