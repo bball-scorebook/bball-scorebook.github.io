@@ -15,6 +15,8 @@ export interface VbLive {
   roster: string[];
   /** The opponent's full squad (jersey numbers), optional. */
   oppRoster?: string[];
+  /** Lineup cards: each set's planned starting six per team, filled before or between sets. */
+  plan?: Record<'home' | 'away', string[]>[];
   ourTeamId?: string;
   practice?: boolean;
   match: Match;
@@ -23,7 +25,17 @@ export interface VbLive {
   serveCheck?: { key: string; status: 'ok' | 'other'; actual?: string };
 }
 
-export interface VbOurTeam { id: string; name: string; roster: string[]; color?: string; link?: { teamId: string; seasonId: string } }
+export interface VbOurTeam {
+  id: string;
+  /** Older saved teams have only `name`; newer ones also school, mascot and an optional label like "8th Grade Girls". */
+  name: string;
+  school?: string;
+  mascot?: string;
+  label?: string;
+  roster: string[]; // every uniform number seen for this team, across matches
+  color?: string;
+  link?: { teamId: string; seasonId: string };
+}
 
 const INDEX = 'vb-live-index', TEAMS = 'vb-our-teams';
 const key = (id: string) => `vb-live:${id}`;

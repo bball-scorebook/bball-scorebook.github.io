@@ -273,3 +273,16 @@
 .vbapp .srvchk .lnk{background:none;border:0;text-decoration:underline;font-size:15px;color:var(--ink);min-height:40px;padding:0 4px}
 .vbapp .srvchk .note{margin:4px 0 0;font-size:12.5px}
 @media(max-width:760px){.vbapp .srvchk{grid-template-columns:1fr 1fr}.vbapp .srvchk .mid{grid-column:1/-1;order:-1}}
+
+.vbapp .cards{display:flex;flex-direction:column;gap:12px}
+.vbapp .lc{border:2px solid var(--line);border-radius:14px;padding:10px 12px;background:var(--panel)}
+.vbapp .lc.now{border-color:var(--b);box-shadow:0 0 0 3px color-mix(in srgb,var(--b) 18%,transparent)}
+.vbapp .lc.past{opacity:.7}
+.vbapp .lch{display:flex;gap:10px;align-items:baseline;margin-bottom:6px}.vbapp .lch b{font:900 18px Archivo,sans-serif}.vbapp .lch span{font-size:13px;color:var(--mute);font-weight:700}
+.vbapp .lcg{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.vbapp .lct{border-left:5px solid var(--line);padding-left:10px}.vbapp .lct.home{border-color:var(--home)}.vbapp .lct.away{border-color:var(--away)}
+.vbapp .lcn{font-weight:800}.vbapp .lcn small{font-weight:600;color:var(--mute);margin-left:6px;font-size:12.5px}
+.vbapp .lnk2{background:none;border:0;text-decoration:underline;font-size:14px;color:var(--mute);min-height:32px;padding:0}
+.vbapp .lcs{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.vbapp .lcs h3{font-size:16px}
+@media(max-width:700px){.vbapp .lcg{grid-template-columns:1fr}}

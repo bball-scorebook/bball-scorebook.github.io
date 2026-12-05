@@ -42,12 +42,21 @@ Nothing here is on `main` or in the live database yet.
 - Scorekeeper page: new teams choose Basketball or Volleyball; a volleyball team shows its
   matches (match page, delete) and a link to `/vb/live`.
 
-## Squads (Ben, 2026-12-05)
+## Setup, lineup cards and known numbers (Ben, 2026-12-05)
 
-- New match asks for each team's full squad (uniform numbers): ours is saved with the laptop
-  team, the opponent's is kept with the match (`VbLive.oppRoster`). Starting six are chosen
-  set by set on the lineup page by tapping squad chips (both teams); subs offer the bench as
-  chips for both teams. "Full squad: edit" on the lineup page changes either squad later.
+- New match = teams only: our team (saved teams offered; school, mascot, optional label such as
+  "8th Grade Girls", button color), opponent (school, mascot, color), home/visitor, date, site,
+  scorer, format. Team name shown everywhere = "School Mascot".
+- Lineup cards page (before every set): a card per set (all sets of the format) with I-VI for
+  each team (`VbLive.plan`), "Same as set N" copy links, the first-serve / coin-toss question
+  on the current set's card. "Start set N" is enabled only when both set-N cards hold six
+  different numbers and first serve is set. After a set ends the cards reopen; the next set's
+  card (if filled earlier) becomes its lineup. Played sets show read-only (fix via the sheet).
+- Known uniform numbers (bottom of the cards page): every number from the cards, lineups, subs
+  and the "Add numbers" field, per team; these are the sub choices (chips), with a field in
+  the sub window for a number not seen yet (it then becomes known). Our team's known numbers
+  are saved with the laptop team and grow across matches (`rememberOurs`); the opponent's stay
+  with the match (`oppRoster`).
 
 ## Corrections and serve order (Ben, 2026-12-05)
 
