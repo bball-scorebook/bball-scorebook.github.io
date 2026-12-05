@@ -255,7 +255,7 @@ function MatchView({ id }: { id: string }) {
   const d = playSet(m, cur);
   const srv = d.serving, num = onCourt(d, srv)[d.ridx[srv]];
   const w = setsWon(m);
-  const checkKey = `${cur}:${d.terms}`;
+  const checkKey = `${cur}:${d.terms}:${num}`;
   const chk = v.serveCheck?.key === checkKey ? v.serveCheck : undefined;
   const record = (e: MatchEvent, keepOk = true) => update(x => {
     x.match.sets[x.match.sets.length - 1].events.push(e);
@@ -303,15 +303,6 @@ function MatchView({ id }: { id: string }) {
               <div className="mid">Set {cur + 1}<br />to {target(m, cur)}{cap(m, cur) ? ` · cap ${cap(m, cur)}` : ''}<br />Sets {w[L]}–{w[R]}</div>
               <div className={`n r ${R}${!d.over && srv === R ? ' srv' : ''}`}>{d.score[R]}</div>
             </div>
-            {!d.over && !chk && (
-              <div className="chk ask">
-                <b className="big2">{d.score[srv]} serving {d.score[other(srv)]} · #{num} set to serve</b>
-                <div className="row2">
-                  <button type="button" className="go" onClick={() => update(x => { x.serveCheck = { key: checkKey, status: 'ok' }; })}>#{num} is set to serve</button>
-                  <button type="button" className="lnk" onClick={() => update(x => { x.serveCheck = { key: checkKey, status: 'other' }; })}>Other teammate is set to serve</button>
-                </div>
-              </div>
-            )}
             {!d.over && chk?.status === 'other' && (
               <div className="chk bad" role="alert">
                 <b className="big2">Wrong server: #{num} should serve for {m.names[srv]}.</b>
@@ -369,6 +360,11 @@ function MatchView({ id }: { id: string }) {
       </main>
       {modal?.type === 'sub' && <SubDialog m={m} cur={cur} v={v} modal={modal} setModal={setModal} onDone={e => { setModal(null); push(e); }} />}
       {modal?.type === 'pen' && <PenDialog m={m} cur={cur} modal={modal} setModal={setModal} onDone={e => { setModal(null); push(e); }} />}
+      {!m.done && vi === cur && s.started && !d.over && !chk && !modal && (
+        <ServeCheck team={m.names[srv]} side={srv} num={num} score={`${d.score[srv]} serving ${d.score[other(srv)]}`} first={d.rallies.length === 0}
+          onOk={() => update(x => { x.serveCheck = { key: checkKey, status: 'ok' }; })}
+          onOther={() => update(x => { x.serveCheck = { key: checkKey, status: 'other' }; })} />
+      )}
       {modal?.type === 'ooo' && (
         <div className="ov"><div className="dlg" role="alertdialog" aria-modal="true">
           {modal.step === 1 ? <>
@@ -499,6 +495,31 @@ function Lineup({ v, update, err, setErr }: { v: VbLive; update: (f: (x: VbLive)
         </div>
       </section>
     </main>
+  );
+}
+
+function ServeCheck({ team, side, num, score, first, onOk, onOther }: { team: string; side: Side; num: string; score: string; first: boolean; onOk: () => void; onOther: () => void }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const onButton = (e.target as HTMLElement | null)?.tagName === 'BUTTON';
+      if (e.key === 'Escape' || (e.key === 'Enter' && !onButton)) { e.preventDefault(); onOk(); }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [onOk]);
+  return (
+    <div className="ov">
+      <div className={`dlg srvchk ${side}`} role="alertdialog" aria-modal="true" aria-labelledby="srvchk-t">
+        <p className="sc">{first ? 'First serve of the set' : 'Change of serve'} · {score}</p>
+        <h3 id="srvchk-t"><span>{team}</span>#{num} set to serve</h3>
+        <button type="button" className="ok" autoFocus onClick={onOk}>#{num} is set to serve</button>
+        <div className="row2">
+          <button type="button" className="lnk" onClick={onOther}>Other teammate is set to serve</button>
+          <button type="button" className="lnk" onClick={onOk} title={`Same as confirming #${num}`}>Cancel</button>
+        </div>
+        <p className="note">Enter confirms. Cancel or Esc also counts as #{num} serving.</p>
+      </div>
+    </div>
   );
 }
 
