@@ -60,6 +60,10 @@ Nothing here is on `main` or in the live database yet.
 
 ## Corrections and serve order (Ben, 2026-12-05)
 
+- Reversed call: when the serve prompt follows a sideout, a small "Oops: call reversed, {serving team}
+  gets that point" button replaces that last rally with a point for the team that was serving
+  (they keep serving; no prompt, since their turn was already confirmed).
+
 - Fixing mistakes without losing anything: tap a number in a PLAYER'S # box on the sheet.
   A starter opens "Fix lineup" (six numbers in serving order for that set); a sub opens
   "Fix this substitution" (change the number or remove the sub). Every recorded rally stays;

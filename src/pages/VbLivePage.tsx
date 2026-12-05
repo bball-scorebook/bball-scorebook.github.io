@@ -351,6 +351,11 @@ function MatchView({ id }: { id: string }) {
       <>
         {pending ? (
           <ServeCheck m={m} srv={srv} num={num} d={d} L={L} R={R} first={d.rallies.length === 0}
+            reverseTo={(() => { const e = s.events[s.events.length - 1], r = d.rallies[d.rallies.length - 1]; return e?.t === 'rally' && r && r.w !== r.srv ? r.srv : undefined; })()}
+            onReverse={() => update(x => {
+              const ev = x.match.sets[x.match.sets.length - 1].events, r = d.rallies[d.rallies.length - 1];
+              ev[ev.length - 1] = { t: 'rally', winner: r.srv, kind: 'n' };
+            })}
             onOk={() => update(x => { x.serveCheck = { key: checkKey, status: 'ok' }; })}
             onOther={() => update(x => { x.serveCheck = { key: checkKey, status: 'other' }; })} />
         ) : <div className="ctl">
@@ -584,8 +589,9 @@ function AddNumbers({ onAdd }: { onAdd: (nums: string[]) => void }) {
 }
 
 /** The serve-order question, in place of the scoring buttons so the sheet and score stay in view. */
-function ServeCheck({ m, srv, num, d, L, R, first, onOk, onOther }: {
+function ServeCheck({ m, srv, num, d, L, R, first, onOk, onOther, reverseTo, onReverse }: {
   m: Match; srv: Side; num: string; d: ReturnType<typeof playSet>; L: Side; R: Side; first: boolean; onOk: () => void; onOther: () => void;
+  reverseTo?: Side; onReverse: () => void;
 }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -611,6 +617,11 @@ function ServeCheck({ m, srv, num, d, L, R, first, onOk, onOther }: {
           <button type="button" className="lnk" onClick={onOk} title={`Same as confirming #${num}`}>Cancel</button>
         </div>
         <p className="note">Enter confirms · Cancel or Esc also counts as #{num} serving</p>
+        {reverseTo && (
+          <button type="button" className="rev" onClick={onReverse}>
+            Oops: call reversed, {m.names[reverseTo]} gets that point
+          </button>
+        )}
       </div>
       {team(R)}
     </div>

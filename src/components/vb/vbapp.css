@@ -286,3 +286,6 @@
 .vbapp .lcs{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
 .vbapp .lcs h3{font-size:16px}
 @media(max-width:700px){.vbapp .lcg{grid-template-columns:1fr}}
+
+.vbapp .srvchk .rev{margin-top:8px;background:none;border:1.5px dashed var(--line);border-radius:10px;padding:6px 12px;font-size:14px;font-weight:700;color:var(--ink);min-height:38px}
+.vbapp .srvchk .rev:hover{border-color:var(--b)}
