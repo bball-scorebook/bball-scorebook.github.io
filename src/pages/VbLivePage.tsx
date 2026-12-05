@@ -4,6 +4,7 @@ import '../components/vb/vbapp.css';
 import { VbSheet } from '../components/vb/VbSheet.tsx';
 import { SharePanel } from '../components/SharePanel.tsx';
 import { usePageIcon } from '../components/usePageIcon.ts';
+import { useFullscreen } from '../components/useFullscreen.ts';
 import { supabase } from '../data/client.ts';
 import { listTeams, saveVbMatch, type TeamRecord } from '../data/editor.ts';
 import { vbPageUrl } from '../data/vb.ts';
@@ -58,11 +59,17 @@ export function VbLivePage() {
   const { id } = useParams();
   useFonts();
   usePageIcon('/favicon-vb.svg', 'Volleyball scoring');
+  const fs = useFullscreen();
   return (
     <div className="vbapp">
       <header className="flex flex-wrap items-center gap-3 bg-[#1d3f9b] px-4 py-2.5 text-white">
         <Link to="/vb/live" className="text-lg font-black">Volleyball live scorebook</Link>
         <span className="flex-1" />
+        {fs.supported && (
+          <button type="button" onClick={fs.toggle} className="rounded-lg border border-white/40 px-3 py-1.5 text-sm font-semibold" title="Esc also leaves full screen">
+            {fs.on ? '⤡ Exit full screen' : '⤢ Full screen'}
+          </button>
+        )}
         <Link to="/scorekeeper" className="rounded-lg border border-white/40 px-3 py-1.5 text-sm font-semibold">Scorekeeper</Link>
       </header>
       {id ? <MatchView key={id} id={id} /> : <ListView />}
