@@ -19,7 +19,7 @@ export interface VbLive {
   submittedId?: string;
 }
 
-export interface VbOurTeam { id: string; name: string; roster: string[]; link?: { teamId: string; seasonId: string } }
+export interface VbOurTeam { id: string; name: string; roster: string[]; color?: string; link?: { teamId: string; seasonId: string } }
 
 const INDEX = 'vb-live-index', TEAMS = 'vb-our-teams';
 const key = (id: string) => `vb-live:${id}`;

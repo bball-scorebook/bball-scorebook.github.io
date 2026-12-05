@@ -51,6 +51,8 @@ export interface Match {
   our: Side;
   names: Record<Side, string>;
   swap?: boolean;
+  /** Button colours per team, laptop only (not saved to the website). */
+  colors?: Record<Side, string>;
   rules: Rules;
   sets: VbSet[];
   done: boolean;
