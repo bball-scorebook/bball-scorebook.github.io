@@ -66,3 +66,7 @@ export function saveOurTeam(t: VbOurTeam) {
   const all = listOurTeams().filter(x => x.id !== t.id);
   write(TEAMS, [t, ...all]);
 }
+
+export function deleteOurTeam(id: string) {
+  write(TEAMS, listOurTeams().filter(t => t.id !== id));
+}

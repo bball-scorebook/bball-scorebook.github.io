@@ -13,7 +13,7 @@ import {
   LEAGUE_RULES, PENALTIES, ROMAN, SIDES, cap, checkSub, deciding, firstTurnForPosition, isJersey, matchOverAfter, matchRecord, nextFirstServe, onCourt,
   other, playSet, setsWon, sides, target, type Match, type MatchEvent, type PenaltyCode, type Rules, type Side, type VbSet,
 } from '../volleyball/match.ts';
-import { deleteMatch, listMatches, listOurTeams, loadMatch, newId, saveMatch, saveOurTeam, type VbLive } from '../volleyball/storage.ts';
+import { deleteMatch, deleteOurTeam, listMatches, listOurTeams, loadMatch, newId, saveMatch, saveOurTeam, type VbLive } from '../volleyball/storage.ts';
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const clock = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -107,6 +107,7 @@ export function VbLivePage() {
 function ListView() {
   const navigate = useNavigate();
   const [items, setItems] = useState(listMatches);
+  const [saved, setSaved] = useState(listOurTeams);
   const [setup, setSetup] = useState(false);
   if (setup) return <Setup onCancel={() => setSetup(false)} onCreate={v => { saveMatch(v); navigate(`/vb/live/${v.id}`); }} />;
   const practice = () => {
@@ -151,6 +152,23 @@ function ListView() {
         ) : <p className="note" style={{ marginTop: 14 }}>No matches on this laptop yet.</p>}
         <p className="note">Matches stay on this laptop until you save them to the website at the end.</p>
       </section>
+      <section className="card">
+        <h3>Saved teams on this laptop</h3>
+        <p className="note">Offered as "our team" on New match, with their uniform numbers and button color. Deleting one doesn't touch any match already scored or anything on the website.</p>
+        {saved.length ? (
+          <table className="list">
+            <tbody>
+              {saved.map(t => (
+                <tr key={t.id}>
+                  <td><span style={{ display: 'inline-block', width: 14, height: 14, borderRadius: 7, background: t.color ?? '#1f4fbf', marginRight: 8, verticalAlign: -2 }} />{teamLabel(t)}</td>
+                  <td className="note">{t.roster.length ? `${t.roster.length} uniform numbers` : 'no numbers yet'}</td>
+                  <td><button type="button" className="sec" onClick={() => { if (window.confirm(`Delete the saved team "${teamLabel(t)}" from this laptop?`)) { deleteOurTeam(t.id); setSaved(listOurTeams()); } }}>Delete</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <p className="note">None yet. A team is saved when you start a new match with it.</p>}
+      </section>
     </main>
   );
 }
@@ -189,12 +207,13 @@ function Setup({ onCancel, onCreate }: { onCancel: () => void; onCreate: (v: VbL
             <select value={f.teamId} onChange={e => { const t = teams.find(x => x.id === e.target.value); set({ teamId: t?.id ?? '', school: t ? (t.school ?? t.name) : '', mascot: t?.mascot ?? '', label: t?.label ?? '', colorUs: t?.color ?? f.colorUs }); }}>
               <option value="">+ New team</option>{teams.map(t => <option key={t.id} value={t.id}>{teamLabel(t)}</option>)}
             </select></label>
-          <label className="f">School<input type="text" value={f.school} onChange={e => set({ school: e.target.value })} placeholder="e.g. Norup" /></label>
-          <label className="f">Mascot<input type="text" value={f.mascot} onChange={e => set({ mascot: e.target.value })} placeholder="optional" /></label>
-          <label className="f">Which team <small>for your saved list, e.g. 8th Grade Girls (optional)</small><input type="text" value={f.label} onChange={e => set({ label: e.target.value })} /></label>
+          <label className="f">School<input type="text" value={f.school} onChange={e => set({ school: e.target.value, teamId: '' })} placeholder="e.g. Norup" /></label>
+          <label className="f">Mascot<input type="text" value={f.mascot} onChange={e => set({ mascot: e.target.value, teamId: '' })} placeholder="optional" /></label>
+          <label className="f">Which team <small>for your saved list, e.g. 8th Grade Girls (optional)</small><input type="text" value={f.label} onChange={e => set({ label: e.target.value, teamId: '' })} /></label>
           <div className="f">Button color<ColorPick label="Our team's color" value={f.colorUs} onPick={c => set({ colorUs: c })} /></div>
           <div className="f">We are<div className="seg">{SIDES.map(t => <button type="button" key={t} className={f.side === t ? `on ${t}` : ''} onClick={() => set({ side: t })}>{t === 'home' ? 'Home' : 'Visitor'}</button>)}</div></div>
         </div>
+        {!f.teamId && teams.length > 0 && f.school.trim() && <p className="note">This will be saved as a new team. To use a saved team as it is, pick it from Saved team.</p>}
         <h3>Opponent</h3>
         <div className="fg">
           <label className="f">School<input type="text" value={f.oppSchool} onChange={e => set({ oppSchool: e.target.value })} placeholder="e.g. Anderson" /></label>
