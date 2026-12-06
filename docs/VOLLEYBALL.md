@@ -97,6 +97,14 @@ Nothing here is on `main` or in the live database yet.
 - Unsuccessful serve: a line running into the crossing of a tall X that spans nearly the full
   cell height (a crossed-out symbol, not a typed X). Same shapes in the PDF and the key.
 
+## PDF fonts (Ben, 2026-12-05)
+
+- The PDF embeds the app's fonts (`src/export/pdfFonts.ts`, files in `src/export/fonts/`, SIL Open
+  Font License): Archivo Narrow Medium and Bold for the sheet, Archivo Black for the SET number and
+  position numerals. Falls back to Helvetica if they can't load. Marks are sized like the app (16px in
+  a 24px cell) and the ace A sits against its number. The fonts are cached for offline use after
+  the first PDF made online, like the PDF tool.
+
 ## Illegal substitutions (Ben, 2026-12-05)
 
 - Illegal under NFHS (MHSAA, no league change): the 19th team sub in a set; a player entering a

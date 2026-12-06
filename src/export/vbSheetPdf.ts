@@ -21,8 +21,12 @@ const CELL = (BOX_W - PTS_W - RN_W - PL_W) / COLS;
 const LINE_H = 12.5, ROW_H = LINE_H * 2, HEAD_H = 24, CH_H = 10, SUBS_H = 14;
 export const BOX_H = HEAD_H + CH_H + 6 * ROW_H + SUBS_H;
 
-function txt(doc: JsPDF, s: string, x: number, y: number, size: number, opts: { bold?: boolean; color?: [number, number, number]; align?: 'left' | 'center' | 'right' } = {}) {
-  doc.setFont('helvetica', opts.bold === false ? 'normal' : 'bold');
+// The app's fonts when they load (Archivo Narrow for the sheet, Archivo Black for SET numbers and positions), else Helvetica.
+let F = { reg: ['helvetica', 'normal'], bold: ['helvetica', 'bold'], heavy: ['helvetica', 'bold'] } as Record<'reg' | 'bold' | 'heavy', [string, string]>;
+const setF = (doc: JsPDF, k: 'reg' | 'bold' | 'heavy') => doc.setFont(F[k][0], F[k][1]);
+
+function txt(doc: JsPDF, s: string, x: number, y: number, size: number, opts: { bold?: boolean; heavy?: boolean; color?: [number, number, number]; align?: 'left' | 'center' | 'right' } = {}) {
+  setF(doc, opts.heavy ? 'heavy' : opts.bold === false ? 'reg' : 'bold');
   doc.setFontSize(size);
   doc.setTextColor(...(opts.color ?? INK));
   doc.text(s, x, y, { align: opts.align ?? 'center', baseline: 'middle' });
@@ -50,7 +54,7 @@ function box(doc: JsPDF, m: Match, i: number, d: SetState, t: Side, x0: number, 
   let cx = gx;
   doc.setFillColor(...SHADE); doc.rect(cx, y0, 44, HEAD_H, 'F');
   txt(doc, 'SET', cx + 13, y0 + HEAD_H / 2, 7, { color: BLUE });
-  txt(doc, String(i + 1), cx + 30, y0 + HEAD_H / 2, 15, { color: BLUE });
+  txt(doc, String(i + 1), cx + 30, y0 + HEAD_H / 2, 15, { color: BLUE, heavy: true });
   cx += 44; doc.line(cx, y0, cx, y0 + HEAD_H);
   for (const [label, val, w, over] of cells) {
     if (over) { doc.setFillColor(255, 214, 220); doc.rect(cx, y0, w, HEAD_H, 'F'); }
@@ -73,7 +77,7 @@ function box(doc: JsPDF, m: Match, i: number, d: SetState, t: Side, x0: number, 
     const y = yr + p * ROW_H;
     doc.setFillColor(...SHADE); doc.rect(gx, y, RN_W, ROW_H, 'F');
     if (p % 2) doc.rect(gx + RN_W + PL_W, y, COLS * CELL, ROW_H, 'F');
-    txt(doc, ROMAN[p], gx + RN_W / 2, y + ROW_H / 2, 7, { color: BLUE });
+    txt(doc, ROMAN[p], gx + RN_W / 2, y + ROW_H / 2, 7, { color: BLUE, heavy: true });
     // player numbers, in order, own colour, three across
     const col = d.players[t][p];
     const size = col.length < 2 ? 10 : col.length < 7 ? 8 : 6.5;
@@ -93,12 +97,20 @@ function box(doc: JsPDF, m: Match, i: number, d: SetState, t: Side, x0: number, 
     marks.forEach((mk, k) => {
       const mx = gx2 + (k % COLS) * CELL + CELL / 2, my = y + Math.floor(k / COLS) * ch + ch / 2;
       const color = 'col' in mk ? rgb(mk.col) : INK;
-      const fs = lines > 2 ? 5.5 : 7.5;
+      const fs = lines > 2 ? 6.2 : 8.5; // the app's 16px marks in a 24px cell
       if (mk.k === 'pt') {
         const label = `${mk.pen ? 'P' : ''}${mk.n}`;
         if (mk.so) { doc.setDrawColor(...color); doc.setLineWidth(0.6); doc.circle(mx, my, Math.min(CELL, ch) / 2 - 0.6, 'S'); }
-        txt(doc, label, mk.ace ? mx - 1 : mx, my + 0.3, mk.so ? fs - 1 : fs, { color });
-        if (mk.ace) txt(doc, 'A', mx + CELL / 2 - 2, my - 1.9, 4, { color });
+        const size = mk.so ? fs * 0.86 : fs;
+        if (mk.ace) {
+          // the A sits right against the number, as on screen
+          const as = size * 0.62;
+          setF(doc, 'bold'); doc.setFontSize(size); const nw = doc.getTextWidth(label);
+          doc.setFontSize(as); const aw = doc.getTextWidth('A');
+          const x1 = mx - (nw + aw + 0.3) / 2;
+          txt(doc, label, x1, my + 0.3, size, { color, align: 'left' });
+          txt(doc, 'A', x1 + nw + 0.3, my - size * 0.2, as, { color, align: 'left' });
+        } else txt(doc, label, mx, my + 0.3, size, { color });
       } else if (mk.k === 'loss') {
         doc.setDrawColor(...color); doc.setFillColor(...color); doc.setLineWidth(0.7);
         if (mk.pen) txt(doc, 'P-', mx, my, fs, { color });
@@ -179,7 +191,7 @@ function keyLine(doc: JsPDF, y: number, withScores: boolean) {
   };
   item((cx, cy) => txt(doc, '7', cx, cy, 7), 'Point (serving)');
   item((cx, cy) => { doc.setDrawColor(...INK); doc.setLineWidth(0.6); doc.circle(cx, cy, 4.3, 'S'); txt(doc, '7', cx, cy, 6.5); }, 'Sideout point');
-  item((cx, cy) => { txt(doc, '7', cx - 1.5, cy, 7); txt(doc, 'A', cx + 2.8, cy - 1.8, 4); }, 'Ace');
+  item((cx, cy) => { txt(doc, '7', cx - 1.2, cy, 7.5); txt(doc, 'A', cx + 0.9, cy - 1.5, 4.6, { align: 'left' }); }, 'Ace');
   item((cx, cy) => lossGlyph(doc, cx - 5.25, cy - 5.5, 10.5, 11, INK), 'Loss of rally, end of service', 10.5);
   item((cx, cy) => serrGlyph(doc, cx - 5.25, cy - 5.5, 10.5, 11, INK), 'Unsuccessful serve', 10.5);
   item((cx, cy) => txt(doc, 'P7', cx, cy, 6.5), 'Penalty point', 15);
@@ -193,6 +205,10 @@ function keyLine(doc: JsPDF, y: number, withScores: boolean) {
 export async function vbScoresheetPdf(m: Match, meta: VbSheetMeta): Promise<JsPDF> {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
+  const own = await import('./pdfFonts.ts').then(f => f.addSheetFonts(doc)).catch(() => false);
+  F = own
+    ? { reg: ['ArchivoNarrow', 'normal'], bold: ['ArchivoNarrow', 'bold'], heavy: ['ArchivoBlack', 'normal'] }
+    : { reg: ['helvetica', 'normal'], bold: ['helvetica', 'bold'], heavy: ['helvetica', 'bold'] };
   const sets = m.sets.map((s, i) => ({ s, i })).filter(x => x.s.started && x.s.first);
   const [L, R] = sides(m), w = setsWon(m);
   const pages = Math.max(1, Math.ceil(sets.length / 2));
@@ -201,15 +217,16 @@ export async function vbScoresheetPdf(m: Match, meta: VbSheetMeta): Promise<JsPD
     if (pg) doc.addPage('letter', 'landscape');
     let y = M + 6;
     txt(doc, 'Rally scoring', M, y, 11, { color: BLUE, align: 'left' });
-    txt(doc, `·  ${m.names.home} vs. ${m.names.away}`, M + 74, y, 11, { align: 'left' });
+    setF(doc, 'bold'); doc.setFontSize(11);
+    txt(doc, `·  ${m.names.home} vs. ${m.names.away}`, M + doc.getTextWidth('Rally scoring') + 5, y, 11, { align: 'left' });
     const fields: [string, string][] = [['Site', meta.site ?? ''], ['Date', meta.date ? dateText(meta.date) : ''], ['Start', meta.start ?? ''], ['End', meta.end ?? ''], ['Official scorekeeper', meta.scorer ?? '']];
     let fx = W - M;
     for (const [k, v] of [...fields].reverse()) {
-      const vw = Math.max(44, (doc.setFontSize(8), doc.getTextWidth(v) + 8));
+      const vw = Math.max(44, (setF(doc, 'reg'), doc.setFontSize(8), doc.getTextWidth(v) + 8));
       txt(doc, v, fx - vw / 2, y, 8, { bold: false });
       doc.setDrawColor(...BLUE); doc.setLineWidth(0.4); doc.line(fx - vw, y + 5, fx, y + 5);
       fx -= vw + 3;
-      doc.setFontSize(6.5); const kw = doc.getTextWidth(k);
+      setF(doc, 'bold'); doc.setFontSize(6.5); const kw = doc.getTextWidth(k);
       txt(doc, k, fx, y, 6.5, { color: BLUE, align: 'right' });
       fx -= kw + 10;
     }
@@ -224,7 +241,7 @@ export async function vbScoresheetPdf(m: Match, meta: VbSheetMeta): Promise<JsPD
       const c = commentLine(m, i);
       if (c) anyComments = true;
       txt(doc, `COMMENTS · SET ${i + 1}`, M, y, 6.5, { color: BLUE, align: 'left' });
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...INK);
+      setF(doc, 'reg'); doc.setFontSize(8); doc.setTextColor(...INK);
       const wrapped = doc.splitTextToSize(c, W - 2 * M - 70) as string[];
       wrapped.slice(0, 2).forEach((ln, k) => doc.text(ln, M + 68, y + k * 9, { baseline: 'middle' }));
       doc.setDrawColor(...BLUE); doc.setLineWidth(0.4); doc.line(M, y + 5 + (Math.min(2, wrapped.length) - 1) * 9, W - M, y + 5 + (Math.min(2, wrapped.length) - 1) * 9);
