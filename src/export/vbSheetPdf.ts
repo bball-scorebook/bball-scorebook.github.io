@@ -98,12 +98,12 @@ function box(doc: JsPDF, m: Match, i: number, d: SetState, t: Side, x0: number, 
         const label = `${mk.pen ? 'P' : ''}${mk.n}`;
         if (mk.so) { doc.setDrawColor(...color); doc.setLineWidth(0.6); doc.circle(mx, my, Math.min(CELL, ch) / 2 - 0.6, 'S'); }
         txt(doc, label, mk.ace ? mx - 1 : mx, my + 0.3, mk.so ? fs - 1 : fs, { color });
-        if (mk.ace) txt(doc, 'A', mx + CELL / 2 - 2, my - 2.5, 4, { color });
+        if (mk.ace) txt(doc, 'A', mx + CELL / 2 - 2, my - 1.9, 4, { color });
       } else if (mk.k === 'loss') {
         doc.setDrawColor(...color); doc.setFillColor(...color); doc.setLineWidth(0.7);
         if (mk.pen) txt(doc, 'P-', mx, my, fs, { color });
-        else if (mk.serr) { doc.line(mx - 5, my, mx - 1, my); doc.setLineWidth(0.6); doc.line(mx - 0.5, my - 2.6, mx + 4, my + 2.6); doc.line(mx + 4, my - 2.6, mx - 0.5, my + 2.6); }
-        else { doc.line(mx - 5, my, mx - 0.5, my); doc.rect(mx, my - 4, 3.6, 8, 'F'); }
+        else if (mk.serr) serrGlyph(doc, mx - CELL / 2, my - ch / 2, CELL, ch, color);
+        else lossGlyph(doc, mx - CELL / 2, my - ch / 2, CELL, ch, color);
       } else {
         txt(doc, mk.k, mx, my, fs - 1, { color });
       }
@@ -154,6 +154,21 @@ function box(doc: JsPDF, m: Match, i: number, d: SetState, t: Side, x0: number, 
   doc.line(gx, yh, gx + gw, yh); doc.line(gx, ys, gx + gw, ys);
 }
 
+/** The loss-of-rally and unsuccessful-serve glyphs, drawn to fill a cell (x0, y0, w, h) like the live sheet's 23×24 box. */
+function lossGlyph(doc: JsPDF, x0: number, y0: number, w: number, h: number, color: [number, number, number]) {
+  const sx = w / 23, my = y0 + h / 2;
+  doc.setDrawColor(...color); doc.setFillColor(...color); doc.setLineWidth(0.7);
+  doc.line(x0 + 3.5 * sx, my, x0 + 17.5 * sx, my);
+  doc.rect(x0 + 17 * sx, y0, 6 * sx, h, 'F');
+}
+function serrGlyph(doc: JsPDF, x0: number, y0: number, w: number, h: number, color: [number, number, number]) {
+  const sx = w / 23, sy = h / 24, my = y0 + h / 2;
+  doc.setDrawColor(...color); doc.setLineWidth(0.55);
+  doc.line(x0 + 2.5 * sx, my, x0 + 15.75 * sx, my);
+  doc.line(x0 + 11 * sx, y0 + 2.5 * sy, x0 + 20.5 * sx, y0 + 21.5 * sy);
+  doc.line(x0 + 20.5 * sx, y0 + 2.5 * sy, x0 + 11 * sx, y0 + 21.5 * sy);
+}
+
 function keyLine(doc: JsPDF, y: number, withScores: boolean) {
   let x = M;
   const item = (glyph: (cx: number, cy: number) => void, label: string, bw = 13) => {
@@ -164,9 +179,9 @@ function keyLine(doc: JsPDF, y: number, withScores: boolean) {
   };
   item((cx, cy) => txt(doc, '7', cx, cy, 7), 'Point (serving)');
   item((cx, cy) => { doc.setDrawColor(...INK); doc.setLineWidth(0.6); doc.circle(cx, cy, 4.3, 'S'); txt(doc, '7', cx, cy, 6.5); }, 'Sideout point');
-  item((cx, cy) => { txt(doc, '7', cx - 1.5, cy, 7); txt(doc, 'A', cx + 2.8, cy - 2.4, 4); }, 'Ace');
-  item((cx, cy) => { doc.setDrawColor(...INK); doc.setFillColor(...INK); doc.setLineWidth(0.7); doc.line(cx - 5, cy, cx - 0.5, cy); doc.rect(cx, cy - 4, 3.6, 8, 'F'); }, 'Loss of rally, end of service', 15);
-  item((cx, cy) => { doc.setDrawColor(...INK); doc.setLineWidth(0.6); doc.line(cx - 5.5, cy, cx - 1.5, cy); doc.line(cx - 1, cy - 2.6, cx + 3.5, cy + 2.6); doc.line(cx + 3.5, cy - 2.6, cx - 1, cy + 2.6); }, 'Unsuccessful serve', 15);
+  item((cx, cy) => { txt(doc, '7', cx - 1.5, cy, 7); txt(doc, 'A', cx + 2.8, cy - 1.8, 4); }, 'Ace');
+  item((cx, cy) => lossGlyph(doc, cx - 5.25, cy - 5.5, 10.5, 11, INK), 'Loss of rally, end of service', 10.5);
+  item((cx, cy) => serrGlyph(doc, cx - 5.25, cy - 5.5, 10.5, 11, INK), 'Unsuccessful serve', 10.5);
   item((cx, cy) => txt(doc, 'P7', cx, cy, 6.5), 'Penalty point', 15);
   item((cx, cy) => txt(doc, 'P-', cx, cy, 6.5), 'Penalty loss of rally', 15);
   item((cx, cy) => txt(doc, 'T', cx, cy, 6.5), 'Time-out (TX: opponent)');

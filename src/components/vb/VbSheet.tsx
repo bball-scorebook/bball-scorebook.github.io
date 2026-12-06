@@ -3,10 +3,12 @@ import { ROMAN, commentLine, playSet, sides, type Match, type SetState, type She
 
 const COLS = 20;
 const SUB_HEX = { red: '#d4162e', blue: '#1559e6', green: '#13883e', '': '' } as const;
-const LOSS = <><path d="M4.5 11.3H12" strokeWidth="1.6" /><rect x="12.5" y="4" width="6" height="14.6" stroke="none" /></>;
-const UNS = <path d="M3.5 11.3H10.5M11.8 6.6L19.2 15.6M19.2 6.6L11.8 15.6" strokeWidth="1.5" fill="none" />;
+// Drawn in the cell's own 23×24 box (Ben, 2026-12-05): the loss bar fills the right edge top to bottom with the line
+// running into it; the unsuccessful-serve X runs nearly the full height, with the line running into its crossing.
+const LOSS = <><path d="M3.5 12H17.5" strokeWidth="1.6" strokeLinecap="butt" /><rect x="17" y="0" width="6" height="24" stroke="none" /></>;
+const UNS = <path d="M2.5 12H15.75M11 2.5L20.5 21.5M20.5 2.5L11 21.5" strokeWidth="1.3" fill="none" />;
 const Glyph = ({ kind, color = '#111' }: { kind: 'loss' | 'serr'; color?: string }) =>
-  <svg className="lm" viewBox="0 0 23 23" stroke={color} fill={color}>{kind === 'loss' ? LOSS : UNS}</svg>;
+  <svg className="lm" viewBox="0 0 23 24" preserveAspectRatio="none" stroke={color} fill={color}>{kind === 'loss' ? LOSS : UNS}</svg>;
 
 export interface SheetMeta { date: string; site: string; start: string; end: string; scorer: string }
 const fmtDate = (v: string) => (v ? new Date(`${v}T12:00:00`).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : '');

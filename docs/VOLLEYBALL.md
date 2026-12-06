@@ -89,6 +89,14 @@ Nothing here is on `main` or in the live database yet.
   loss marks, T/TX). The circled sideout point that lands in a sub's row is black: the sub hasn't
   served yet.
 
+## Mark shapes (Ben, 2026-12-05)
+
+- Ace: the superscript A sits a little lower so it doesn't touch the top of the cell.
+- Loss of rally, end of service: a line running into a black bar that fills the right edge of the
+  cell, top to bottom.
+- Unsuccessful serve: a line running into the crossing of a tall X that spans nearly the full
+  cell height (a crossed-out symbol, not a typed X). Same shapes in the PDF and the key.
+
 ## Illegal substitutions (Ben, 2026-12-05)
 
 - Illegal under NFHS (MHSAA, no league change): the 19th team sub in a set; a player entering a
