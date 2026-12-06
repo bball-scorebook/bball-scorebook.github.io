@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  LEAGUE_RULES, checkSub, commentLine, matchOverAfter, nextFirstServe, playSet, setsWon, sides,
+  LEAGUE_RULES, checkSub, commentLine, nextDelay, subText, matchOverAfter, nextFirstServe, playSet, setsWon, sides,
   type Match, type MatchEvent, type VbSet,
 } from '../src/volleyball/match.ts';
 import { analyzeMatch, pct, seasonStats } from '../src/volleyball/stats.ts';
@@ -88,7 +88,21 @@ test('sub checks block impossible subs and warn on rules', () => {
   const m = worked();
   assert.ok(checkSub(m, 0, 'home', 0, '7').block);
   assert.ok(checkSub(m, 0, 'home', 0, 'x').block);
-  assert.match(checkSub(m, 0, 'home', 0, '10').warn.join(), /already played position III/);
+  assert.match(checkSub(m, 0, 'home', 0, '10').illegal.join(), /already played position III/);
+  assert.deepEqual(checkSub(m, 0, 'home', 0, '44').illegal, []);
+});
+
+test('illegal subs: the 19th sub, a disqualified player; delay cards per set', () => {
+  const m = worked();
+  m.sets[0].events.push({ t: 'pen', team: 'home', code: 'DQ', player: '44' });
+  assert.match(checkSub(m, 0, 'home', 0, '44').illegal.join(), /disqualified in set 1/);
+  m.rules = { ...m.rules, subs: playSet(m, 0).subs.home };
+  assert.match(checkSub(m, 0, 'home', 0, '45').illegal.join(), /limit is/);
+  assert.equal(nextDelay(m, 0, 'home'), 'DY');
+  m.sets[0].events.push({ t: 'pen', team: 'home', code: 'DY', player: '' });
+  assert.equal(nextDelay(m, 0, 'home'), 'DR');
+  assert.equal(nextDelay(m, 0, 'away'), 'DY');
+  assert.equal(subText(m, 0, 'home', 0, '45'), '#45 for #3 at I');
 });
 
 test('season totals add matches for our team and combine opponents', () => {

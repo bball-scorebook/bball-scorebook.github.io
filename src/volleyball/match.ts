@@ -207,17 +207,40 @@ export function commentLine(m: Match, i: number): string {
   return items.sort((a, b) => a.pos - b.pos).map(x => x.txt).join('; ');
 }
 
-/** Problems with a substitution before it is recorded (warn, never block, except impossible ones). */
-export function checkSub(m: Match, i: number, team: Side, pos: number, inN: string): { block?: string; warn: string[] } {
-  const d = playSet(m, i), court = onCourt(d, team), warn: string[] = [];
-  if (!isJersey(inN)) return { block: 'Use the uniform number (1 or 2 digits).', warn };
+/**
+ * Problems with a substitution before it is recorded. `block`: impossible (not a jersey, already on the court).
+ * `illegal`: against the rules (NFHS): the 19th sub, a player entering a different serving position than the one
+ * they played earlier in the set, or a player disqualified earlier in the match. The scorer still decides, because
+ * the referee may allow it.
+ */
+export function checkSub(m: Match, i: number, team: Side, pos: number, inN: string): { block?: string; illegal: string[]; why: string[] } {
+  const d = playSet(m, i), court = onCourt(d, team), illegal: string[] = [], why: string[] = [];
+  if (!isJersey(inN)) return { block: 'Use the uniform number (1 or 2 digits).', illegal, why };
   const at = court.indexOf(inN);
-  if (at === pos) return { block: `#${inN} is already in position ${ROMAN[at]}.`, warn };
-  if (at >= 0) return { block: `#${inN} is on the court in position ${ROMAN[at]}.`, warn };
-  if (d.subs[team] >= m.rules.subs) warn.push(`This would be substitution ${d.subs[team] + 1}; the limit is ${m.rules.subs} per set.`);
+  if (at === pos) return { block: `#${inN} is already in position ${ROMAN[at]}.`, illegal, why };
+  if (at >= 0) return { block: `#${inN} is on the court in position ${ROMAN[at]}.`, illegal, why };
+  if (d.subs[team] >= m.rules.subs) {
+    illegal.push(`This would be substitution ${d.subs[team] + 1}; the limit is ${m.rules.subs} per set.`);
+    why.push(`sub ${d.subs[team] + 1} of ${m.rules.subs}`);
+  }
   const pp = d.played[team][inN];
-  if (pp != null && pp !== pos) warn.push(`#${inN} already played position ${ROMAN[pp]} this set.`);
-  return { warn };
+  if (pp != null && pp !== pos) {
+    illegal.push(`#${inN} already played position ${ROMAN[pp]} this set, so #${inN} can only come back in at ${ROMAN[pp]}.`);
+    why.push(`#${inN} played ${ROMAN[pp]}`);
+  }
+  const dq = m.sets.slice(0, i + 1).findIndex(s => s.events.some(e => e.t === 'pen' && e.team === team && e.code === 'DQ' && e.player === inN));
+  if (dq >= 0) { illegal.push(`#${inN} was disqualified in set ${dq + 1}.`); why.push(`#${inN} disqualified`); }
+  return { illegal, why };
+}
+
+/** The unnecessary-delay card a team gets now: a warning for its first delay in this set, a penalty (point) after that. */
+export function nextDelay(m: Match, i: number, team: Side): 'DY' | 'DR' {
+  return m.sets[i].events.some(e => e.t === 'pen' && e.team === team && (e.code === 'DY' || e.code === 'DR')) ? 'DR' : 'DY';
+}
+
+/** Short description of a substitution for comments: "#8 for #7 at IV". */
+export function subText(m: Match, i: number, team: Side, pos: number, inN: string): string {
+  return `#${inN} for #${onCourt(playSet(m, i), team)[pos]} at ${ROMAN[pos]}`;
 }
 
 /** The record saved to scorebook.vb_matches (only the keys the database allows). */

@@ -10,7 +10,7 @@ import { listTeams, saveVbMatch, type TeamRecord } from '../data/editor.ts';
 import { vbPageUrl } from '../data/vb.ts';
 import { vbScoresheetPdf, vbSheetFileName } from '../export/vbSheetPdf.ts';
 import {
-  LEAGUE_RULES, PENALTIES, ROMAN, SIDES, cap, checkSub, deciding, firstTurnForPosition, isJersey, matchOverAfter, matchRecord, nextFirstServe, onCourt,
+  LEAGUE_RULES, PENALTIES, ROMAN, SIDES, cap, checkSub, nextDelay, subText, deciding, firstTurnForPosition, isJersey, matchOverAfter, matchRecord, nextFirstServe, onCourt,
   other, playSet, setsWon, sides, target, type Match, type MatchEvent, type PenaltyCode, type Rules, type Side, type VbSet,
 } from '../volleyball/match.ts';
 import { deleteMatch, deleteOurTeam, listMatches, listOurTeams, loadMatch, newId, saveMatch, saveOurTeam, type VbLive } from '../volleyball/storage.ts';
@@ -249,6 +249,7 @@ type Modal =
   | { type: 'ooo'; step: 1 | 2; pending: { winner: Side; kind: 'n' | 'ace' | 'serr' } }
   | { type: 'lineup'; set: number; team: Side; nums: string[]; hint?: string }
   | { type: 'subfix'; set: number; ei: number; inN: string }
+  | { type: 'illegal'; team: Side; pos: number; inN: string }
   | null;
 
 function MatchView({ id }: { id: string }) {
@@ -271,7 +272,15 @@ function MatchView({ id }: { id: string }) {
 
   const push = (e: MatchEvent) => update(x => { x.match.sets[x.match.sets.length - 1].events.push(e); if (!x.start) x.start = clock(); });
   const undo = () => {
-    if (s.events.length) { update(x => { x.match.sets[x.match.sets.length - 1].events.pop(); }); return; }
+    if (s.events.length) {
+      update(x => {
+        const ss = x.match.sets[x.match.sets.length - 1];
+        ss.events.pop();
+        // The scorebook's own illegal-sub comment goes with the event it explained.
+        ss.notes = ss.notes.filter(n => !(n.at > ss.events.length && n.txt.startsWith('Illegal sub ')));
+      });
+      return;
+    }
     if (cur > 0 && window.confirm(`Reopen set ${cur}? Set ${cur + 1} hasn't started; this removes it and puts set ${cur} back in play.`))
       update(x => { x.match.sets.pop(); x.match.sets[x.match.sets.length - 1].done = false; x.match.done = false; x.end = ''; });
   };
@@ -422,6 +431,27 @@ function MatchView({ id }: { id: string }) {
         {below}
       </main>
       {modal?.type === 'sub' && <SubDialog m={m} cur={cur} v={v} modal={modal} setModal={setModal} onDone={e => { setModal(null); push(e); }} />}
+      {modal?.type === 'illegal' && <IllegalSub m={m} cur={cur} modal={modal} setModal={setModal}
+        onRefused={another => {
+          const mo = modal, card = nextDelay(m, cur, mo.team), what = subText(m, cur, mo.team, mo.pos, mo.inN);
+          const why = checkSub(m, cur, mo.team, mo.pos, mo.inN).why.join(', ');
+          update(x => {
+            const ss = x.match.sets[x.match.sets.length - 1];
+            ss.events.push({ t: 'pen', team: mo.team, code: card, player: '' });
+            ss.notes.push({ txt: `Illegal sub refused: ${what} (${why})`.slice(0, 200), at: ss.events.length, sc: { ...playSet(x.match, x.match.sets.length - 1).score } });
+          });
+          setModal(another ? { type: 'sub', team: mo.team, pos: mo.pos, inN: '' } : null);
+        }}
+        onAllowed={() => {
+          const mo = modal, what = subText(m, cur, mo.team, mo.pos, mo.inN);
+          const why = checkSub(m, cur, mo.team, mo.pos, mo.inN).why.join(', ');
+          setModal(null);
+          update(x => {
+            const ss = x.match.sets[x.match.sets.length - 1];
+            ss.events.push({ t: 'sub', team: mo.team, pos: mo.pos, inN: mo.inN });
+            ss.notes.push({ txt: `Illegal sub allowed by referee: ${what} (${why})`.slice(0, 200), at: ss.events.length, sc: { ...playSet(x.match, x.match.sets.length - 1).score } });
+          });
+        }} />}
       {modal?.type === 'pen' && <PenDialog m={m} cur={cur} modal={modal} setModal={setModal} onDone={e => { setModal(null); push(e); }} />}
       {modal?.type === 'ooo' && (
         <div className="ov"><div className="dlg" role="alertdialog" aria-modal="true">
@@ -655,6 +685,13 @@ function SubDialog({ m, cur, v, modal, setModal, onDone }: { m: Match; cur: numb
   const bench = knownOf(v, t).filter(n => !court.includes(n));
   const check = modal.pos != null && modal.inN ? checkSub(m, cur, t, modal.pos, modal.inN) : null;
   const ok = modal.pos != null && !!check && !check.block;
+  const bad = ok && check!.illegal.length > 0;
+  // An illegal sub goes through the red alert instead of straight onto the sheet.
+  const go = () => {
+    if (!ok) return;
+    if (bad) setModal({ type: 'illegal', team: t, pos: modal.pos!, inN: modal.inN });
+    else onDone({ t: 'sub', team: t, pos: modal.pos!, inN: modal.inN });
+  };
   return (
     <div className="ov" onClick={e => { if (e.target === e.currentTarget) setModal(null); }}>
       <div className="dlg" role="dialog" aria-modal="true">
@@ -665,13 +702,38 @@ function SubDialog({ m, cur, v, modal, setModal, onDone }: { m: Match; cur: numb
         {bench.length > 0 && <div className="chips">{bench.map(n => <button type="button" key={n} className={`chip${modal.inN === n ? ' on' : ''}`} onClick={() => setModal({ ...modal, inN: n })}>{n}</button>)}</div>}
         <input type="text" inputMode="numeric" maxLength={2} placeholder="Uniform #" value={modal.inN} style={{ maxWidth: 140 }}
           onChange={e => setModal({ ...modal, inN: e.target.value.replace(/\D/g, '') })}
-          onKeyDown={e => { if (e.key === 'Enter' && ok) onDone({ t: 'sub', team: t, pos: modal.pos!, inN: modal.inN }); }} />
+          onKeyDown={e => { if (e.key === 'Enter') go(); }} />
         {check?.block && <div className="warn bad">{check.block}</div>}
-        {check?.warn.map(x => <div key={x} className="warn">{x}</div>)}
+        {bad && check!.illegal.map(x => <div key={x} className="warn bad">Illegal: {x}</div>)}
         <div className="actions"><button type="button" className="sec" onClick={() => setModal(null)}>Cancel</button>
-          <button type="button" className="pri" disabled={!ok} onClick={() => onDone({ t: 'sub', team: t, pos: modal.pos!, inN: modal.inN })}>Record sub</button></div>
+          <button type="button" className="pri" disabled={!ok} style={bad ? { background: '#c4162a' } : undefined} onClick={go}>Record sub</button></div>
       </div>
     </div>
+  );
+}
+
+/** The red alert for an illegal substitution: it stays until the scorer picks what the referee did. */
+function IllegalSub({ m, cur, modal, setModal, onRefused, onAllowed }: {
+  m: Match; cur: number; modal: Extract<Modal, { type: 'illegal' }>; setModal: (x: Modal) => void;
+  onRefused: (another: boolean) => void; onAllowed: () => void;
+}) {
+  const { team: t, pos, inN } = modal, chk = checkSub(m, cur, t, pos, inN), card = nextDelay(m, cur, t);
+  const cardTxt = card === 'DY' ? 'delay warning (yellow)' : 'delay penalty (red)';
+  const big = { flexDirection: 'column', alignItems: 'stretch' } as const;
+  return (
+    <div className="ov"><div className="dlg" role="alertdialog" aria-modal="true">
+      <h3 style={{ color: '#c4162a' }}>Illegal substitution: inform the referee</h3>
+      <p style={{ fontWeight: 400 }}>{m.names[t]}: {subText(m, cur, t, pos, inN)}.</p>
+      {chk.illegal.map(x => <div key={x} className="warn bad">{x}</div>)}
+      <p style={{ fontWeight: 400, marginTop: 10 }}>What did the referee do?</p>
+      {card === 'DR' && <div className="warn">{m.names[t]} already has a delay warning this set, so a refused sub is a delay penalty: point{playSet(m, cur).serving === t ? ' and serve' : ''} to {m.names[other(t)]}.</div>}
+      <div className="actions" style={big}>
+        <button type="button" className="pri" style={{ background: '#c4162a' }} onClick={() => onRefused(true)}>Refused, {cardTxt}: choose another player</button>
+        <button type="button" className="pri" style={{ background: '#c4162a' }} onClick={() => onRefused(false)}>Refused, {cardTxt}: no sub</button>
+        <button type="button" className="sec" onClick={onAllowed}>Referee allowed it: record the sub (noted in comments)</button>
+        <button type="button" className="sec" style={{ border: 0, textDecoration: 'underline', fontWeight: 500, fontSize: 14 }} onClick={() => setModal({ type: 'sub', team: t, pos, inN })}>Cancel: I entered it wrong</button>
+      </div>
+    </div></div>
   );
 }
 
@@ -679,7 +741,7 @@ function PenDialog({ m, cur, modal, setModal, onDone }: { m: Match; cur: number;
   const d = playSet(m, cur), [L, R] = sides(m);
   const prior: { k: number; e: Extract<MatchEvent, { t: 'pen' }> }[] = [];
   m.sets.forEach((s, k) => s.events.forEach(e => { if (e.t === 'pen' && e.team === modal.team) prior.push({ k, e }); }));
-  const delays = prior.filter(x => x.e.code === 'DY' || x.e.code === 'DR').length;
+  const delays = prior.filter(x => x.k === cur && (x.e.code === 'DY' || x.e.code === 'DR')).length; // delays count per set (NFHS)
   const court = modal.team ? onCourt(d, modal.team) : [];
   return (
     <div className="ov" onClick={e => { if (e.target === e.currentTarget) setModal(null); }}>
