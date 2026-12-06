@@ -89,7 +89,7 @@ Nothing here is on `main` or in the live database yet.
   different serving position than the one they played earlier in the set; a player disqualified
   earlier in the match. A player already on the court is blocked outright.
 - The sub window shows the reason in red. "Record sub" then opens a red alert that only closes
-  through its buttons: Refused + delay card, choose another player; Refused + delay card, no sub;
+  through its buttons (the alert says "the referee": the league has only a first referee, no R2): Refused + delay card, choose another player; Refused + delay card, no sub;
   Referee allowed it (sub recorded, comment added); Cancel: I entered it wrong (back to the sub
   window, nothing recorded).
 - A refusal records the team's next delay card for that set: Delay Y the first time, Delay R
