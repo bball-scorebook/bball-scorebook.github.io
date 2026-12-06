@@ -76,6 +76,21 @@ test('sub colours: first different player red, the next blue, the starter back i
   assert.deepEqual(d.players.home[1].map(x => `${x.num}:${x.col}`), ['7:', '8:red', '14:blue', '7:', '11:green']);
 });
 
+test('a sub is red only while serving: the sideout point in the sub\'s row is black', () => {
+  // away serves first; home's position II (#7) is replaced by #29, then home wins the sideout that puts #29 up to serve
+  const m = match([set([
+    { t: 'rally', winner: 'away', kind: 'n' },
+    { t: 'rally', winner: 'home', kind: 'n' }, // home sideout: #3 (I) serves
+    { t: 'rally', winner: 'away', kind: 'n' }, // away sideout
+    { t: 'sub', team: 'home', pos: 1, inN: '29' },
+    { t: 'rally', winner: 'home', kind: 'n' }, // home sideout: circled point in #29's row, black
+    { t: 'rally', winner: 'home', kind: 'n' }, // #29 serves and scores: red
+    { t: 'rally', winner: 'away', kind: 'n' }, // #29 loses the rally: red loss mark
+  ], 'away')]);
+  const row = playSet(m, 0).rows.home[1].filter(x => x.k !== 'S' && x.k !== 'SX').map(x => `${x.k === 'pt' ? (x.so ? 'so' : 'pt') : x.k}:${'col' in x ? x.col : ''}`);
+  assert.deepEqual(row, ['so:', 'pt:red', 'loss:red']);
+});
+
 test('comments carry the score, left team first, in time order', () => {
   const m = worked();
   m.sets[0].events.splice(2, 0, { t: 'pen', team: 'away', code: 'Y', player: '9' });

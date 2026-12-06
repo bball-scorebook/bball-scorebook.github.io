@@ -136,7 +136,7 @@ export function playSet(m: Match, i: number): SetState {
         d.rows[srv][d.ridx[srv]].push({ k: 'loss', pen, serr: e.t === 'rally' && e.kind === 'serr', ei, col: occ(srv, d.ridx[srv]) });
         d.ridx[srv] = (d.ridx[srv] + 1) % 6;
         d.score[w]++;
-        d.rows[w][d.ridx[w]].push({ k: 'pt', n: d.score[w], ace: false, so: true, pen, ei, col: occ(w, d.ridx[w]) });
+        d.rows[w][d.ridx[w]].push({ k: 'pt', n: d.score[w], ace: false, so: true, pen, ei, col: '' }); // sideout point: the next server hasn't served yet, so black (Ben)
         d.points[w].push({ so: true, ei });
         d.serving = w; term++; d.terms = term;
       }
