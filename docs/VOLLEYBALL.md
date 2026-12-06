@@ -83,6 +83,12 @@ Nothing here is on `main` or in the live database yet.
   with the actual server swapped into the spot.
 - Database: `vb_set_ok` allows rally kind 'rot' and a `served` jersey (applied live 2026-12-05).
 
+## Sub colours on marks (Ben, 2026-12-05)
+
+- A sub's colour (red, blue, green) goes on the marks only while that sub is serving (points,
+  loss marks, T/TX). The circled sideout point that lands in a sub's row is black: the sub hasn't
+  served yet.
+
 ## Illegal substitutions (Ben, 2026-12-05)
 
 - Illegal under NFHS (MHSAA, no league change): the 19th team sub in a set; a player entering a
