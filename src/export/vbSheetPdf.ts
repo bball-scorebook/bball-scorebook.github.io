@@ -175,7 +175,7 @@ function lossGlyph(doc: JsPDF, x0: number, y0: number, w: number, h: number, col
 }
 function serrGlyph(doc: JsPDF, x0: number, y0: number, w: number, h: number, color: [number, number, number]) {
   const sx = w / 23, sy = h / 24, my = y0 + h / 2;
-  doc.setDrawColor(...color); doc.setLineWidth(0.55);
+  doc.setDrawColor(...color); doc.setLineWidth(0.7); // same weight as the loss line (Ben)
   doc.line(x0 + 2.5 * sx, my, x0 + 15.75 * sx, my);
   doc.line(x0 + 11 * sx, y0 + 2.5 * sy, x0 + 20.5 * sx, y0 + 21.5 * sy);
   doc.line(x0 + 20.5 * sx, y0 + 2.5 * sy, x0 + 11 * sx, y0 + 21.5 * sy);

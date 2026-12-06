@@ -6,7 +6,7 @@ const SUB_HEX = { red: '#d4162e', blue: '#1559e6', green: '#13883e', '': '' } as
 // Drawn in the cell's own 23×24 box (Ben, 2026-12-05): the loss bar fills the right edge top to bottom with the line
 // running into it; the unsuccessful-serve X runs nearly the full height, with the line running into its crossing.
 const LOSS = <><path d="M3.5 12H17.5" strokeWidth="1.6" strokeLinecap="butt" /><rect x="17" y="0" width="6" height="24" stroke="none" /></>;
-const UNS = <path d="M2.5 12H15.75M11 2.5L20.5 21.5M20.5 2.5L11 21.5" strokeWidth="1.3" fill="none" />;
+const UNS = <path d="M2.5 12H15.75M11 2.5L20.5 21.5M20.5 2.5L11 21.5" strokeWidth="1.6" fill="none" />; // same weight as the loss line (Ben)
 const Glyph = ({ kind, color = '#111' }: { kind: 'loss' | 'serr'; color?: string }) =>
   <svg className="lm" viewBox="0 0 23 24" preserveAspectRatio="none" stroke={color} fill={color}>{kind === 'loss' ? LOSS : UNS}</svg>;
 
