@@ -13,7 +13,7 @@ async function cacheApp() {
   const html = await res.clone().text();
   await cache.put('/index.html', res);
   const assets = [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(m => m[1]))];
-  await cache.addAll(['/favicon.svg', ...assets]);
+  await cache.addAll(['/favicon.svg', '/favicon-vb.svg', ...assets]);
 }
 
 self.addEventListener('install', event => {
