@@ -163,6 +163,12 @@ Prototype: claude.ai artifact "Volleyball Action Tracker".
 - Fewer taps (Ben, 2026-12-08): one tap on the court places the landing X and records it (no confirm; Undo fixes it;
   the X fades out); the player menu shows the suggested action (1st contact of our possession BUMP, 2nd SET, 3rd
   ATTACK; a block isn't a hit) bigger and always in the middle of the fan.
+- REF button (Ben, 2026-12-08; top-left corner, always available): who committed the fault (OUR TEAM / OPPONENT),
+  then OVERLAP / FOUR HITS / BACK ROW / OTHER; the point goes to the other team (rally kept if one was in play).
+  Overlap by the receiving team = ace for the server + team reception error; by the serving team = team serve
+  error; the others count as "referee calls against" (Sideout tab). Linked, the scorebook also sends this set's
+  no-rally points (penalty points, out-of-turn serves) and the tracker adds them itself (`applyBookPoints`), matching
+  a SERVE FAULT already tapped for the same score instead of doubling it (`bk` = the scorebook's rally number).
 - Rules (agreed with Ben): last team to touch loses a dead ball. Kill = attack that wins the point untouched or
   after the other team only TOUCHED it. Block point: same with a block (solo or assisted). Attack error = attack
   that ends the rally against the attacker, or is blocked for a point. Ace: ACE pressed, or the receiver's first

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ROMAN_POS, blockNeighbours, contactText, isFront, otherTeam, pointText, replaySet,
-  type Contact, type Landing, type Place, type Team, type TrackMatch, type TrackPoint, type TrackState,
+  type Contact, type Landing, type Place, type RefCall, type Team, type TrackMatch, type TrackPoint, type TrackState,
 } from '../../volleyball/track.ts';
 
 // Court geometry (SVG units, 60 per meter): the court runs x 170-1250, y 150-690; the net is at x 710.
@@ -66,6 +66,8 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
     setLiveRaw(r);
   };
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), 350); return () => clearTimeout(t); }, [flash]);
+  const nEvents = set.events.length;
+  useEffect(() => { setLiveRaw(l => (l && l.length === 1 && l[0].hit === 'serve' ? null : l)); }, [nEvents]);
   useEffect(() => { if (!ghost) return; const t = setTimeout(() => setGhost(null), 1400); return () => clearTimeout(t); }, [ghost]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMenu(null); setMode(null); } };
@@ -137,6 +139,12 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
       ];
       return [{ l: 'Hit into\nnet', f: go('hit') }, { l: 'Player\nin net', f: go('in') }, { l: 'Player\nunder net', f: go('under') }];
     }
+    if (key === 'ref') {
+      // REF (Ben, 2026-12-08): who committed the fault, then what it was; the point goes to the other team.
+      if (!mn.sub) return [{ l: 'OUR\nTEAM', k: 'bad', f: go('us') }, { l: 'OPPO-\nNENT', k: 'good', f: go('them') }];
+      const by = mn.sub as Team, call = (ref: RefCall) => () => commit({ end: 'ref', ref, by, win: otherTeam(by) }, live ?? []);
+      return [{ l: 'OVER-\nLAP', f: call('overlap') }, { l: 'FOUR\nHITS', f: call('four') }, { l: 'BACK\nROW', f: call('backrow') }, { l: 'OTHER', f: call('other') }];
+    }
     if (key === 'hand') {
       const at = mn.key.slice(5);
       return [{ l: 'Our\npoint', k: 'good', f: () => commit({ end: 'dead', at, win: 'us' }) }, { l: 'Their\npoint', k: 'bad', f: () => commit({ end: 'dead', at, win: 'them' }) }];
@@ -144,6 +152,9 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
     return [];
   }
   function spots(mn: Menu, n: number): [number, number][] {
+    if (mn.key === 'ref') { // a row beside the REF button in the corner
+      return Array.from({ length: n }, (_, j) => { const x = 205 + j * 118, y = 150; return flip ? [1420 - x, 840 - y] : [x, y]; });
+    }
     let base = Math.atan2(420 - mn.y, 710 - mn.x);
     if (Math.hypot(710 - mn.x, 420 - mn.y) < 1) base = Math.PI;
     const step = n <= 2 ? 0.95 : 0.68, R = n <= 3 ? 116 : 160;
@@ -204,6 +215,7 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
       return;
     }
     if (k === 'sub') { if (!live && !linked) setMode({ k: 'sub' }); return; }
+    if (k === 'ref') return setMenu({ key: 'ref', x: flip ? 1420 - 85 : 85, y: flip ? 840 - 62 : 62 });
     if (k === 'sfault' && (!live || onlyServe)) return commit({ end: 'serr', at: 'other', win: otherTeam(st.serving) }, []);
     if (!inPlay) {
       if ((k === 'srv' && serveUs) || (k === 'osrv' && serveThem)) { setLive([serveC()]); setFlash(k); }
@@ -349,6 +361,7 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
             );
           })}
           <text x={stripX} y={878} fontSize={19} fill="#fff" style={stripStyle}>{strip}</text>
+          {free && <Rect x={85} y={62} w={110} h={50} label="REF" k="ref" fill="#3b3b45" size={20} />}
           {!mode && lastPt && !live && <text x={stripX} y={930} fontSize={15} fill="var(--mute2)" style={stripStyle}>{`Last: ${pointText(lastPt)}`}</text>}
           {mode?.k === 'who' && <><Rect x={sx(1100)} y={790} w={130} h={56} label="TEAM" k="team" fill="#7a1f24" /><Rect x={sx(1270)} y={790} w={150} h={56} label="CANCEL" k="cancel" /></>}
           {menu && (

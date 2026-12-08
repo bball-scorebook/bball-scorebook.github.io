@@ -117,6 +117,9 @@ test('action tracker data rides in the record: jersey numbers and fixed words on
   const m = SAMPLE_VB_TEAM.seasons[0].matches[0].match;
   assert.ok(m.track && m.track.sets.length);
   await insert(d, EDITOR, seasonId, matchRecord(m, {}));
+  const withRef = structuredClone(m);
+  withRef.track!.sets[0].events.push({ t: 'pt', srv: 'us', on: ['3', '7', '10', '12', '1', '5'], rot: 0, rally: [], end: 'ref', ref: 'overlap', by: 'them', win: 'us', sc: { us: 30, them: 30 }, bk: 4 });
+  await insert(d, EDITOR, seasonId, matchRecord(withRef, {}));
   type Rec = ReturnType<typeof matchRecord> & { track: Record<string, unknown> & { sets: Record<string, unknown>[] } };
   const pt = (r: Rec) => (r.track.sets[0].events as unknown as Record<string, unknown>[]).find(e => e.t === 'pt' && (e.rally as unknown[]).length > 1)! as Record<string, unknown> & { rally: Record<string, unknown>[] };
   const bad: ((r: Rec) => void)[] = [
@@ -128,6 +131,8 @@ test('action tracker data rides in the record: jersey numbers and fixed words on
     r => { pt(r).at = 'out near Maya'; },
     r => { pt(r).re = 'Maya'; },
     r => { pt(r).rally[1].hit = 'pancake'; },
+    r => { pt(r).ref = 'Maya'; },
+    r => { pt(r).bk = 'Maya'; },
     r => { (r.track.sets[0].lineup as string[])[0] = 'Maya'; },
   ];
   for (const change of bad) {

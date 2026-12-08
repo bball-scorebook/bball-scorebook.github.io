@@ -50,7 +50,8 @@ export type EndKind =
   | 'land'  // landed in, untouched; `land`
   | 'net'   // player in or under the net; `by`, `under`
   | 'bhe'   // ball-handling error called by the referee; `by`, `num` (ours), `bhe`
-  | 'hand'; // point chosen by hand (nothing else recorded)
+  | 'hand'  // point chosen by hand (nothing else recorded)
+  | 'ref';  // a referee's call (REF button), or a penalty / out-of-turn point the scorebook sent; `ref`, `by`
 
 export interface TrackPoint {
   t: 'pt';
@@ -70,9 +71,18 @@ export interface TrackPoint {
   bhe?: 'held' | 'double';
   /** Our reception error on an opponent's untouched ace: a jersey number or 'team' (between two players). */
   re?: string;
+  /** REF calls (Ben, 2026-12-08): overlap, four hits, back-row attack/block, other; from the linked scorebook: penalty, order. */
+  ref?: RefCall;
+  /** The scorebook's rally number this point matches (penalty / out-of-turn points sent over the link). */
+  bk?: number;
   /** Score after this point. */
   sc: Record<Team, number>;
 }
+export type RefCall = 'overlap' | 'four' | 'backrow' | 'other' | 'penalty' | 'order';
+export const REF_TEXT: Record<RefCall, string> = {
+  overlap: 'overlap (position fault)', four: 'four hits', backrow: 'back-row attack or block', other: 'referee call',
+  penalty: 'penalty point (from the scorebook)', order: 'served out of turn (from the scorebook)',
+};
 export interface TrackSub { t: 'sub'; pos: number; inN: string }
 export type TrackEvent = TrackPoint | TrackSub;
 export interface TrackSet {
@@ -153,6 +163,8 @@ export function blockIndex(p: TrackPoint): number {
 export function serveAce(p: TrackPoint): { ace: boolean; re?: string } {
   const rcv = otherTeam(p.srv);
   if (p.end === 'ace') return { ace: true, re: rcv === 'us' ? p.re ?? 'team' : undefined };
+  // The receiving team overlapping: an ace for the server and a team reception error.
+  if (p.end === 'ref') return p.ref === 'overlap' && p.by === rcv ? { ace: true, re: rcv === 'us' ? 'team' : undefined } : { ace: false };
   if (p.win !== p.srv || p.end === 'serr' || p.end === 'hand') return { ace: false };
   if (p.end === 'bhe' && p.by === rcv && p.rally.length === 1) return { ace: true, re: rcv === 'us' ? p.num ?? 'team' : undefined };
   const r = p.rally;
@@ -214,12 +226,13 @@ export function pointText(p: TrackPoint): string {
     case 'land': s = `Landed in on ${p.land?.side === 'us' ? 'our' : 'their'} court${after}`; break;
     case 'net': s = `Player ${p.under ? 'under' : 'in'} the net: ${who(p.by)}`; break;
     case 'bhe': s = `Ball-handling error (${p.bhe === 'double' ? 'double contact' : 'held ball'}): ${p.by === 'us' ? `#${p.num}` : 'OPP'}`; break;
+    case 'ref': s = p.ref === 'penalty' ? `Penalty point against ${who(p.by)} (from the scorebook)` : p.ref === 'order' ? `${who(p.by)} served out of turn (from the scorebook)` : `Referee: ${REF_TEXT[p.ref ?? 'other']} by ${who(p.by)}`; break;
     default: s = 'Point entered by hand';
   }
   const k = killIndex(p), b = blockIndex(p), a = serveAce(p);
   if (k >= 0) s += `. KILL: ${contactText(p.rally[k])}`;
   if (b >= 0) { const c = p.rally[b]; s += `. BLOCK: ${c.team === 'us' ? `#${[c.num, ...(c.with ?? [])].join(' + #')}` : 'OPP'}`; }
-  if (a.ace && p.end !== 'ace') s += `. ACE${a.re ? ` (reception error #${a.re})` : ''}`;
+  if (a.ace && p.end !== 'ace') s += `. ACE${a.re === 'team' ? ' (team reception error)' : a.re ? ` (reception error #${a.re})` : ''}`;
   return `${s}. Point ${who(p.win)}`;
 }
 
@@ -230,7 +243,8 @@ export function pointText(p: TrackPoint): string {
 export interface TrackRecord { version: 1; graded: boolean; sets: TrackSet[] }
 
 const HITS: Hit[] = ['serve', 'bump', 'set', 'attack', 'block', 'touch'];
-const ENDS: EndKind[] = ['ace', 'serr', 'dead', 'land', 'net', 'bhe', 'hand'];
+const ENDS: EndKind[] = ['ace', 'serr', 'dead', 'land', 'net', 'bhe', 'hand', 'ref'];
+const REFS: RefCall[] = ['overlap', 'four', 'backrow', 'other', 'penalty', 'order'];
 const jersey = (n: unknown): n is string => typeof n === 'string' && /^\d{1,2}$/.test(n);
 const team = (t: unknown): t is Team => t === 'us' || t === 'them';
 const place = (p: unknown): p is Place => typeof p === 'string' && /^(oob:([0-9]|1[01])|net:[012]|post:[01]|other)$/.test(p);
@@ -262,6 +276,8 @@ export function trackRecord(m: Pick<TrackMatch, 'gradePerfect' | 'sets'>): Track
         if (e.under) p.under = true;
         if (e.bhe === 'held' || e.bhe === 'double') p.bhe = e.bhe;
         if (jersey(e.re) || e.re === 'team') p.re = e.re;
+        if (e.ref && REFS.includes(e.ref)) p.ref = e.ref;
+        if (Number.isInteger(e.bk) && (e.bk as number) >= 0 && (e.bk as number) < 1000) p.bk = e.bk;
         return [p];
       }),
     })),

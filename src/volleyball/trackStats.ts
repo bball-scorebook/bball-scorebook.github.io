@@ -29,9 +29,10 @@ export interface TeamTotals {
   pts: number; soW: number; soN: number; psW: number; psN: number;
   fbN: number; fbK: number; trK: number; // first-ball attacks and kills, transition kills
   free: number; // free balls sent over
+  ref: number; // referee calls against (overlap, four hits, back row, other)
   rot: { srvW: number; srvL: number; rcvW: number; rcvL: number }[]; // ours by rotation I-VI
 }
-const newTotals = (): TeamTotals => ({ pts: 0, soW: 0, soN: 0, psW: 0, psN: 0, fbN: 0, fbK: 0, trK: 0, free: 0,
+const newTotals = (): TeamTotals => ({ pts: 0, soW: 0, soN: 0, psW: 0, psN: 0, fbN: 0, fbK: 0, trK: 0, free: 0, ref: 0,
   rot: Array.from({ length: 6 }, () => ({ srvW: 0, srvL: 0, rcvW: 0, rcvL: 0 })) });
 
 export interface TrackStats {
@@ -65,8 +66,13 @@ function point(R: TrackStats, p: TrackPoint, graded: boolean) {
   const r = p.rally, rcv = otherTeam(p.srv);
   // Serve
   const server = p.srv === 'us' ? p.on[0] : undefined, sl = L(p.srv, server);
-  sl.srv++;
-  if (p.end === 'serr') sl.se++;
+  // No serve was made on a penalty point or most referee calls; an out-of-turn serve is the scheduled server's error,
+  // and the serving team overlapping is a team serve error.
+  const served = p.end !== 'ref' || p.ref === 'order' || (p.ref === 'overlap' ? p.by !== p.srv : p.rally.some(c => c.hit === 'serve'));
+  if (served) sl.srv++;
+  if (p.end === 'serr' || (p.end === 'ref' && p.ref === 'order')) sl.se++;
+  if (p.end === 'ref' && p.ref === 'overlap' && p.by === p.srv) L(p.srv, 'team').se++;
+  if (p.end === 'ref' && p.by && p.ref !== 'penalty' && p.ref !== 'order') R.team[p.by].ref++;
   const ace = serveAce(p);
   if (ace.ace) sl.sa++;
   // Reception

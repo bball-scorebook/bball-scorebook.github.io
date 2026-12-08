@@ -114,3 +114,43 @@ test('link: the scorebook state gives our six by court position, server and rota
   const t2 = applyHostState(t1, linkState(v))!;
   assert.deepEqual([t2.sets.length, t2.sets[0].done, t2.sets[1].first, t2.sets[1].flip], [2, true, 'us', undefined]);
 });
+
+test('referee calls: an overlap by the receivers is an ace and a team reception error; by the servers a team serve error', async () => {
+  const { REF_TEXT } = await import('../src/volleyball/track.ts');
+  const rcv = pt('them', [], 'ref', 'them', { ref: 'overlap', by: 'us' });
+  const srv = pt('us', [], 'ref', 'them', { ref: 'overlap', by: 'us' });
+  const four = pt('us', [us('4', 'serve'), op('bump'), op('bump'), op('bump'), op('bump')], 'ref', 'us', { ref: 'four', by: 'them' });
+  const pen = pt('us', [], 'ref', 'them', { ref: 'penalty', by: 'us', bk: 3 });
+  assert.deepEqual(serveAce(rcv), { ace: true, re: 'team' });
+  const s = stats([rcv, srv, four, pen]);
+  assert.deepEqual([s.line.us.re, s.line.them.sa, s.line.us.se, s.players['4'].se, s.players['4'].srv], [1, 1, 1, 0, 1]);
+  assert.deepEqual([s.team.us.ref, s.team.them.ref], [2, 1]);
+  assert.equal(REF_TEXT.four, 'four hits');
+});
+
+test('link: the scorebook’s penalty and out-of-turn points are added once, or matched to a SERVE FAULT already tapped', async () => {
+  const { linkState, applyHostState, applyBookPoints } = await import('../src/volleyball/link.ts');
+  const { LEAGUE_RULES } = await import('../src/volleyball/match.ts');
+  const L = ['1', '2', '3', '4', '5', '6'];
+  const m = { our: 'home' as const, names: { home: 'Norup', away: 'Berkley' }, rules: LEAGUE_RULES, done: false,
+    sets: [{ lineup: { home: L, away: ['11', '12', '13', '14', '15', '16'] }, first: 'home' as 'home' | 'away', notes: [], started: true, done: false,
+      events: [{ t: 'rally', winner: 'home', kind: 'n' }, { t: 'pen', team: 'away', code: 'R', player: '12' }, { t: 'rally', winner: 'away', kind: 'rot', served: '2' }] as never[] }] };
+  const v = { id: 'x', date: '2026-12-08', roster: L, match: m };
+  const s = linkState(v);
+  assert.deepEqual(s.book.map(b => [b.kind, b.win, b.sc.us, b.sc.them]), [['pen', 'us', 2, 0], ['rot', 'them', 2, 1]]);
+  let t = applyHostState({ id: 't', created: 0, date: '', ours: '', opp: '', roster: [], gradePerfect: false, sets: [], link: 'ABCDEF' }, s)!;
+  t.sets[0].events.push(pt('us', [us('1', 'serve'), op('bump')], 'dead', 'us', { sc: { us: 1, them: 0 }, at: 'oob:1' }));
+  // the tracker already tapped SERVE FAULT for the out-of-turn serve? Not yet: both get added.
+  t = applyBookPoints(t, s)!;
+  const refs = t.sets[0].events.filter(e => e.t === 'pt' && e.end === 'ref') as TrackPoint[];
+  assert.deepEqual(refs.map(p => [p.ref, p.win, p.sc.us, p.sc.them, p.bk]), [['penalty', 'us', 2, 0, 1], ['order', 'them', 2, 1, 2]]);
+  assert.equal(applyBookPoints(t, s), null);
+  // A SERVE FAULT tapped on the tracker for the out-of-turn serve is matched, not doubled.
+  let u = applyHostState({ id: 'u', created: 0, date: '', ours: '', opp: '', roster: [], gradePerfect: false, sets: [], link: 'ABCDEF' }, s)!;
+  u.sets[0].events.push(pt('us', [us('1', 'serve'), op('bump')], 'dead', 'us', { sc: { us: 1, them: 0 }, at: 'oob:1' }));
+  u = applyBookPoints({ ...u, sets: [{ ...u.sets[0], events: [...u.sets[0].events] }] }, { ...s, book: [s.book[0]] })!;
+  u.sets[0].events.push(pt('us', [], 'serr', 'them', { sc: { us: 2, them: 1 }, at: 'other' }));
+  u = applyBookPoints(u, s)!;
+  const pts = u.sets[0].events.filter(e => e.t === 'pt') as TrackPoint[];
+  assert.deepEqual(pts.map(p => [p.end, p.bk]), [['dead', undefined], ['ref', 1], ['serr', 2]]);
+});
