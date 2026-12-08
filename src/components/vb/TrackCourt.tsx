@@ -13,7 +13,10 @@ const NETS = ROWS.map(y => ({ x: NX, y }));
 const POSTS = [{ x: NX, y: 118 }, { x: NX, y: 722 }];
 const OOB = [...ROWS.map(y => ({ x: 40, y })), ...ROWS.map(y => ({ x: 1380, y })),
   ...[440, 710, 980].map(x => ({ x, y: 55 })), ...[440, 710, 980].map(x => ({ x, y: 785 }))];
-const OPP = [{ x: 262, y: 268, h: 'bump' }, { x: 362, y: 268, h: 'set' }, { x: 462, y: 268, h: 'attack' }, { x: 572, y: 268, h: 'touch' }, { x: 572, y: 600, h: 'bhe' }] as const;
+// Opponent side (Ben, 2026-12-08): RECEIVED = they controlled it (then say how it came back over: SPIKE / TIP / FREE, or
+// BHE), TOUCH = uncontrolled. If the rally ends on their side after RECEIVED (OUT, NET, COURT), it is their error.
+const OPP = [{ x: 300, y: 268, h: 'received', r: 52 }, { x: 520, y: 268, h: 'touch', r: 40 }] as const;
+const RET = [{ x: 235, y: 610, h: 'spike' }, { x: 345, y: 610, h: 'tip' }, { x: 455, y: 610, h: 'free' }, { x: 565, y: 610, h: 'bhe' }] as const;
 const LANDBTN: Record<Team, { x: number; y: number; x0: number; x1: number }> = {
   them: { x: 440, y: 420, x0: 170, x1: 699 }, us: { x: 950, y: 420, x0: 721, x1: 1250 },
 };
@@ -52,6 +55,7 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
   const [perfect, setPerfect] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [ghost, setGhost] = useState<Landing | null>(null);
+  const [ret, setRet] = useState(false); // the return tray after RECEIVED
   const svg = useRef<SVGSVGElement>(null);
   // While a rally is being recorded, keep the six and the server it started with, even if the scorebook moves on.
   const now = ext ?? base;
@@ -69,7 +73,7 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
   }, []);
 
   const update = (fn: (s: typeof set) => void) => { const c: TrackMatch = structuredClone(m); fn(c.sets[c.sets.length - 1]); onChange(c); };
-  const reset = () => { setLive(null); setMenu(null); setMode(null); setPerfect(false); };
+  const reset = () => { setLive(null); setMenu(null); setMode(null); setPerfect(false); setRet(false); };
   // No serve button (Ben, 2026-12-08): the serve is implied by the first tap of the rally. Where it goes says the rest:
   // OUT / NET / POST = serve error, COURT on the receiving side = ace, a receiver's contact = serve in play.
   const serveC = (): Contact => (st.serving === 'us' ? { team: 'us', num: st.on[0], hit: 'serve' } : { team: 'them', hit: 'serve' });
@@ -117,9 +121,10 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
         { l: 'BHE', k: 'bhe', f: go('bhe') },
       ] as Opt[]).map(o => (o.l === sug ? { ...o, sug: true } : o));
     }
-    if (key === 'opp') {
-      if (arg === 'attack') return [{ l: 'SPIKE', k: 'atk', f: () => add({ team: 'them', hit: 'attack', how: 'spike' }) }, { l: 'TIP', k: 'atk', f: () => add({ team: 'them', hit: 'attack', how: 'tip' }) }];
-      return (['held', 'double'] as const).map(b => ({ l: b === 'held' ? 'HELD\nlift/carry\n/throw' : 'DOUBLE\ncontact', k: 'bhe' as Kind, f: () => commit({ end: 'bhe', by: 'them', bhe: b, win: 'us' }) }));
+    if (key === 'obhe') {
+      // The whistle was on their RECEIVED contact itself, so that contact isn't kept (on serve receive it's our ace).
+      const r = live && live[live.length - 1]?.team === 'them' && live[live.length - 1].hit === 'bump' ? live.slice(0, -1) : live ?? [serveC()];
+      return (['held', 'double'] as const).map(b => ({ l: b === 'held' ? 'HELD\nlift/carry\n/throw' : 'DOUBLE\ncontact', k: 'bhe' as Kind, f: () => commit({ end: 'bhe', by: 'them', bhe: b, win: 'us' }, r) }));
     }
     if (key === 'net') {
       const at = `net:${i}`;
@@ -150,6 +155,13 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
   const tap = (key: string, e?: React.MouseEvent) => {
     if (menu) { setMenu(null); return; }
     const [k, arg] = key.split(':'), i = +arg;
+    if (k === 'ret') {
+      setRet(false);
+      if (arg === 'spike' || arg === 'tip') add({ team: 'them', hit: 'attack', how: arg });
+      else if (arg === 'bhe') { const b = RET[3]; setMenu({ key: 'obhe', x: b.x, y: b.y }); }
+      return; // FREE: their RECEIVED contact went over as it was
+    }
+    if (ret) setRet(false);
     if (mode?.k === 'sub') {
       if (k === 'bn') setMode({ k: 'sub', idx: i });
       else if (k === 'pl' && mode.idx != null) { const inN = bench[mode.idx]; update(s => { s.events.push({ t: 'sub', pos: i, inN }); }); setMode(null); }
@@ -201,9 +213,8 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
     }
     if (k === 'pl') return setMenu({ key, x: POS[i][0], y: POS[i][1] });
     if (k === 'opp') {
-      const o = OPP.find(b => b.h === arg)!;
-      if (arg === 'attack' || arg === 'bhe') return setMenu({ key, x: o.x, y: o.y });
-      add({ team: 'them', hit: arg as Contact['hit'] }); setFlash(key); return;
+      if (arg === 'received') { add({ team: 'them', hit: 'bump' }); setRet(true); setFlash(key); return; }
+      add({ team: 'them', hit: 'touch' }); setFlash(key); return;
     }
     if (k === 'land') return setMode({ k: 'place', side: arg as Team });
     if (k === 'net') return setMenu({ key, x: NETS[i].x, y: NETS[i].y });
@@ -237,6 +248,7 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
     : mode?.k === 'block' ? (mode.with.length ? 'Triple block? Tap the third blocker, or DONE' : 'Blocked with? Tap the teammate, or ALONE')
     : mode?.k === 'sub' ? (mode.idx == null ? 'Substitution: tap the bench player coming IN' : `#${bench[mode.idx]} coming in: tap the player going OUT`)
     : menu ? 'Choose an option, or tap anywhere else to cancel'
+    : ret ? 'How did it come back over? SPIKE, TIP or FREE (or our player). Ended on their side? OUT, NET or COURT'
     : serveUs ? `#${st.on[0]} serving: tap where it went: their hit, COURT (ace), OUT, NET, or SERVE FAULT`
     : serveThem ? 'Opponent serving: tap our receiver, COURT (ace), OUT or NET'
     : 'Ball in play: tap a player, an opponent hit, COURT, the net, a post, or OUT';
@@ -271,8 +283,10 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
             {OOB.map((o, i) => <Btn key={`o${i}`} x={o.x} y={o.y} r={25} label="OUT" k={`oob:${i}`} hot={hotDead} cls={`oob${pulse}`} />)}
             {POSTS.map((p, i) => <Btn key={`p${i}`} x={p.x} y={p.y} r={26} label="POST" k={`post:${i}`} hot={hotDead} cls={`post${pulse}`} size={14} />)}
             {NETS.map((n, i) => <Btn key={`n${i}`} x={n.x} y={n.y} r={26} label="NET" k={`net:${i}`} hot={hotDead} cls={`net${pulse}`} />)}
-            {OPP.map(o => <Btn key={o.h} x={o.x} y={o.y} r={o.h === 'attack' ? 44 : 38} label={o.h.toUpperCase()} k={`opp:${o.h}`} hot={free && (inPlay || (serveUs && o.h !== 'attack'))}
-              cls={o.h === 'touch' ? 'opp otouch' : o.h === 'bhe' ? 'opp obhe' : 'opp'} size={o.h === 'attack' ? 16 : 17} />)}
+            {OPP.map(o => <Btn key={o.h} x={o.x} y={o.y} r={o.r} label={o.h.toUpperCase()} k={`opp:${o.h}`} hot={free && (inPlay || serveUs)}
+              cls={o.h === 'touch' ? 'opp otouch' : 'opp'} size={o.h === 'received' ? 18 : 17} />)}
+            {ret && free && RET.map(o => <Btn key={o.h} x={o.x} y={o.y} r={44} label={o.h === 'free' ? 'FREE\nball' : o.h.toUpperCase()} k={`ret:${o.h}`} hot
+              cls={`ret ret-${o.h} pulse`} size={o.h === 'free' ? 16 : 17} />)}
             {(['them', 'us'] as Team[]).map(t => <Btn key={t} x={LANDBTN[t].x} y={LANDBTN[t].y} r={40} label={serving && t !== st.serving ? 'COURT\nace' : 'COURT\nball in'} k={`land:${t}`}
               hot={free && (inPlay || t !== st.serving)} cls="land" size={16} ink="#4a2a0c" />)}
             {serveThem && (

@@ -200,7 +200,7 @@ export function firstBallAttack(p: TrackPoint): number {
 }
 
 /** Short description of a contact: "#7 spike", "OPP bump". */
-export const contactText = (c: Contact) => `${c.team === 'us' ? `#${c.num}` : 'OPP'} ${c.how ?? c.hit}`;
+export const contactText = (c: Contact) => (c.team === 'us' ? `#${c.num} ${c.how ?? c.hit}` : `OPP ${c.how ?? (c.hit === 'bump' ? 'received' : c.hit)}`);
 
 /** One line for the rally log: how the point ended, kills, blocks and aces. */
 export function pointText(p: TrackPoint): string {
