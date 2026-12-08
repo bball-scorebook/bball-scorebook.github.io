@@ -117,9 +117,11 @@ function ListView() {
     const v: VbLive = {
       id: newId(), created: Date.now(), date: today(), site: 'Practice gym', scorer: '', start: '', end: '', practice: true,
       roster: ['1', '2', '3', '4', '5', '7', '8', '10', '11', '12', '14', '15'], oppRoster: ['2', '4', '6', '9', '11', '13', '17', '21', '22'],
-      plan: [{ home: ['3', '7', '10', '12', '1', '5'], away: ['2', '6', '9', '11', '13', '21'] }, blankCard(), blankCard()],
+      // Ben, 2026-12-08: two complete teams, all three lineup cards, set 1 under way, and a tracker link code ready.
+      plan: [0, 1, 2].map(() => ({ home: ['3', '7', '10', '12', '1', '5'], away: ['2', '6', '9', '11', '13', '21'] })),
+      linkCode: linkCode(),
       match: { our: 'home', names: { home: 'Practice Owls', away: 'Practice Foxes' }, rules: { ...LEAGUE_RULES }, done: false, colors: { home: '#1f4fbf', away: '#e8650c' },
-        sets: [blankSet({ home: ['3', '7', '10', '12', '1', '5'], away: ['2', '6', '9', '11', '13', '21'] }, 'home')] },
+        sets: [{ ...blankSet({ home: ['3', '7', '10', '12', '1', '5'], away: ['2', '6', '9', '11', '13', '21'] }, 'home'), started: true }] },
     };
     saveMatch(v); navigate(`/vb/live/${v.id}`);
   };
@@ -130,7 +132,7 @@ function ListView() {
         <p className="lede">Enter each side's starting six, say who serves first, then score with one button per rally. The sheet fills in above the buttons as you go.</p>
         <div className="actions" style={{ justifyContent: 'flex-start' }}>
           <button type="button" className="pri" onClick={() => setSetup(true)}>+ New match</button>
-          <button type="button" className="sec" onClick={practice}>Practice match (sample teams)</button>
+          <button type="button" className="sec" onClick={practice}>Practice match (sample teams, tracker code ready)</button>
         </div>
         {items.length ? (
           <table className="list" style={{ marginTop: 14 }}>
@@ -262,7 +264,7 @@ function MatchView({ id }: { id: string }) {
   const [err, setErr] = useState('');
   const [note, setNote] = useState('');
   // Action tracker link (Ben, 2026-12-08): the tracker gets lineups, subs, server and score; its rallies come back here.
-  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(() => !!(v?.practice && v.linkCode && !v.match.sets.some(x => x.events.length)));
   const linkSt = useMemo(() => (v ? linkState(v) : null), [v]);
   const link = useHostLink(v?.linkCode ?? null, linkSt, d => setV(prev => {
     if (!prev) return prev;
@@ -325,7 +327,7 @@ function MatchView({ id }: { id: string }) {
               <p className="lede" style={{ margin: '6px 0' }}>On the tracker (iPad or touch screen), open <b>bball-scorebook.github.io/vb/track</b>, tap <b>Link to the scorebook</b> and type this code:</p>
               <p style={{ font: '900 44px/1 Archivo, sans-serif', letterSpacing: '.12em', margin: '6px 0' }}>{v.linkCode}</p>
               <p className="note" style={{ margin: '6px 0' }}>
-                {link.status === 'connected' ? `Linked. ${link.pts != null ? `${link.pts} tracked rallies received; ` : ''}they are saved with this match when you save it to the website.`
+                {link.status === 'connected' ? `Linked. ${link.pts != null ? `${link.pts} tracked rallies received; ` : ''}${v.practice ? 'practice matches stay on this laptop.' : 'they are saved with this match when you save it to the website.'}`
                   : link.status === 'error' ? link.error
                   : link.status === 'waiting' ? 'Waiting for the tracker to join…' : 'Opening the link (needs internet)…'}
                 {m.track ? ` This match has ${m.track.sets.reduce((a, x) => a + x.events.filter(e => e.t === 'pt').length, 0)} tracked rallies.` : ''}

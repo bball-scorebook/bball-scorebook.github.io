@@ -11,7 +11,7 @@ import { applyBookPoints, applyHostState, type LinkState } from '../volleyball/l
 import { useTrackerLink } from '../components/vb/useLink.ts';
 import { sampleTrack } from '../volleyball/trackSample.ts';
 import { deleteTrack, listTrackTeams, listTracks, loadTrack, rememberTrackTeam, saveTrack } from '../volleyball/trackStorage.ts';
-import { listOurTeams } from '../volleyball/storage.ts';
+import { listMatches, listOurTeams } from '../volleyball/storage.ts';
 
 // Volleyball action tracker (/vb/track): records how each rally was played, for post-game charts and the
 // box score (Ben, 2026-12-07). Built for a touch screen or iPad; a mouse works too. Saved on this device.
@@ -104,6 +104,9 @@ const cleanCode = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice
 function LinkStart({ onGo }: { onGo: (m: TrackMatch) => void }) {
   const [code, setCode] = useState('');
   const [grade, setGrade] = useState(false);
+  // A scorebook match with a link code on this same device (e.g. the practice match in another window).
+  const here = listMatches().filter(v => v.linkCode && !v.match.done);
+  const go = (c: string) => onGo({ id: newId(), created: Date.now(), date: today(), ours: '', opp: '', roster: [], gradePerfect: grade, sets: [], link: c });
   return (
     <div style={{ border: '2px solid var(--b)', borderRadius: 12, padding: '12px 14px', margin: '12px 0' }}>
       <h3 style={{ margin: 0 }}>Link to the scorebook</h3>
@@ -112,9 +115,17 @@ function LinkStart({ onGo }: { onGo: (m: TrackMatch) => void }) {
         <input type="text" value={code} onChange={e => setCode(cleanCode(e.target.value))} placeholder="CODE" autoCapitalize="characters" aria-label="Link code"
           style={{ width: 170, minHeight: 52, font: '900 28px Archivo, sans-serif', letterSpacing: '.12em', textAlign: 'center', border: '2px solid var(--line)', borderRadius: 10 }} />
         <label className="chk" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={grade} onChange={e => setGrade(e.target.checked)} style={{ width: 22, height: 22 }} /> Grade perfect passes</label>
-        <button type="button" className="pri" disabled={code.length !== 6}
-          onClick={() => onGo({ id: newId(), created: Date.now(), date: today(), ours: '', opp: '', roster: [], gradePerfect: grade, sets: [], link: code })}>Link</button>
+        <button type="button" className="pri" disabled={code.length !== 6} onClick={() => go(code)}>Link</button>
       </div>
+      {here.length > 0 && (
+        <div style={{ marginTop: 10 }}>
+          <p className="note" style={{ margin: '0 0 6px' }}>Scorebook matches open on this device:</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {here.map(v => <button type="button" key={v.id} className="sec" onClick={() => go(v.linkCode!)}>
+              Link to {v.match.names.away} at {v.match.names.home}{v.practice ? ' (practice)' : ''} · {v.linkCode}</button>)}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
