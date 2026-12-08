@@ -19,11 +19,11 @@ const LANDBTN: Record<Team, { x: number; y: number; x0: number; x1: number }> = 
 };
 
 type Kind = 'good' | 'bad' | 'atk' | 'blk' | 'touch' | 'perf' | 'perfOn' | 'bhe';
-interface Opt { l: string; k?: Kind; f: () => void }
+interface Opt { l: string; k?: Kind; f: () => void; sug?: boolean }
 interface Menu { key: string; x: number; y: number; sub?: string }
 type Mode =
   | { k: 'sub'; idx?: number }
-  | { k: 'place'; side: Team; ace?: boolean; x?: number; y?: number }
+  | { k: 'place'; side: Team; ace?: boolean }
   | { k: 'who'; land: Landing; near: number }
   | { k: 'block'; pos: number; with: number[] };
 
@@ -51,6 +51,7 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
   const [mode, setMode] = useState<Mode | null>(null);
   const [perfect, setPerfect] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
+  const [ghost, setGhost] = useState<Landing | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   // While a rally is being recorded, keep the six and the server it started with, even if the scorebook moves on.
   const now = ext ?? base;
@@ -61,6 +62,7 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
     setLiveRaw(r);
   };
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), 350); return () => clearTimeout(t); }, [flash]);
+  useEffect(() => { if (!ghost) return; const t = setTimeout(() => setGhost(null), 1400); return () => clearTimeout(t); }, [ghost]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMenu(null); setMode(null); } };
     addEventListener('keydown', esc); return () => removeEventListener('keydown', esc);
@@ -98,9 +100,14 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
     const [key, arg] = mn.key.split(':'), i = +arg, go = (sub: string) => () => setMenu({ ...mn, sub });
     if (key === 'pl') {
       const n = st.on[i];
+      // Suggested action (Ben, 2026-12-08): our 1st contact in a possession is usually a bump, the 2nd a set, the 3rd an
+      // attack (a block doesn't count as a hit). Shown bigger, always in the middle of the fan.
+      let hits = 0;
+      for (let j = (live?.length ?? 0) - 1; j >= 0 && live![j].team === 'us'; j--) if (live![j].hit !== 'block' && live![j].hit !== 'serve') hits++;
+      const sug = hits === 0 ? 'BUMP' : hits === 1 ? 'SET' : hits === 2 && !firstAfterTheirServe ? 'ATTACK' : '';
       if (mn.sub === 'atk') return [{ l: 'SPIKE', k: 'atk', f: () => add({ team: 'us', num: n, hit: 'attack', how: 'spike' }) }, { l: 'TIP', k: 'atk', f: () => add({ team: 'us', num: n, hit: 'attack', how: 'tip' }) }];
       if (mn.sub === 'bhe') return (['held', 'double'] as const).map(b => ({ l: b === 'held' ? 'HELD\nlift/carry\n/throw' : 'DOUBLE\ncontact', k: 'bhe' as Kind, f: () => commit({ end: 'bhe', by: 'us', num: n, bhe: b, win: 'them' }) }));
-      return [
+      return ([
         ...(m.gradePerfect && firstAfterTheirServe ? [{ l: 'PERFECT\npass', k: (perfect ? 'perfOn' : 'perf') as Kind, f: () => setPerfect(v => !v) }] : []),
         { l: 'BUMP', f: () => add({ team: 'us', num: n, hit: 'bump' }) },
         { l: 'SET', f: () => add({ team: 'us', num: n, hit: 'set' }) },
@@ -108,7 +115,7 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
         ...(isFront(i) && !firstAfterTheirServe ? [{ l: 'BLOCK', k: 'blk' as Kind, f: () => { setMenu(null); setMode({ k: 'block', pos: i, with: [] }); } }] : []),
         { l: 'TOUCH', k: 'touch', f: () => add({ team: 'us', num: n, hit: 'touch' }) },
         { l: 'BHE', k: 'bhe', f: go('bhe') },
-      ];
+      ] as Opt[]).map(o => (o.l === sug ? { ...o, sug: true } : o));
     }
     if (key === 'opp') {
       if (arg === 'attack') return [{ l: 'SPIKE', k: 'atk', f: () => add({ team: 'them', hit: 'attack', how: 'spike' }) }, { l: 'TIP', k: 'atk', f: () => add({ team: 'them', hit: 'attack', how: 'tip' }) }];
@@ -154,11 +161,12 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
         const pt = svg.current.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
         const q = pt.matrixTransform(svg.current.getScreenCTM()!.inverse()), L = LANDBTN[mode.side];
         const p = flip ? { x: 1420 - q.x, y: 840 - q.y } : q;
-        setMode({ ...mode, x: Math.max(L.x0, Math.min(L.x1, p.x)), y: Math.max(150, Math.min(690, p.y)) });
-      } else if (k === 'landok' && mode.x != null && mode.y != null) {
-        const land: Landing = { side: mode.side, fromNet: +(Math.abs(mode.x - NX) / 60).toFixed(1), fromTop: +((mode.y - 150) / 60).toFixed(1) };
+        // One tap places the X and records it (Ben, 2026-12-08: no confirm tap); Undo fixes a wrong one.
+        const x = Math.max(L.x0, Math.min(L.x1, p.x)), y = Math.max(150, Math.min(690, p.y));
+        const land: Landing = { side: mode.side, fromNet: +(Math.abs(x - NX) / 60).toFixed(1), fromTop: +((y - 150) / 60).toFixed(1) };
+        setGhost(land);
         if (mode.ace && mode.side === 'us') {
-          const d = POS.map(([x, y]) => Math.hypot(x - mode.x!, y - mode.y!));
+          const d = POS.map(([px, py]) => Math.hypot(px - x, py - y));
           setMode({ k: 'who', land, near: d.indexOf(Math.min(...d)) });
         } else if (mode.ace) commit({ end: 'ace', land, win: 'us' }, [serveC()]);
         else commit({ end: 'land', land, win: otherTeam(mode.side) });
@@ -224,7 +232,7 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
   );
   const turn = flip ? 'rotate(180 710 420)' : undefined;
 
-  const status = mode?.k === 'place' ? (mode.x == null ? 'Tap where the ball landed' : 'Tap the X again to confirm, or tap elsewhere to move it')
+  const status = mode?.k === 'place' ? 'Tap where the ball landed'
     : mode?.k === 'who' ? 'Opponent ace: tap who should have taken it (nearest is ringed), or TEAM if it was between two'
     : mode?.k === 'block' ? (mode.with.length ? 'Triple block? Tap the third blocker, or DONE' : 'Blocked with? Tap the teammate, or ALONE')
     : mode?.k === 'sub' ? (mode.idx == null ? 'Substitution: tap the bench player coming IN' : `#${bench[mode.idx]} coming in: tap the player going OUT`)
@@ -293,6 +301,10 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
             {mode?.k === 'block' && (
               <Rect court x={POS[mode.pos][0] + 100} y={POS[mode.pos][1] + (mode.pos === 3 ? -70 : 70)} w={120} h={56} label={mode.with.length ? 'DONE' : 'ALONE'} k="alone" fill="#0f7a7a" />
             )}
+            {ghost && (() => {
+              const x = NX + (ghost.side === 'us' ? 1 : -1) * ghost.fromNet * 60, y = 150 + ghost.fromTop * 60;
+              return <path className="ghostx" d={`M${x - 18} ${y - 18}L${x + 18} ${y + 18}M${x + 18} ${y - 18}L${x - 18} ${y + 18}`} stroke="#d61f26" strokeWidth={9} strokeLinecap="round" />;
+            })()}
             {mode?.k === 'who' && (() => {
               const x = NX + mode.land.fromNet * 60, y = 150 + mode.land.fromTop * 60;
               return <path d={`M${x - 16} ${y - 16}L${x + 16} ${y + 16}M${x + 16} ${y - 16}L${x - 16} ${y + 16}`} stroke="#d61f26" strokeWidth={8} strokeLinecap="round" />;
@@ -323,12 +335,14 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
               <g transform={turn}>
                 <circle cx={menu.x} cy={menu.y} r={40} fill="none" stroke="var(--hot)" strokeWidth={5} />
                 {(() => {
-                  const o = opts(menu), sp = spots(menu, o.length);
+                  const raw = opts(menu), si = raw.findIndex(x => x.sug), mid = Math.floor((raw.length - 1) / 2);
+                const o = si < 0 ? raw : (() => { const r = raw.filter((_, j) => j !== si); r.splice(mid, 0, raw[si]); return r; })();
+                const sp = spots(menu, o.length);
                   return o.map((op, j) => (
                     <g key={op.l}>
                       <line x1={menu.x} y1={menu.y} x2={sp[j][0]} y2={sp[j][1]} stroke="var(--hot)" strokeWidth={2} opacity=".6" />
                       <g transform={at(sp[j][0], sp[j][1])} data-k={`opt:${op.l.replace(/\n/g, ' ')}`} className={`opt hot k-${op.k ?? 'n'}`} onClick={ev => { ev.stopPropagation(); op.f(); }}>
-                        <circle r={48} /><Txt size={op.l.split('\n').length > 2 ? 14 : 17}>{op.l}</Txt>
+                        <circle r={op.sug ? 58 : 48} className={op.sug ? 'sug' : undefined} /><Txt size={op.l.split('\n').length > 2 ? 14 : op.sug ? 21 : 17}>{op.l}</Txt>
                       </g>
                     </g>
                   ));
@@ -344,17 +358,9 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
                 <g transform={turn}>
                   <rect data-k="land" x={L.x0} y={150} width={L.x1 - L.x0} height={540} fill="var(--court)" stroke="#fff" strokeWidth={5} style={{ cursor: 'crosshair' }}
                     onClick={ev => { ev.stopPropagation(); tap('land', ev); }} />
-                  {mode.x != null && mode.y != null && (
-                    <g transform={at(Math.round(mode.x), Math.round(mode.y))}>
-                      <g data-k="landok" className="xmark hot" onClick={ev => { ev.stopPropagation(); tap('landok'); }}>
-                        <circle r={38} fill="rgba(255,255,255,.01)" />
-                        <path d="M-22-22L22 22M22-22L-22 22" stroke="#d61f26" strokeWidth={10} strokeLinecap="round" />
-                      </g>
-                    </g>
-                  )}
                 </g>
                 <g transform={`translate(${flip ? 1420 - (L.x0 + L.x1) / 2 : (L.x0 + L.x1) / 2} 122)`}>
-                  <Txt size={22} fill="var(--hot)">{mode.x == null ? (mode.ace ? 'Opponent ace: tap where it landed' : 'Tap where the ball landed') : 'Tap the X again to confirm'}</Txt>
+                  <Txt size={22} fill="var(--hot)">{mode.ace ? (mode.side === 'us' ? 'Opponent ace: tap where it landed' : 'Our ace: tap where it landed') : 'Tap where the ball landed'}</Txt>
                 </g>
                 <Rect x={(mode.side === 'them') !== flip ? 1130 : 290} y={880} w={150} h={60} label="CANCEL" k="cancel" />
               </>

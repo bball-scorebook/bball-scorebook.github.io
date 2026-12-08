@@ -154,6 +154,9 @@ Prototype: claude.ai artifact "Volleyball Action Tracker".
   ringed) or TEAM; players: BUMP, SET, ATTACK (SPIKE / TIP), BLOCK (front row only: then the neighbouring front-row
   player(s) pulse, ALONE / DONE; triple blocks only around III), TOUCH, BHE (HELD lift/carry/throw, DOUBLE contact);
   setup option "Grade perfect passes" adds a green PERFECT toggle on serve receive.
+- Fewer taps (Ben, 2026-12-08): one tap on the court places the landing X and records it (no confirm; Undo fixes it;
+  the X fades out); the player menu shows the suggested action (1st contact of our possession BUMP, 2nd SET, 3rd
+  ATTACK; a block isn't a hit) bigger and always in the middle of the fan.
 - Rules (agreed with Ben): last team to touch loses a dead ball. Kill = attack that wins the point untouched or
   after the other team only TOUCHED it. Block point: same with a block (solo or assisted). Attack error = attack
   that ends the rally against the attacker, or is blocked for a point. Ace: ACE pressed, or the receiver's first
