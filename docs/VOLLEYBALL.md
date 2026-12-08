@@ -192,7 +192,11 @@ Prototype: claude.ai artifact "Volleyball Action Tracker".
   `src/components/vb/useLink.ts`; messages and `linkState` / `applyHostState` in `src/volleyball/link.ts`.
   The scorebook sends names, roster, our lineups, our six in court positions I-VI, server, rotation and the
   official score; the tracker takes its sets from it, uses the scorebook's six/server (kept fixed during a rally
-  being recorded), grays out SUB and End set, and shows "Here" vs "Scorebook" scores. The tracker sends its data
+  being recorded), grays out SUB and End set, and shows "Here" vs "Scorebook" scores. Catching up (Ben,
+  2026-12-08): the scorebook also sends our six/server/rotation before every rally of the set (`cur.hist`), and the
+  tracker shows the one for its OWN point count (`linkSpot`), so a tracker behind the scorebook (e.g. the scorekeeper
+  tapped Unsuccessful serve first) still shows the server of the rally it has yet to record ("Scorebook (1 ahead)").
+  The scorebook never adds rallies to the tracker; its no-rally points wait until the tracker reaches them. The tracker sends its data
   (`trackRecord`) after every change; the scorebook keeps it in `match.track` and saves it with the match.
   For local tests, `localStorage['vb-link-server']` can point PeerJS at another server (e.g. a local `peer` server).
 - Saved with the match: `record.track` (`TrackRecord`), checked by `scorebook.vb_track_ok` / `vb_track_event_ok` in

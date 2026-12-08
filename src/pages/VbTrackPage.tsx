@@ -7,7 +7,7 @@ import { TrackCharts } from '../components/vb/TrackCharts.tsx';
 import { usePageIcon } from '../components/usePageIcon.ts';
 import { useFullscreen } from '../components/useFullscreen.ts';
 import { ROMAN_POS, pointText, replaySet, trackRecord, type Team, type TrackMatch, type TrackPoint } from '../volleyball/track.ts';
-import { applyBookPoints, applyHostState, type LinkState } from '../volleyball/link.ts';
+import { applyBookPoints, applyHostState, linkSpot, type LinkState } from '../volleyball/link.ts';
 import { useTrackerLink } from '../components/vb/useLink.ts';
 import { sampleTrack } from '../volleyball/trackSample.ts';
 import { deleteTrack, listTrackTeams, listTracks, loadTrack, rememberTrackTeam, saveTrack } from '../volleyball/trackStorage.ts';
@@ -241,7 +241,8 @@ function TrackView({ id }: { id: string }) {
     if (next) { saveTrack(next); setM(next); }
   });
   if (!m) return <main className="mx-auto max-w-xl p-6"><p>That match isn't on this device. <Link to="/vb/track" className="underline">All tracked matches</Link></p></main>;
-  const change = (x: TrackMatch) => { saveTrack(x); setM(x); };
+  // Linked: a scorebook penalty point waiting for this rally goes in right after it.
+  const change = (x: TrackMatch) => { const y = (x.link && host ? applyBookPoints(x, host) : null) ?? x; saveTrack(y); setM(y); };
   const setLink = (code: string | undefined) => { const x = { ...m, link: code }; if (!code) delete x.link; change(x); setHost(null); setPanel(''); };
   const cur = m.sets[m.sets.length - 1];
   const linked = !!m.link;
@@ -299,14 +300,16 @@ function TrackView({ id }: { id: string }) {
   const st = replaySet(cur);
   const pts = cur.events.filter((e): e is TrackPoint => e.t === 'pt');
   const official = live ? live.score : null, same = official && official.us === st.score.us && official.them === st.score.them;
+  // Behind the scorebook? Show the six and server for the next rally still to record here (Ben, 2026-12-08).
+  const spot = live ? linkSpot(live, st.score) : null, behind = official ? official.us + official.them - st.score.us - st.score.them : 0;
   return (
     <div style={{ position: 'relative' }}>
-      <TrackCourt m={m} onChange={change} ext={live} toolbar={(buttons, status) => (
+      <TrackCourt m={m} onChange={change} ext={spot} toolbar={(buttons, status) => (
         <div className="trk-bar">
           <div className="trk-score"><small>Set {m.sets.length} · {m.ours} vs. {m.opp}{official ? ' · here' : ''}</small><b><i>US</i>{st.score.us}–{st.score.them}<i>OPP</i></b></div>
           {linked && (
             <div className={`trk-score trk-book ${!official ? '' : same ? 'ok' : 'lag'}`} title="The official score on the scorebook laptop">
-              <small>{link.status === 'connected' ? (same ? 'Scorebook ✓ matches' : official ? 'Scorebook (differs)' : 'Scorebook') : 'Scorebook: reconnecting…'}</small>
+              <small>{link.status === 'connected' ? (same ? 'Scorebook ✓ matches' : behind > 0 ? `Scorebook (${behind} ahead)` : official ? 'Scorebook (differs)' : 'Scorebook') : 'Scorebook: reconnecting…'}</small>
               <b>{official ? `${official.us}–${official.them}` : '–'}</b>
             </div>
           )}
