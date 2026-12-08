@@ -154,6 +154,11 @@ Prototype: claude.ai artifact "Volleyball Action Tracker".
   ringed) or TEAM; players: BUMP, SET, ATTACK (SPIKE / TIP), BLOCK (front row only: then the neighbouring front-row
   player(s) pulse, ALONE / DONE; triple blocks only around III), TOUCH, BHE (HELD lift/carry/throw, DOUBLE contact);
   setup option "Grade perfect passes" adds a green PERFECT toggle on serve receive.
+- Opponent side (Ben, 2026-12-08): two buttons. RECEIVED = they controlled it (stored as their bump), which opens a
+  tray: SPIKE / TIP / FREE ball / BHE (HELD or DOUBLE; the whistle was on that contact, so on serve receive it's our
+  ace). OUT / NET / COURT still work after RECEIVED: the rally ended on their side, their error (no ace, no kill).
+  Tapping our player after RECEIVED means it came over as a free ball. TOUCH = uncontrolled (block, deflection,
+  shank): TOUCH then OUT / COURT after our serve is our ace, after our attack our kill.
 - Fewer taps (Ben, 2026-12-08): one tap on the court places the landing X and records it (no confirm; Undo fixes it;
   the X fades out); the player menu shows the suggested action (1st contact of our possession BUMP, 2nd SET, 3rd
   ATTACK; a block isn't a hit) bigger and always in the middle of the fan.
