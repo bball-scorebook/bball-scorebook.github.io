@@ -73,3 +73,5 @@
 .vbapp .trk-six input{width:100%;min-height:48px;text-align:center;font:700 22px "Archivo Narrow",sans-serif;border:2px solid var(--line);border-radius:10px;background:var(--panel)}
 .vbapp .trk-six input.next{border-color:#f5a524}
 @media(max-width:560px){.vbapp .trk-six{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.vbapp .trk-book.ok b{color:#7ee2a8}.vbapp .trk-book.lag b{color:#ffb547}
+.vbapp .trk-over p{margin:0 0 10px}

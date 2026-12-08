@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ROMAN_POS, blockNeighbours, contactText, isFront, otherTeam, pointText, replaySet,
-  type Contact, type Landing, type Place, type Team, type TrackMatch, type TrackPoint,
+  type Contact, type Landing, type Place, type Team, type TrackMatch, type TrackPoint, type TrackState,
 } from '../../volleyball/track.ts';
 
 // Court geometry (SVG units, 60 per meter): the court runs x 170-1250, y 150-690; the net is at x 710.
@@ -39,14 +39,28 @@ function Txt({ x = 0, y = 0, size, fill = '#fff', children, start }: { x?: numbe
  * The tracker's court: tap the server, players, the opponent's hit buttons, the net, posts, out-of-bounds spots and
  * COURT (ball landed in). Each finished rally is saved as one point (see track.ts).
  */
-export function TrackCourt({ m, onChange, linked, toolbar }: { m: TrackMatch; onChange: (m: TrackMatch) => void; linked?: boolean; toolbar: (undo: ReactNode, status: string) => ReactNode }) {
-  const set = m.sets[m.sets.length - 1], st = replaySet(set), flip = !!set.flip;
-  const [live, setLive] = useState<Contact[] | null>(null);
+export function TrackCourt({ m, onChange, ext, toolbar }: {
+  m: TrackMatch; onChange: (m: TrackMatch) => void;
+  /** Linked to the scorebook: our six, the server and rotation come from it (SUB is grayed out). */
+  ext?: Pick<TrackState, 'on' | 'serving' | 'rot'> | null;
+  toolbar: (buttons: ReactNode, status: string) => ReactNode;
+}) {
+  const set = m.sets[m.sets.length - 1], base = replaySet(set), flip = !!set.flip, linked = !!ext;
+  const [snap, setSnap] = useState<Pick<TrackState, 'on' | 'serving' | 'rot'> | null>(null);
+  const [live, setLiveRaw] = useState<Contact[] | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [mode, setMode] = useState<Mode | null>(null);
   const [perfect, setPerfect] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const svg = useRef<SVGSVGElement>(null);
+  // While a rally is being recorded, keep the six and the server it started with, even if the scorebook moves on.
+  const now = ext ?? base;
+  const st = { ...(live && snap ? snap : now), score: base.score };
+  const setLive = (r: Contact[] | null) => {
+    if (r && !live) setSnap({ on: [...now.on], serving: now.serving, rot: now.rot });
+    if (!r) setSnap(null);
+    setLiveRaw(r);
+  };
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), 350); return () => clearTimeout(t); }, [flash]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMenu(null); setMode(null); } };

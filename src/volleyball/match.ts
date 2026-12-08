@@ -2,6 +2,8 @@
 // Pure: no React, browser, network or database code. Ported from the prototype
 // artifact "Volleyball Live Scorebook" (2026-12-04). Players are jersey numbers only.
 
+import { trackRecord, type TrackRecord } from './track.ts';
+
 export type Side = 'home' | 'away';
 export const SIDES: readonly Side[] = ['home', 'away'];
 export const other = (t: Side): Side => (t === 'home' ? 'away' : 'home');
@@ -56,6 +58,8 @@ export interface Match {
   rules: Rules;
   sets: VbSet[];
   done: boolean;
+  /** The action tracker's rallies, sent over the link (Ben, 2026-12-08); saved with the match. */
+  track?: TrackRecord;
 }
 
 export const isJersey = (n: string) => /^\d{1,2}$/.test(n);
@@ -256,6 +260,7 @@ export function matchRecord(m: Match, meta: { start?: string; end?: string; scor
       events: s.events.map(e => ({ ...e })), notes: s.notes.map(n => ({ txt: n.txt.slice(0, 200), at: n.at, sc: { home: n.sc.home, away: n.sc.away } })),
       started: s.started, done: s.done,
     })),
+    ...(m.track ? { track: trackRecord({ gradePerfect: m.track.graded, sets: m.track.sets }) } : {}),
   };
 }
 

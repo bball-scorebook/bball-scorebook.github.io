@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import '../components/vb/vbapp.css';
 import '../components/vb/vbtrack.css';
@@ -6,7 +6,9 @@ import { TrackCourt } from '../components/vb/TrackCourt.tsx';
 import { TrackCharts } from '../components/vb/TrackCharts.tsx';
 import { usePageIcon } from '../components/usePageIcon.ts';
 import { useFullscreen } from '../components/useFullscreen.ts';
-import { ROMAN_POS, pointText, replaySet, type Team, type TrackMatch, type TrackPoint } from '../volleyball/track.ts';
+import { ROMAN_POS, pointText, replaySet, trackRecord, type Team, type TrackMatch, type TrackPoint } from '../volleyball/track.ts';
+import { applyHostState, type LinkState } from '../volleyball/link.ts';
+import { useTrackerLink } from '../components/vb/useLink.ts';
 import { sampleTrack } from '../volleyball/trackSample.ts';
 import { deleteTrack, listTrackTeams, listTracks, loadTrack, rememberTrackTeam, saveTrack } from '../volleyball/trackStorage.ts';
 import { listOurTeams } from '../volleyball/storage.ts';
@@ -65,8 +67,9 @@ function ListView() {
       <section className="card">
         <h2>Matches tracked on this device</h2>
         <p className="lede">The tracker records how each rally was played: who passed, set and attacked, where the ball went and how the point ended. The charts and box score fill in from that, for the coaches after the match. Use it on a touch screen or iPad beside the scorebook laptop.</p>
+        <LinkStart onGo={m => { saveTrack(m); navigate(`/vb/track/${m.id}`); }} />
         <div className="actions" style={{ justifyContent: 'flex-start' }}>
-          <button type="button" className="pri" onClick={() => setSetup(true)}>+ New match</button>
+          <button type="button" className="pri" onClick={() => setSetup(true)}>+ New match (not linked)</button>
           <Link className="sec" to="/vb/track/sample" style={{ display: 'inline-block' }}>See the charts with a sample match</Link>
         </div>
         {items.length ? (
@@ -92,6 +95,27 @@ function ListView() {
         ) : <p className="note" style={{ marginTop: 12 }}>No matches tracked on this device yet.</p>}
       </section>
     </main>
+  );
+}
+
+const cleanCode = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+
+/** Start tracking linked to the scorebook laptop: type the code it shows. Team names, roster and lineups come from it. */
+function LinkStart({ onGo }: { onGo: (m: TrackMatch) => void }) {
+  const [code, setCode] = useState('');
+  const [grade, setGrade] = useState(false);
+  return (
+    <div style={{ border: '2px solid var(--b)', borderRadius: 12, padding: '12px 14px', margin: '12px 0' }}>
+      <h3 style={{ margin: 0 }}>Link to the scorebook</h3>
+      <p className="note" style={{ margin: '4px 0 8px' }}>On the scorebook laptop, tap <b>📡 Tracker</b> and <b>Make a link code</b>. Type that code here. Both devices need internet (gym Wi-Fi or a phone hotspot) to pair.</p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+        <input type="text" value={code} onChange={e => setCode(cleanCode(e.target.value))} placeholder="CODE" autoCapitalize="characters" aria-label="Link code"
+          style={{ width: 170, minHeight: 52, font: '900 28px Archivo, sans-serif', letterSpacing: '.12em', textAlign: 'center', border: '2px solid var(--line)', borderRadius: 10 }} />
+        <label className="chk" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={grade} onChange={e => setGrade(e.target.checked)} style={{ width: 22, height: 22 }} /> Grade perfect passes</label>
+        <button type="button" className="pri" disabled={code.length !== 6}
+          onClick={() => onGo({ id: newId(), created: Date.now(), date: today(), ours: '', opp: '', roster: [], gradePerfect: grade, sets: [], link: code })}>Link</button>
+      </div>
+    </div>
   );
 }
 
@@ -184,14 +208,73 @@ function Lineup({ m, onStart, onCancel }: { m: TrackMatch; onStart: (lineup: str
 /* ------------------------------------------------------------------ tracking */
 
 function TrackView({ id }: { id: string }) {
+  const navigate = useNavigate();
   const [m, setM] = useState<TrackMatch | null>(() => loadTrack(id));
-  const [panel, setPanel] = useState<'' | 'log' | 'charts'>('');
+  const [panel, setPanel] = useState<'' | 'log' | 'charts' | 'link'>('');
   const [lineup, setLineup] = useState(false);
   const [endAsk, setEndAsk] = useState(false);
+  const [host, setHost] = useState<LinkState | null>(null);
+  const [codeIn, setCodeIn] = useState('');
+  const mref = useRef(m); mref.current = m;
+  const rec = useMemo(() => (m && m.sets.length ? trackRecord(m) : null), [m]);
+  const link = useTrackerLink(m?.link ?? null, rec, hs => {
+    setHost(hs);
+    const cur = mref.current;
+    if (!cur) return;
+    // One tracked match per scorebook match: a new link to a match tracked before continues that one.
+    if (!cur.liveId && !cur.sets.length) {
+      const before = listTracks().find(x => x.liveId === hs.matchId && x.id !== cur.id);
+      if (before) { saveTrack({ ...before, link: cur.link }); deleteTrack(cur.id); navigate(`/vb/track/${before.id}`, { replace: true }); return; }
+    }
+    const next = applyHostState(cur, hs);
+    if (next) { saveTrack(next); setM(next); }
+  });
   if (!m) return <main className="mx-auto max-w-xl p-6"><p>That match isn't on this device. <Link to="/vb/track" className="underline">All tracked matches</Link></p></main>;
   const change = (x: TrackMatch) => { saveTrack(x); setM(x); };
+  const setLink = (code: string | undefined) => { const x = { ...m, link: code }; if (!code) delete x.link; change(x); setHost(null); setPanel(''); };
   const cur = m.sets[m.sets.length - 1];
-  if (!cur || lineup) {
+  const linked = !!m.link;
+  const live = linked && host?.cur && host.cur.set === m.sets.length - 1 ? host.cur : null;
+
+  const linkPanel = panel === 'link' && (
+    <aside className="trk-over" style={{ top: 60 }}>
+      <h2>Scorebook link</h2>
+      {linked ? <>
+        <p>Code <b style={{ letterSpacing: '.1em' }}>{m.link}</b>: {link.status === 'connected' ? 'linked.' : link.status === 'error' ? link.error : 'connecting (needs internet)…'}</p>
+        {link.got != null && <p>The scorebook has {link.got} of this match's tracked rallies; they're saved with the match when the scorekeeper saves it to the website.</p>}
+        <p style={{ color: '#a9bbd2' }}>Linked, our six, the server and new sets come from the scorebook, and SUB is grayed out there.</p>
+        <button type="button" onClick={() => setLink(undefined)}>Unlink</button>
+      </> : <>
+        <p>On the scorebook laptop, tap 📡 Tracker and Make a link code, then type it here. This match's rallies so far are sent to the scorebook too.</p>
+        <input type="text" value={codeIn} onChange={e => setCodeIn(cleanCode(e.target.value))} placeholder="CODE" aria-label="Link code"
+          style={{ width: 170, minHeight: 52, font: '900 28px Archivo, sans-serif', letterSpacing: '.12em', textAlign: 'center', borderRadius: 10, border: 0, marginRight: 10 }} />
+        <button type="button" disabled={codeIn.length !== 6} onClick={() => setLink(codeIn)}>Link</button>
+      </>}
+    </aside>
+  );
+
+  // Linked but the scorebook hasn't started a set we can track (connecting, or lineup cards between sets).
+  if (linked && (!cur || (host && !host.cur && !host.done && !(cur && !cur.done)))) {
+    const n = host ? host.sets.findIndex(x => !x.done) + 1 || host.sets.length + 1 : 0;
+    return (
+      <main className="mx-auto max-w-4xl p-4">
+        <section className="card">
+          <h2>{link.status === 'connected' ? `Waiting for the scorebook to start set ${n}` : 'Connecting to the scorebook…'}</h2>
+          <p className="lede">{link.status === 'error' ? link.error : link.status === 'connected'
+            ? 'The lineup cards are being filled in on the scorebook laptop. The court opens here as soon as the set starts.'
+            : `Code ${m.link}. Both devices need internet to pair.`}</p>
+          <div className="actions" style={{ justifyContent: 'flex-start' }}>
+            {m.sets.length > 0 && <button type="button" className="sec" onClick={() => setPanel('charts')}>Charts so far</button>}
+            <button type="button" className="sec" onClick={() => setLink(undefined)}>Unlink{m.sets.length ? '' : ' and set up by hand'}</button>
+          </div>
+        </section>
+        {panel === 'charts' && <div className="trk-full" style={{ position: 'fixed', inset: '52px 0 0 0' }}>
+          <div className="trk-bar"><b>Charts</b><span style={{ flex: 1 }} /><button type="button" onClick={() => setPanel('')}>Back</button></div>
+          <TrackCharts matches={[m]} /></div>}
+      </main>
+    );
+  }
+  if (!cur || (lineup && !linked)) {
     return <Lineup m={m} onCancel={cur ? () => setLineup(false) : undefined} onStart={(six, first, roster) => {
       const x: TrackMatch = structuredClone(m);
       if (x.sets.length) x.sets[x.sets.length - 1].done = true;
@@ -204,20 +287,29 @@ function TrackView({ id }: { id: string }) {
   }
   const st = replaySet(cur);
   const pts = cur.events.filter((e): e is TrackPoint => e.t === 'pt');
+  const official = live ? live.score : null, same = official && official.us === st.score.us && official.them === st.score.them;
   return (
     <div style={{ position: 'relative' }}>
-      <TrackCourt m={m} onChange={change} toolbar={(undo, status) => (
+      <TrackCourt m={m} onChange={change} ext={live} toolbar={(buttons, status) => (
         <div className="trk-bar">
-          <div className="trk-score"><small>Set {m.sets.length} · {m.ours} vs. {m.opp}</small><b><i>US</i>{st.score.us}–{st.score.them}<i>OPP</i></b></div>
+          <div className="trk-score"><small>Set {m.sets.length} · {m.ours} vs. {m.opp}{official ? ' · here' : ''}</small><b><i>US</i>{st.score.us}–{st.score.them}<i>OPP</i></b></div>
+          {linked && (
+            <div className={`trk-score trk-book ${!official ? '' : same ? 'ok' : 'lag'}`} title="The official score on the scorebook laptop">
+              <small>{link.status === 'connected' ? (same ? 'Scorebook ✓ matches' : official ? 'Scorebook (differs)' : 'Scorebook') : 'Scorebook: reconnecting…'}</small>
+              <b>{official ? `${official.us}–${official.them}` : '–'}</b>
+            </div>
+          )}
           <div className="trk-status" aria-live="polite">{status}</div>
-          {undo}
+          {buttons}
           <button type="button" className={panel === 'log' ? 'on' : ''} onClick={() => setPanel(panel === 'log' ? '' : 'log')}>Log</button>
           <button type="button" onClick={() => setPanel('charts')}>Charts</button>
-          {endAsk
+          <button type="button" className={panel === 'link' || (linked && link.status === 'connected') ? 'on' : ''} onClick={() => setPanel(panel === 'link' ? '' : 'link')}>📡 {linked ? 'Linked' : 'Link'}</button>
+          {!linked && (endAsk
             ? <><button type="button" className="on" onClick={() => setLineup(true)}>End set {m.sets.length}: next set's six</button><button type="button" onClick={() => setEndAsk(false)}>Keep playing</button></>
-            : <button type="button" onClick={() => setEndAsk(true)}>End set</button>}
+            : <button type="button" onClick={() => setEndAsk(true)}>End set</button>)}
         </div>
       )} />
+      {linkPanel}
       {panel === 'log' && (
         <aside className="trk-over" style={{ top: 60 }}>
           <h2>Set {m.sets.length} log</h2>

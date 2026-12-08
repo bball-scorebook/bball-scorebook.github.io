@@ -96,6 +96,9 @@ export interface TrackMatch {
   sets: TrackSet[];
   ourTeamId?: string;
   practice?: boolean;
+  /** Linked scorebook: its link code and its match id (one tracked match per scorebook match). */
+  link?: string;
+  liveId?: string;
 }
 
 export interface TrackState { on: string[]; serving: Team; rot: number; score: Record<Team, number> }
@@ -218,4 +221,49 @@ export function pointText(p: TrackPoint): string {
   if (b >= 0) { const c = p.rally[b]; s += `. BLOCK: ${c.team === 'us' ? `#${[c.num, ...(c.with ?? [])].join(' + #')}` : 'OPP'}`; }
   if (a.ace && p.end !== 'ace') s += `. ACE${a.re ? ` (reception error #${a.re})` : ''}`;
   return `${s}. Point ${who(p.win)}`;
+}
+
+/**
+ * The tracker's data as saved with the scorebook's match on the website (`record.track`): jersey numbers and
+ * fixed words only, no team names. Built by `trackRecord`, which keeps only known keys and values.
+ */
+export interface TrackRecord { version: 1; graded: boolean; sets: TrackSet[] }
+
+const HITS: Hit[] = ['serve', 'bump', 'set', 'attack', 'block', 'touch'];
+const ENDS: EndKind[] = ['ace', 'serr', 'dead', 'land', 'net', 'bhe', 'hand'];
+const jersey = (n: unknown): n is string => typeof n === 'string' && /^\d{1,2}$/.test(n);
+const team = (t: unknown): t is Team => t === 'us' || t === 'them';
+const place = (p: unknown): p is Place => typeof p === 'string' && /^(oob:([0-9]|1[01])|net:[012]|post:[01]|other)$/.test(p);
+const meters = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(9, Math.round(v * 10) / 10)) : 0);
+const count = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 100 ? v : 0);
+
+export function trackRecord(m: Pick<TrackMatch, 'gradePerfect' | 'sets'>): TrackRecord {
+  return {
+    version: 1, graded: !!m.gradePerfect,
+    sets: m.sets.filter(s => s.lineup.length === 6 && s.lineup.every(jersey) && team(s.first)).map(s => ({
+      lineup: [...s.lineup], first: s.first, done: !!s.done, ...(s.flip ? { flip: true } : {}),
+      events: s.events.flatMap((e): TrackEvent[] => {
+        if (e.t === 'sub') return jersey(e.inN) && Number.isInteger(e.pos) && e.pos >= 0 && e.pos < 6 ? [{ t: 'sub', pos: e.pos, inN: e.inN }] : [];
+        if (!team(e.srv) || !team(e.win) || !ENDS.includes(e.end) || !Array.isArray(e.on) || e.on.length !== 6 || !e.on.every(jersey)) return [];
+        const p: TrackPoint = {
+          t: 'pt', srv: e.srv, on: [...e.on], rot: count(e.rot) % 6, end: e.end, win: e.win, sc: { us: count(e.sc?.us), them: count(e.sc?.them) },
+          rally: (e.rally ?? []).filter(c => team(c.team) && HITS.includes(c.hit)).slice(0, 60).map(c => ({
+            team: c.team, hit: c.hit,
+            ...(c.team === 'us' && jersey(c.num) ? { num: c.num } : {}),
+            ...(c.how === 'spike' || c.how === 'tip' ? { how: c.how } : {}),
+            ...(c.team === 'us' && Array.isArray(c.with) && c.with.length ? { with: c.with.filter(jersey).slice(0, 2) } : {}),
+            ...(c.perfect ? { perfect: true } : {}),
+          })),
+        };
+        if (place(e.at)) p.at = e.at;
+        if (e.land && team(e.land.side)) p.land = { side: e.land.side, fromNet: meters(e.land.fromNet), fromTop: meters(e.land.fromTop) };
+        if (team(e.by)) p.by = e.by;
+        if (e.by === 'us' && jersey(e.num)) p.num = e.num;
+        if (e.under) p.under = true;
+        if (e.bhe === 'held' || e.bhe === 'double') p.bhe = e.bhe;
+        if (jersey(e.re) || e.re === 'team') p.re = e.re;
+        return [p];
+      }),
+    })),
+  };
 }
