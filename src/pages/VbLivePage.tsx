@@ -95,6 +95,7 @@ export function VbLivePage() {
             {fs.on ? '⤡ Exit full screen' : '⤢ Full screen'}
           </button>
         )}
+        <Link to="/vb/track" className="rounded-lg border border-white/40 px-3 py-1.5 text-sm font-semibold">Action tracker</Link>
         <Link to="/scorekeeper" className="rounded-lg border border-white/40 px-3 py-1.5 text-sm font-semibold">Scorekeeper</Link>
       </header>
       {id ? <MatchView key={id} id={id} /> : <ListView />}

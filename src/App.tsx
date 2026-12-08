@@ -7,6 +7,7 @@ import { PastGamePage } from './pages/PastGamePage.tsx';
 import { TeamRoute } from './pages/TeamRoute.tsx';
 import { VbGamePage } from './pages/VbGamePage.tsx';
 import { VbLivePage } from './pages/VbLivePage.tsx';
+import { VbTrackPage } from './pages/VbTrackPage.tsx';
 
 export function App() {
   return (
@@ -23,6 +24,8 @@ export function App() {
         <Route path="/vb/game/:id" element={<VbGamePage />} />
         <Route path="/vb/live" element={<VbLivePage />} />
         <Route path="/vb/live/:id" element={<VbLivePage />} />
+        <Route path="/vb/track" element={<VbTrackPage />} />
+        <Route path="/vb/track/:id" element={<VbTrackPage />} />
         <Route path="/:slug" element={<TeamRoute />} />
       </Routes>
     </HashRouter>
