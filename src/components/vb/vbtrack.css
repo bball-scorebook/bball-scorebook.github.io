@@ -75,3 +75,6 @@
 @media(max-width:560px){.vbapp .trk-six{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .vbapp .trk-book.ok b{color:#7ee2a8}.vbapp .trk-book.lag b{color:#ffb547}
 .vbapp .trk-over p{margin:0 0 10px}
+.vbapp .trk .opt circle.sug{stroke:var(--hot);stroke-width:6;filter:drop-shadow(0 0 12px rgba(255,210,63,.7))}
+.vbapp .trk .ghostx{animation:trk-fade 1.4s ease-out forwards}
+@keyframes trk-fade{0%,60%{opacity:1}100%{opacity:0}}
