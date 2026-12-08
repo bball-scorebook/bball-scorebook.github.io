@@ -1,3 +1,4 @@
+import { TrackSection } from '../components/vb/TrackSection.tsx';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { VbTeam } from '../volleyball/sample.ts';
@@ -178,6 +179,7 @@ export function VbSeasonPage({ team }: { team: VbTeam }) {
           </table>
         </section>
       )}
+      <TrackSection tracks={season.matches.flatMap(r => (r.match.track ? [r.match.track] : []))} title={`Action tracker: ${season.label} season`} sample={team.sample} />
     </main>
   );
 }

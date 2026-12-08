@@ -165,9 +165,19 @@ Prototype: claude.ai artifact "Volleyball Action Tracker".
 - Charts: box score (Att K E Pct | A | SA SE | R RE Good Rtg | D | BS BA | BHE), sideout & rotations
   (sideout %, point-scoring %, first-ball kill %, transition kills, free balls, good-pass %, W-L by rotation),
   serve misses, untouched landings, attacks. Sample at `/vb/track/sample`.
-- Next (planned with Ben): link to `/vb/live` with PeerJS (gym Wi-Fi or a phone hotspot, internet only to pair):
-  lineups, subs, sets and the official score come from the scorebook; then save the tracker's data with the
-  match (`vb_matches`, another column) so the match page and the coach page show it across a season.
+- Flip sides (Ben, 2026-12-08): turns the court view 180° (our team on the left); the data never changes; each new
+  set starts flipped from the last (teams change ends).
+- Link (Ben, 2026-12-08): `/vb/live` → 📡 Tracker → Make a link code (six letters, `VbLive.linkCode`); the tracker
+  types it (Link to the scorebook). PeerJS (`peerjs`, free cloud pairing server; WebRTC data channel), code in
+  `src/components/vb/useLink.ts`; messages and `linkState` / `applyHostState` in `src/volleyball/link.ts`.
+  The scorebook sends names, roster, our lineups, our six in court positions I-VI, server, rotation and the
+  official score; the tracker takes its sets from it, uses the scorebook's six/server (kept fixed during a rally
+  being recorded), grays out SUB and End set, and shows "Here" vs "Scorebook" scores. The tracker sends its data
+  (`trackRecord`) after every change; the scorebook keeps it in `match.track` and saves it with the match.
+  For local tests, `localStorage['vb-link-server']` can point PeerJS at another server (e.g. a local `peer` server).
+- Saved with the match: `record.track` (`TrackRecord`), checked by `scorebook.vb_track_ok` / `vb_track_event_ok` in
+  `supabase/volleyball_setup.sql` (applied live 2026-12-08). The match page and the coach page show the tracker's
+  box score and charts (`src/components/vb/TrackSection.tsx`); the sample team's first two matches carry sample data.
 
 ## Decided (Ben, 2026-12-04)
 

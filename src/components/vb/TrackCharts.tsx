@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { ROMAN_POS, blockIndex, contactText, killIndex, missKind, type Team, type TrackMatch, type TrackPoint } from '../../volleyball/track.ts';
+
+type Tracked = Pick<TrackMatch, 'gradePerfect' | 'sets'>;
 import { hitPct, pctOf, rating, trackStats, type Line } from '../../volleyball/trackStats.ts';
 
 // Post-game charts for coaches (Ben, 2026-12-07): box score, team phases and rotations, serve misses,
@@ -46,7 +48,7 @@ function Rows({ pairs, total }: { pairs: [string, number][]; total: number }) {
 const group = <T,>(arr: T[], f: (e: T) => string) => { const m: Record<string, number> = {}; arr.forEach(e => { const k = f(e); m[k] = (m[k] ?? 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
 
 /** Charts for one or more tracked matches. `sample` marks made-up data. */
-export function TrackCharts({ matches, sample }: { matches: TrackMatch[]; sample?: boolean }) {
+export function TrackCharts({ matches, sample }: { matches: Tracked[]; sample?: boolean }) {
   const [tab, setTab] = useState<Tab>('box');
   const [filt, setFilt] = useState('all');
   const pts: TrackPoint[] = matches.flatMap(m => m.sets.flatMap(s => s.events.filter((e): e is TrackPoint => e.t === 'pt')));
@@ -159,7 +161,7 @@ export function TrackCharts({ matches, sample }: { matches: TrackMatch[]; sample
   }
   return (
     <div className="trk-charts">
-      <div className="trk-fig">{sample && <p className="trk-sample">Sample match, made-up numbers.</p>}{figure}</div>
+      <div className="trk-fig">{sample && <p className="trk-sample">Sample data: made-up numbers.</p>}{figure}</div>
       <aside className="trk-side">
         <div className="trk-tabs">{TABS.map(([k, l]) => <button type="button" key={k} className={tab === k ? 'on' : ''} onClick={() => { setTab(k); setFilt('all'); }}>{l}</button>)}</div>
         {chips.length > 0 && <div className="trk-chips">{chips.map(([k, l]) => <button type="button" key={k} className={(chips.some(c => c[0] === filt) ? filt : chips[0][0]) === k ? 'on' : ''} onClick={() => setFilt(k)}>{l}</button>)}</div>}

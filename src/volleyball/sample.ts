@@ -1,6 +1,8 @@
 // Invented volleyball team and matches for the sample pages (labeled as samples on the page).
 // Pure and deterministic: the same matches every time.
 
+import { trackRecord } from './track.ts';
+import { sampleTrack } from './trackSample.ts';
 import { LEAGUE_RULES, nextFirstServe, other, playSet, type Match, type MatchEvent, type Side, type VbSet } from './match.ts';
 
 export interface VbMatchRecord { id: string; date: string; opponent: string; site: Side; match: Match }
@@ -41,18 +43,23 @@ function named(m: Match, opponent: string): Match {
   m.names[other(m.our)] = opponent;
   return m;
 }
+/** A made-up action-tracker record for a sample match (the sample pages say everything is invented). */
+function tracked(m: Match, seed: number): Match {
+  m.track = trackRecord(sampleTrack({ seed, lineup: OWLS, roster: [...OWLS, ...BENCH] }));
+  return m;
+}
 
 export const SAMPLE_VB_TEAM: VbTeam = {
   slug: 'sample-vb', name: 'Sample Owls Volleyball', sample: true,
   seasons: [{ id: 'sample-vb-2026', label: '2026–27', matches: [
-    { id: 'm1', date: '2026-09-10', opponent: 'Riverside', site: 'home', match: named(simulate(11, ['2', '6', '9', '11', '13', '21'], 'home', ['home', 'home', 'away'], [
+    { id: 'm1', date: '2026-09-10', opponent: 'Riverside', site: 'home', match: tracked(named(simulate(11, ['2', '6', '9', '11', '13', '21'], 'home', ['home', 'home', 'away'], [
       all(once(8, { t: 'sub', team: 'home', pos: 1, inN: BENCH[0] }), once(20, { t: 'to', team: 'away' })),
       all(once(12, { t: 'sub', team: 'home', pos: 4, inN: BENCH[2] }), once(30, { t: 'sub', team: 'home', pos: 4, inN: '1' })),
-    ]), 'Riverside') },
-    { id: 'm2', date: '2026-09-17', opponent: 'Lakeview', site: 'away', match: named(simulate(29, ['4', '8', '15', '17', '20', '22'], 'away', ['home', 'away', 'away'], [
+    ]), 'Riverside'), 7) },
+    { id: 'm2', date: '2026-09-17', opponent: 'Lakeview', site: 'away', match: tracked(named(simulate(29, ['4', '8', '15', '17', '20', '22'], 'away', ['home', 'away', 'away'], [
       all(once(10, { t: 'to', team: 'away' }), once(16, { t: 'pen', team: 'home', code: 'Y', player: '8' })),
       once(14, { t: 'sub', team: 'away', pos: 2, inN: BENCH[1] }),
-    ]), 'Lakeview') },
+    ]), 'Lakeview'), 31) },
     { id: 'm3', date: '2026-09-24', opponent: 'Hillcrest', site: 'home', match: named(simulate(47, ['1', '3', '5', '7', '9', '11'], 'home', ['away', 'home', 'home'], [
       once(18, { t: 'sub', team: 'home', pos: 3, inN: BENCH[3] }),
     ]), 'Hillcrest') },

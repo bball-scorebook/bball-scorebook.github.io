@@ -113,6 +113,77 @@ as $$
                       where sc.side not in ('home', 'away') or jsonb_typeof(sc.val) <> 'number'))));
 $$;
 
+-- Action tracker data (`track`, Ben 2026-12-08; built by trackRecord() in src/volleyball/track.ts): jersey numbers
+-- and fixed words only. Applied live 2026-12-08.
+create or replace function scorebook.vb_track_event_ok(e jsonb)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce(jsonb_typeof(e) = 'object' and (
+    (e->>'t' = 'sub'
+      and not exists (select 1 from jsonb_object_keys(e) k where k not in ('t', 'pos', 'inN'))
+      and scorebook.vb_jersey(e->'inN')
+      and jsonb_typeof(e->'pos') = 'number' and (e->>'pos') in ('0', '1', '2', '3', '4', '5'))
+    or
+    (e->>'t' = 'pt'
+      and not exists (select 1 from jsonb_object_keys(e) k
+                      where k not in ('t', 'srv', 'on', 'rot', 'rally', 'end', 'win', 'at', 'land', 'by', 'num', 'under', 'bhe', 're', 'sc'))
+      and (e->>'srv') in ('us', 'them') and (e->>'win') in ('us', 'them')
+      and (e->>'end') in ('ace', 'serr', 'dead', 'land', 'net', 'bhe', 'hand')
+      and jsonb_typeof(e->'on') = 'array' and jsonb_array_length(e->'on') = 6
+      and not exists (select 1 from jsonb_array_elements(e->'on') j where not scorebook.vb_jersey(j))
+      and jsonb_typeof(e->'rot') = 'number'
+      and jsonb_typeof(e->'sc') = 'object'
+      and not exists (select 1 from jsonb_each(e->'sc') as sc(k, v) where sc.k not in ('us', 'them') or jsonb_typeof(sc.v) <> 'number')
+      and (e->'at' is null or coalesce(e->>'at' ~ '^(oob:([0-9]|1[01])|net:[012]|post:[01]|other)$', false))
+      and (e->'by' is null or (e->>'by') in ('us', 'them'))
+      and (e->'num' is null or scorebook.vb_jersey(e->'num'))
+      and (e->'under' is null or jsonb_typeof(e->'under') = 'boolean')
+      and (e->'bhe' is null or (e->>'bhe') in ('held', 'double'))
+      and (e->'re' is null or scorebook.vb_jersey(e->'re') or (e->>'re') = 'team')
+      and (e->'land' is null or (
+        jsonb_typeof(e->'land') = 'object'
+        and not exists (select 1 from jsonb_object_keys(e->'land') k where k not in ('side', 'fromNet', 'fromTop'))
+        and (e->'land'->>'side') in ('us', 'them')
+        and jsonb_typeof(e->'land'->'fromNet') = 'number' and jsonb_typeof(e->'land'->'fromTop') = 'number'))
+      and jsonb_typeof(e->'rally') = 'array' and jsonb_array_length(e->'rally') <= 60
+      and not exists (
+        select 1 from jsonb_array_elements(e->'rally') as c(x)
+        where jsonb_typeof(c.x) <> 'object'
+           or exists (select 1 from jsonb_object_keys(c.x) k where k not in ('team', 'num', 'hit', 'how', 'with', 'perfect'))
+           or coalesce(c.x->>'team', '') not in ('us', 'them')
+           or coalesce(c.x->>'hit', '') not in ('serve', 'bump', 'set', 'attack', 'block', 'touch')
+           or (c.x->'num' is not null and not scorebook.vb_jersey(c.x->'num'))
+           or (c.x->'how' is not null and coalesce(c.x->>'how', '') not in ('spike', 'tip'))
+           or (c.x->'perfect' is not null and jsonb_typeof(c.x->'perfect') <> 'boolean')
+           or (c.x->'with' is not null and (jsonb_typeof(c.x->'with') <> 'array'
+                or exists (select 1 from jsonb_array_elements(c.x->'with') w where not scorebook.vb_jersey(w)))))
+    )), false);
+$$;
+
+create or replace function scorebook.vb_track_ok(t jsonb)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce(jsonb_typeof(t) = 'object'
+    and not exists (select 1 from jsonb_object_keys(t) k where k not in ('version', 'graded', 'sets'))
+    and jsonb_typeof(t->'graded') = 'boolean'
+    and jsonb_typeof(t->'sets') = 'array' and jsonb_array_length(t->'sets') <= 5
+    and not exists (
+      select 1 from jsonb_array_elements(t->'sets') as st(s)
+      where jsonb_typeof(st.s) <> 'object'
+         or exists (select 1 from jsonb_object_keys(st.s) k where k not in ('lineup', 'first', 'done', 'flip', 'events'))
+         or jsonb_typeof(st.s->'lineup') <> 'array' or jsonb_array_length(st.s->'lineup') <> 6
+         or exists (select 1 from jsonb_array_elements(st.s->'lineup') j where not scorebook.vb_jersey(j))
+         or coalesce(st.s->>'first', '') not in ('us', 'them')
+         or jsonb_typeof(st.s->'events') <> 'array' or jsonb_array_length(st.s->'events') > 400
+         or exists (select 1 from jsonb_array_elements(st.s->'events') as ev(e) where not scorebook.vb_track_event_ok(ev.e))), false);
+$$;
+
 create or replace function scorebook.vb_record_ok(r jsonb)
 returns boolean
 language sql
@@ -121,7 +192,7 @@ set search_path = ''
 as $$
   select jsonb_typeof(r) = 'object'
     and not exists (select 1 from jsonb_object_keys(r) k
-                    where k not in ('version', 'our', 'names', 'rules', 'start', 'end', 'scorer', 'site', 'sets', 'swap'))
+                    where k not in ('version', 'our', 'names', 'rules', 'start', 'end', 'scorer', 'site', 'sets', 'swap', 'track'))
     and scorebook.vb_side(r->'our')
     and (r->'swap' is null or jsonb_typeof(r->'swap') = 'boolean')
     and jsonb_typeof(r->'names') = 'object'
@@ -135,7 +206,8 @@ as $$
     and not exists (select 1 from jsonb_each(r) as f(key, val)
                     where f.key in ('start', 'end', 'scorer', 'site') and not scorebook.vb_short_text(f.val, 60))
     and jsonb_typeof(r->'sets') = 'array' and jsonb_array_length(r->'sets') between 1 and 5
-    and not exists (select 1 from jsonb_array_elements(r->'sets') as st(s) where not scorebook.vb_set_ok(st.s));
+    and not exists (select 1 from jsonb_array_elements(r->'sets') as st(s) where not scorebook.vb_set_ok(st.s))
+    and (r->'track' is null or scorebook.vb_track_ok(r->'track'));
 $$;
 
 create table if not exists scorebook.vb_matches (
@@ -165,7 +237,7 @@ revoke all on scorebook.vb_matches from anon, authenticated;
 grant select on scorebook.vb_matches to anon, authenticated;
 grant insert, update, delete on scorebook.vb_matches to authenticated;
 grant execute on function scorebook.vb_jersey(jsonb), scorebook.vb_side(jsonb), scorebook.vb_short_text(jsonb, int),
-  scorebook.vb_set_ok(jsonb), scorebook.vb_record_ok(jsonb) to anon, authenticated;
+  scorebook.vb_set_ok(jsonb), scorebook.vb_track_event_ok(jsonb), scorebook.vb_track_ok(jsonb), scorebook.vb_record_ok(jsonb) to anon, authenticated;
 
 drop policy if exists "public read" on scorebook.vb_matches;
 create policy "public read" on scorebook.vb_matches for select to anon, authenticated using (true);

@@ -1,13 +1,14 @@
 // A made-up tracked match for trying the charts (labeled as sample on the page, see AGENTS.md). Pure.
 import { otherTeam, replaySet, type Contact, type Team, type TrackMatch, type TrackPoint, type TrackSet } from './track.ts';
 
-export function sampleTrack(): TrackMatch {
-  let seed = 20261208;
+export function sampleTrack(o: { seed?: number; lineup?: string[]; roster?: string[] } = {}): TrackMatch {
+  let seed = o.seed ?? 20261208;
+  const LINEUP = o.lineup ?? ['4', '10', '7', '12', '2', '15'], SETTER = LINEUP[1];
   const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = <T,>(a: readonly T[]) => a[Math.floor(r() * a.length)];
   const m: TrackMatch = { id: 'sample', created: 0, date: '2026-12-08', ours: 'Sample Owls', opp: 'Sample Foxes', practice: true,
-    roster: ['2', '3', '4', '7', '8', '10', '12', '15'], gradePerfect: true, sets: [] };
+    roster: o.roster ?? ['2', '3', '4', '7', '8', '10', '12', '15'], gradePerfect: true, sets: [] };
   for (let si = 0; si < 2; si++) {
-    const set: TrackSet = { lineup: ['4', '10', '7', '12', '2', '15'], first: si ? 'them' : 'us', events: [], done: true };
+    const set: TrackSet = { lineup: [...LINEUP], first: si ? 'them' : 'us', events: [], done: true };
     m.sets.push(set);
     for (let guard = 0; guard < 80; guard++) {
       const st = replaySet(set);
@@ -34,7 +35,7 @@ export function sampleTrack(): TrackMatch {
         if (first && r() < 0.06) { rally.push(who(T, 'back')); end({ end: 'dead', win: otherTeam(T), at: pick(['oob:5', 'oob:9', 'oob:2']) }, rally); done = true; break; }
         if (rally[rally.length - 1].team !== T) rally.push({ ...who(T, 'back'), hit: 'bump', ...(first && T === 'us' && r() < 0.35 ? { perfect: true } : {}) });
         if (r() < 0.18) { rally.push({ ...who(T, 'any'), hit: 'bump' }); T = otherTeam(T); continue; } // free ball
-        rally.push({ ...(T === 'us' ? { team: 'us' as const, num: on.includes('10') ? '10' : on[2] } : { team: 'them' as const }), hit: 'set' });
+        rally.push({ ...(T === 'us' ? { team: 'us' as const, num: on.includes(SETTER) ? SETTER : on[2] } : { team: 'them' as const }), hit: 'set' });
         const how = r() < 0.25 ? 'tip' : 'spike';
         rally.push({ ...who(T, 'front'), hit: 'attack', how });
         const y = r(), D = otherTeam(T);

@@ -1,3 +1,4 @@
+import { TrackSection } from '../components/vb/TrackSection.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { getVbMatch, vbPageUrl, type VbMatchView } from '../data/vb.ts';
@@ -131,6 +132,8 @@ export function VbGamePage() {
           <BoxScore title={m.names[R]} players={list(R)} />
         </section>
       </div>
+
+      {m.track && <TrackSection tracks={[m.track]} title="Action tracker" sample={view.sample} />}
 
       <div className="mt-8">
         <SharePanel url={vbPageUrl(id)} title="Share this match" note="Scan with a phone to open this page." />

@@ -92,3 +92,25 @@ test('attack errors, free balls, sideout and rotation counts, serve misses', () 
   assert.deepEqual([missKind('oob:1', 'us'), missKind('oob:4', 'them'), missKind('oob:7', 'us'), missKind('net:1', 'us'), missKind('other', 'us')],
     ['Long', 'Long', 'Wide', 'Net', 'Other fault']);
 });
+
+test('link: the scorebook state gives our six by court position, server and rotation; the tracker follows its sets', async () => {
+  const { linkState, applyHostState } = await import('../src/volleyball/link.ts');
+  const { LEAGUE_RULES } = await import('../src/volleyball/match.ts');
+  const L = ['1', '2', '3', '4', '5', '6'];
+  const m = { our: 'away' as const, names: { home: 'Berkley', away: 'Norup' }, rules: LEAGUE_RULES, done: false,
+    sets: [{ lineup: { home: ['11', '12', '13', '14', '15', '16'], away: L }, first: 'home' as 'home' | 'away', events: [] as { t: 'rally'; winner: 'home' | 'away'; kind: 'n' }[], notes: [], started: true, done: false }] };
+  const v = { id: 'x', date: '2026-12-08', roster: [...L, '9'], match: m };
+  let s = linkState(v);
+  assert.deepEqual([s.ours, s.cur?.serving, s.cur?.rot, s.cur?.on], ['Norup', 'them', 5, ['6', '1', '2', '3', '4', '5']]); // receiving: card I waits in II
+  m.sets[0].events.push({ t: 'rally', winner: 'away', kind: 'n' }); // sideout
+  s = linkState(v);
+  assert.deepEqual([s.cur?.serving, s.cur?.rot, s.cur?.on[0], s.cur?.score], ['us', 0, '1', { us: 1, them: 0 }]);
+  const t0 = { id: 't', created: 0, date: '', ours: '', opp: '', roster: [], gradePerfect: false, sets: [], link: 'ABCDEF' };
+  const t1 = applyHostState(t0, s)!;
+  assert.deepEqual([t1.ours, t1.opp, t1.liveId, t1.sets.length, t1.sets[0].first, t1.roster.includes('9')], ['Norup', 'Berkley', 'x', 1, 'them', true]);
+  assert.equal(applyHostState(t1, s), null);
+  m.sets[0].done = true;
+  m.sets.push({ lineup: { home: ['11', '12', '13', '14', '15', '16'], away: L }, first: 'away', events: [], notes: [], started: true, done: false });
+  const t2 = applyHostState(t1, linkState(v))!;
+  assert.deepEqual([t2.sets.length, t2.sets[0].done, t2.sets[1].first, t2.sets[1].flip], [2, true, 'us', true]);
+});
