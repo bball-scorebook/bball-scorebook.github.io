@@ -148,9 +148,10 @@ Prototype: claude.ai artifact "Volleyball Action Tracker".
   (ball landed in, untouched) on each side; bench and SUB under our half (grayed out once linked to the scorebook).
 - Lineup per set = serving order I-VI as on the lineup card (the scorebook's order); a team receiving first
   starts with card I in position II. Each point stores the serving team, our six on the court and the rotation.
-- Flows: no serve button (Ben, 2026-12-08): the first tap of a rally says where the serve went: OUT/NET/POST =
-  serve error, SERVE FAULT button (foot fault etc.), COURT on the receiving side = ace (place the X), a receiver's
-  contact = in play (first contact after a serve offers no ATTACK/BLOCK); opponent ACE: place the X where it landed, then tap who should have taken it (the nearest is
+- Flows: tap the server (or OPP SERVE) to start the rally (Ben, 2026-12-08; no menu); the receiving side then
+  pulses. Where the serve went: OUT/NET/POST = serve error, SERVE FAULT button (foot fault etc.), COURT on the
+  receiving side = ace (place the X), a receiver's contact = in play (first contact after a serve offers no
+  ATTACK/BLOCK); opponent ACE: place the X where it landed, then tap who should have taken it (the nearest is
   ringed) or TEAM; players: BUMP, SET, ATTACK (SPIKE / TIP), BLOCK (front row only: then the neighbouring front-row
   player(s) pulse, ALONE / DONE; triple blocks only around III), TOUCH, BHE (HELD lift/carry/throw, DOUBLE contact);
   setup option "Grade perfect passes" adds a green PERFECT toggle on serve receive.

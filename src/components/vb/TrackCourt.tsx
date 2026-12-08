@@ -74,8 +74,8 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
 
   const update = (fn: (s: typeof set) => void) => { const c: TrackMatch = structuredClone(m); fn(c.sets[c.sets.length - 1]); onChange(c); };
   const reset = () => { setLive(null); setMenu(null); setMode(null); setPerfect(false); setRet(false); };
-  // No serve button (Ben, 2026-12-08): the serve is implied by the first tap of the rally. Where it goes says the rest:
-  // OUT / NET / POST = serve error, COURT on the receiving side = ace, a receiver's contact = serve in play.
+  // Serve (Ben, 2026-12-08): tap the server to start the rally (no menu); the receiving side then pulses. Where the
+  // serve goes says the rest: OUT / NET / POST = serve error, COURT on the receiving side = ace, a receiver = in play.
   const serveC = (): Contact => (st.serving === 'us' ? { team: 'us', num: st.on[0], hit: 'serve' } : { team: 'them', hit: 'serve' });
   const commit = (p: Pick<TrackPoint, 'end' | 'win'> & Partial<TrackPoint>, rally?: Contact[]) => {
     const sc = { ...st.score }; sc[p.win]++;
@@ -85,19 +85,21 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
   };
   const add = (c: Contact) => { setLive([...(live ?? [serveC()]), perfect ? { ...c, perfect: true } : c]); setMenu(null); setPerfect(false); };
   const dead = (at: Place, x: number, y: number) => {
-    if (!live) return commit({ end: 'serr', at, win: otherTeam(st.serving) }, []); // the serve went out or into the net
+    if (!live || onlyServe) return commit({ end: 'serr', at, win: otherTeam(st.serving) }, []); // the serve went out or into the net
     const last = live[live.length - 1];
     if (!last) return setMenu({ key: `hand:${at}`, x, y });
     commit({ end: 'dead', at, win: otherTeam(last.team) });
   };
   const undo = () => {
     if (menu || mode) { setMenu(null); setMode(null); return; }
-    if (live) { setLive(live.length > 2 ? live.slice(0, -1) : null); return; } // back to the serve
+    if (live) { setLive(live.length > 1 ? live.slice(0, -1) : null); return; }
     if (set.events.length) update(s => { s.events.pop(); });
   };
 
   const free = !menu && !mode, inPlay = !!live, serveUs = !live && st.serving === 'us', serveThem = !live && st.serving === 'them';
-  const firstAfterTheirServe = serveThem || (!!live && live.length === 1 && live[0].team === 'them' && live[0].hit === 'serve');
+  const onlyServe = !!live && live.length === 1 && live[0].hit === 'serve';
+  const firstAfterTheirServe = onlyServe && live![0].team === 'them';
+  const receiving = onlyServe ? otherTeam(live![0].team) : null; // the side that pulses right after the serve
 
   // ---------- option menus (built at render so toggles like PERFECT redraw)
   function opts(mn: Menu): Opt[] {
@@ -202,14 +204,16 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
       return;
     }
     if (k === 'sub') { if (!live && !linked) setMode({ k: 'sub' }); return; }
-    if (k === 'sfault' && !live) return commit({ end: 'serr', at: 'other', win: otherTeam(st.serving) }, []);
+    if (k === 'sfault' && (!live || onlyServe)) return commit({ end: 'serr', at: 'other', win: otherTeam(st.serving) }, []);
     if (!inPlay) {
-      // Serve: the receiving side's players / hit buttons, its COURT (ace), or OUT / NET / POST (serve error).
-      if (k === 'pl' && serveThem) return setMenu({ key, x: POS[i][0], y: POS[i][1] });
-      if (k === 'opp' && serveUs) { /* falls through to the opponent buttons below */ }
-      else if (k === 'land' && arg === otherTeam(st.serving)) return setMode({ k: 'place', side: arg as Team, ace: true });
-      else if (k === 'net' || k === 'post' || k === 'oob') return commit({ end: 'serr', at: key, win: otherTeam(st.serving) }, []);
-      else return;
+      if ((k === 'srv' && serveUs) || (k === 'osrv' && serveThem)) { setLive([serveC()]); setFlash(k); }
+      return;
+    }
+    if (onlyServe) {
+      // Right after the serve: the receivers, COURT on their side (ace), or OUT / NET / POST (serve error).
+      if (k === 'land' && arg === receiving) return setMode({ k: 'place', side: arg as Team, ace: true });
+      if (k === 'net') return commit({ end: 'serr', at: key, win: otherTeam(st.serving) }, []);
+      if ((k === 'pl' && receiving !== 'us') || (k === 'opp' && receiving !== 'them') || k === 'land') return;
     }
     if (k === 'pl') return setMenu({ key, x: POS[i][0], y: POS[i][1] });
     if (k === 'opp') {
@@ -224,8 +228,8 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
   // ---------- drawing
   // Flip sides turns the court view 180° (our team on the left); the data never changes. Labels stay upright.
   const bench = m.roster.filter(n => !st.on.includes(n));
-  const serving = !live;
-  const hotDead = free;
+  const serving = onlyServe;
+  const hotDead = free && inPlay;
   const pulse = '';
   const at = (x: number, y: number) => `translate(${x} ${y})${flip ? ' rotate(180)' : ''}`;
   const sx = (x: number) => (flip ? 1420 - x : x); // screen-space items that sit under our half
@@ -249,8 +253,10 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
     : mode?.k === 'sub' ? (mode.idx == null ? 'Substitution: tap the bench player coming IN' : `#${bench[mode.idx]} coming in: tap the player going OUT`)
     : menu ? 'Choose an option, or tap anywhere else to cancel'
     : ret ? 'How did it come back over? SPIKE, TIP or FREE (or our player). Ended on their side? OUT, NET or COURT'
-    : serveUs ? `#${st.on[0]} serving: tap where it went: their hit, COURT (ace), OUT, NET, or SERVE FAULT`
-    : serveThem ? 'Opponent serving: tap our receiver, COURT (ace), OUT or NET'
+    : serveUs ? `#${st.on[0]} to serve: tap the server when the ball is served`
+    : serveThem ? 'Opponent to serve: tap OPP SERVE when the ball is served'
+    : onlyServe && receiving === 'them' ? 'Served: their RECEIVED or TOUCH, COURT (ace), OUT or NET'
+    : onlyServe ? 'Served: our receiver, COURT (ace), OUT or NET'
     : 'Ball in play: tap a player, an opponent hit, COURT, the net, a post, or OUT';
 
   const subPick = mode?.k === 'sub' && mode.idx != null;
@@ -283,29 +289,31 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
             {OOB.map((o, i) => <Btn key={`o${i}`} x={o.x} y={o.y} r={25} label="OUT" k={`oob:${i}`} hot={hotDead} cls={`oob${pulse}`} />)}
             {POSTS.map((p, i) => <Btn key={`p${i}`} x={p.x} y={p.y} r={26} label="POST" k={`post:${i}`} hot={hotDead} cls={`post${pulse}`} size={14} />)}
             {NETS.map((n, i) => <Btn key={`n${i}`} x={n.x} y={n.y} r={26} label="NET" k={`net:${i}`} hot={hotDead} cls={`net${pulse}`} />)}
-            {OPP.map(o => <Btn key={o.h} x={o.x} y={o.y} r={o.r} label={o.h.toUpperCase()} k={`opp:${o.h}`} hot={free && (inPlay || serveUs)}
-              cls={o.h === 'touch' ? 'opp otouch' : 'opp'} size={o.h === 'received' ? 18 : 17} />)}
+            {OPP.map(o => <Btn key={o.h} x={o.x} y={o.y} r={o.r} label={o.h.toUpperCase()} k={`opp:${o.h}`} hot={free && inPlay && receiving !== 'us'}
+              cls={`${o.h === 'touch' ? 'opp otouch' : 'opp'}${receiving === 'them' ? ' pulse' : ''}`} size={o.h === 'received' ? 18 : 17} />)}
             {ret && free && RET.map(o => <Btn key={o.h} x={o.x} y={o.y} r={44} label={o.h === 'free' ? 'FREE\nball' : o.h.toUpperCase()} k={`ret:${o.h}`} hot
               cls={`ret ret-${o.h} pulse`} size={o.h === 'free' ? 16 : 17} />)}
-            {(['them', 'us'] as Team[]).map(t => <Btn key={t} x={LANDBTN[t].x} y={LANDBTN[t].y} r={40} label={serving && t !== st.serving ? 'COURT\nace' : 'COURT\nball in'} k={`land:${t}`}
-              hot={free && (inPlay || t !== st.serving)} cls="land" size={16} ink="#4a2a0c" />)}
+            {(['them', 'us'] as Team[]).map(t => <Btn key={t} x={LANDBTN[t].x} y={LANDBTN[t].y} r={40} label={serving && t === receiving ? 'COURT\nace' : 'COURT\nball in'} k={`land:${t}`}
+              hot={free && inPlay && (!onlyServe || t === receiving)} cls={`land${serving && t === receiving ? ' pulse' : ''}`} size={16} ink="#4a2a0c" />)}
             {serveThem && (
               <g transform={at(OPPSERVE[0], OPPSERVE[1])}>
-                <g className="b oppsrv"><circle r={38} /><Txt size={16}>{'OPP\nSERVE'}</Txt></g>
+                <g data-k="osrv" className={`b oppsrv ${free ? 'hot pulse' : ''} ${flash === 'osrv' ? 'flash' : ''}`} onClick={free ? ev => { ev.stopPropagation(); tap('osrv'); } : undefined}>
+                  <circle r={38} /><Txt size={16}>{'OPP\nSERVE'}</Txt>
+                </g>
               </g>
             )}
-            {serving && free && (st.serving === 'us'
+            {(!live || onlyServe) && free && (st.serving === 'us'
               ? <Rect court x={1300} y={335} w={104} h={52} label={'SERVE\nFAULT'} k="sfault" fill="#7a1f24" size={15} />
               : <Rect court x={120} y={505} w={100} h={52} label={'SERVE\nFAULT'} k="sfault" fill="#7a1f24" size={15} />)}
             {st.on.map((n, p) => {
               const srvr = p === 0 && serveUs, [x, y] = srvr ? SERVE : POS[p];
               const pickable = subPick || mode?.k === 'who' || blockCands.includes(p);
-              const hot = pickable || ((inPlay || serveThem) && free);
+              const hot = pickable || (srvr && free) || (inPlay && free && receiving !== 'them');
               const ring = (mode?.k === 'who' && mode.near === p) || (mode?.k === 'block' && [mode.pos, ...mode.with].includes(p));
               return (
                 <g key={`pl${p}`} transform={at(x, y)}>
-                  <g data-k={`pl:${p}`} className={`pl ${hot ? 'hot pulse' : ''} ${pickable ? 'pick' : ''} ${ring ? 'ring' : ''}`}
-                    onClick={hot ? ev => { ev.stopPropagation(); tap(`pl:${p}`); } : undefined}>
+                  <g data-k={srvr && !subPick ? 'srv' : `pl:${p}`} className={`pl ${hot ? 'hot pulse' : ''} ${pickable ? 'pick' : ''} ${ring ? 'ring' : ''}`}
+                    onClick={hot ? ev => { ev.stopPropagation(); tap(srvr && !subPick ? 'srv' : `pl:${p}`); } : undefined}>
                     <circle r={34} /><Txt size={32}>{n}</Txt>
                   </g>
                   <text x={30} y={-30} fontSize={15} fill={srvr ? '#fff' : '#14213a'}>{ROMAN_POS[p]}</text>
