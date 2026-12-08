@@ -132,6 +132,53 @@ Nothing here is on `main` or in the live database yet.
 7. PDF: draw the sheet with jsPDF like `src/export/sheetPdf.ts` (the prototype rasterised
    the page with html2canvas; vector drawing is sharper and smaller).
 
+## Action tracker `/vb/track` (Ben, 2026-12-07/08)
+
+A companion to the scorebook for a touch screen or iPad (mouse works): records how each rally was played,
+for OUR team by jersey number and the opponent by kind of hit only. All data is for post-game analysis by
+the coaches. Saved on the device after every tap (`src/volleyball/trackStorage.ts`), works offline like `/vb/live`.
+Prototype: claude.ai artifact "Volleyball Action Tracker".
+
+- Code: `src/volleyball/track.ts` (model, replay, kill/block/ace/pass-grade rules, log text),
+  `src/volleyball/trackStats.ts` (box score and team stats), `src/volleyball/trackSample.ts` (labeled sample),
+  `src/components/vb/TrackCourt.tsx` (the court), `src/components/vb/TrackCharts.tsx` (charts),
+  `src/pages/VbTrackPage.tsx`, styles `src/components/vb/vbtrack.css`. Tests: `tests/track.test.ts`.
+- Court (Ben's sketch): full court, OUR team on the right; players in positions I-VI (Roman numerals); 3 NET
+  buttons, 2 POSTs (always out), 12 OUT buttons; opponent BUMP / SET / ATTACK / TOUCH / BHE; a COURT button
+  (ball landed in, untouched) on each side; bench and SUB under our half (grayed out once linked to the scorebook).
+- Lineup per set = serving order I-VI as on the lineup card (the scorebook's order); a team receiving first
+  starts with card I in position II. Each point stores the serving team, our six on the court and the rotation.
+- Flows: serve (Successful / Unsuccessful, then ACE / IN PLAY); unsuccessful serve: every OUT/NET/POST pulses,
+  plus OTHER FAULT; opponent ACE: place the X where it landed, then tap who should have taken it (the nearest is
+  ringed) or TEAM; players: BUMP, SET, ATTACK (SPIKE / TIP), BLOCK (front row only: then the neighbouring front-row
+  player(s) pulse, ALONE / DONE; triple blocks only around III), TOUCH, BHE (HELD lift/carry/throw, DOUBLE contact);
+  setup option "Grade perfect passes" adds a green PERFECT toggle on serve receive.
+- Rules (agreed with Ben): last team to touch loses a dead ball. Kill = attack that wins the point untouched or
+  after the other team only TOUCHED it. Block point: same with a block (solo or assisted). Attack error = attack
+  that ends the rally against the attacker, or is blocked for a point. Ace: ACE pressed, or the receiver's first
+  contact was an uncontrolled TOUCH and the rally was lost before the ball came back, or a BHE on that first
+  contact; the reception error goes to that receiver (one per ace; TEAM when it fell between two). Dig = first
+  contact after the other team's attack (not a block) that keeps the ball in play. Assist = the contact just
+  before a teammate's kill. Free ball = a bump or set the other team plays next (derived, no button).
+  Pass grades: 0 reception error, 1 no attack came from it, good (2+) led to a set and an attack, 3 = good and
+  PERFECT; the 0-3 rating counts only matches with PERFECT grading on; good-pass % counts every match.
+- Charts: box score (Att K E Pct | A | SA SE | R RE Good Rtg | D | BS BA | BHE), sideout & rotations
+  (sideout %, point-scoring %, first-ball kill %, transition kills, free balls, good-pass %, W-L by rotation),
+  serve misses, untouched landings, attacks. Sample at `/vb/track/sample`.
+- Flip sides (Ben, 2026-12-08): turns the court view 180° (our team on the left); the data never changes; each new
+  set starts flipped from the last (teams change ends).
+- Link (Ben, 2026-12-08): `/vb/live` → 📡 Tracker → Make a link code (six letters, `VbLive.linkCode`); the tracker
+  types it (Link to the scorebook). PeerJS (`peerjs`, free cloud pairing server; WebRTC data channel), code in
+  `src/components/vb/useLink.ts`; messages and `linkState` / `applyHostState` in `src/volleyball/link.ts`.
+  The scorebook sends names, roster, our lineups, our six in court positions I-VI, server, rotation and the
+  official score; the tracker takes its sets from it, uses the scorebook's six/server (kept fixed during a rally
+  being recorded), grays out SUB and End set, and shows "Here" vs "Scorebook" scores. The tracker sends its data
+  (`trackRecord`) after every change; the scorebook keeps it in `match.track` and saves it with the match.
+  For local tests, `localStorage['vb-link-server']` can point PeerJS at another server (e.g. a local `peer` server).
+- Saved with the match: `record.track` (`TrackRecord`), checked by `scorebook.vb_track_ok` / `vb_track_event_ok` in
+  `supabase/volleyball_setup.sql` (applied live 2026-12-08). The match page and the coach page show the tracker's
+  box score and charts (`src/components/vb/TrackSection.tsx`); the sample team's first two matches carry sample data.
+
 ## Decided (Ben, 2026-12-04)
 
 - Comments are saved to the website; the scorer uses player numbers, never names, in them.

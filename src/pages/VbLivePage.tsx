@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import '../components/vb/vbapp.css';
 import { VbSheet } from '../components/vb/VbSheet.tsx';
@@ -8,6 +8,8 @@ import { useFullscreen } from '../components/useFullscreen.ts';
 import { supabase } from '../data/client.ts';
 import { listTeams, saveVbMatch, type TeamRecord } from '../data/editor.ts';
 import { vbPageUrl } from '../data/vb.ts';
+import { linkCode, linkState } from '../volleyball/link.ts';
+import { useHostLink } from '../components/vb/useLink.ts';
 import { vbScoresheetPdf, vbSheetFileName } from '../export/vbSheetPdf.ts';
 import {
   LEAGUE_RULES, PENALTIES, ROMAN, SIDES, cap, checkSub, nextDelay, subText, deciding, firstTurnForPosition, isJersey, matchOverAfter, matchRecord, nextFirstServe, onCourt,
@@ -95,6 +97,7 @@ export function VbLivePage() {
             {fs.on ? '⤡ Exit full screen' : '⤢ Full screen'}
           </button>
         )}
+        <Link to="/vb/track" className="rounded-lg border border-white/40 px-3 py-1.5 text-sm font-semibold">Action tracker</Link>
         <Link to="/scorekeeper" className="rounded-lg border border-white/40 px-3 py-1.5 text-sm font-semibold">Scorekeeper</Link>
       </header>
       {id ? <MatchView key={id} id={id} /> : <ListView />}
@@ -258,6 +261,13 @@ function MatchView({ id }: { id: string }) {
   const [modal, setModal] = useState<Modal>(null);
   const [err, setErr] = useState('');
   const [note, setNote] = useState('');
+  // Action tracker link (Ben, 2026-12-08): the tracker gets lineups, subs, server and score; its rallies come back here.
+  const [linkOpen, setLinkOpen] = useState(false);
+  const linkSt = useMemo(() => (v ? linkState(v) : null), [v]);
+  const link = useHostLink(v?.linkCode ?? null, linkSt, d => setV(prev => {
+    if (!prev) return prev;
+    const n = structuredClone(prev); n.match.track = d; saveMatch(n); return n;
+  }));
   if (!v) return <main className="mx-auto max-w-xl p-6"><p>That match isn't on this laptop. <Link to="/vb/live" className="underline">All matches</Link></p></main>;
 
   const update = (f: (x: VbLive) => void) => setV(prev => {
@@ -303,7 +313,33 @@ function MatchView({ id }: { id: string }) {
         })}
       </div>
       <span className="flex-1" />
+      <button type="button" className="sec" style={{ padding: '6px 12px', minHeight: 0 }} onClick={() => setLinkOpen(o => !o)}>
+        📡 Tracker{v.linkCode ? (link.status === 'connected' ? ' · linked' : link.status === 'error' ? ' · problem' : ' · waiting') : ''}
+      </button>
       <button type="button" className="sec" style={{ padding: '6px 12px', minHeight: 0 }} onClick={() => update(x => { x.match.swap = !x.match.swap; })}>⇄ Swap sides</button>
+      {linkOpen && (
+        <div className="card" style={{ flexBasis: '100%', margin: '6px 0 0' }}>
+          <h3 style={{ margin: 0 }}>Action tracker link</h3>
+          {v.linkCode ? (
+            <>
+              <p className="lede" style={{ margin: '6px 0' }}>On the tracker (iPad or touch screen), open <b>bball-scorebook.github.io/vb/track</b>, tap <b>Link to the scorebook</b> and type this code:</p>
+              <p style={{ font: '900 44px/1 Archivo, sans-serif', letterSpacing: '.12em', margin: '6px 0' }}>{v.linkCode}</p>
+              <p className="note" style={{ margin: '6px 0' }}>
+                {link.status === 'connected' ? `Linked. ${link.pts != null ? `${link.pts} tracked rallies received; ` : ''}they are saved with this match when you save it to the website.`
+                  : link.status === 'error' ? link.error
+                  : link.status === 'waiting' ? 'Waiting for the tracker to join…' : 'Opening the link (needs internet)…'}
+                {m.track ? ` This match has ${m.track.sets.reduce((a, x) => a + x.events.filter(e => e.t === 'pt').length, 0)} tracked rallies.` : ''}
+              </p>
+              <button type="button" className="sec" onClick={() => update(x => { x.linkCode = undefined; })}>Stop linking</button>
+            </>
+          ) : (
+            <>
+              <p className="lede" style={{ margin: '6px 0' }}>The action tracker records kills, digs, passing and where the ball went. Linked, it takes its lineups, subs, server and score from this scorebook, and its rallies are saved with this match. Both devices need internet (Wi-Fi or a phone hotspot) to pair.</p>
+              <button type="button" className="pri" onClick={() => update(x => { x.linkCode = linkCode(); })}>Make a link code</button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 

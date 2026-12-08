@@ -108,3 +108,31 @@ test('a scored match record (matchRecord) passes the database check', async () =
     await insert(d, EDITOR, seasonId, matchRecord(m, { start: '6:00 PM', end: '7:10 PM', scorer: 'B. Scorer', site: 'Norup gym' }));
   }
 });
+
+test('action tracker data rides in the record: jersey numbers and fixed words only', async () => {
+  const { SAMPLE_VB_TEAM } = await import('../src/volleyball/sample.ts');
+  const { matchRecord } = await import('../src/volleyball/match.ts');
+  const d = await db();
+  const seasonId = await setup(d);
+  const m = SAMPLE_VB_TEAM.seasons[0].matches[0].match;
+  assert.ok(m.track && m.track.sets.length);
+  await insert(d, EDITOR, seasonId, matchRecord(m, {}));
+  type Rec = ReturnType<typeof matchRecord> & { track: Record<string, unknown> & { sets: Record<string, unknown>[] } };
+  const pt = (r: Rec) => (r.track.sets[0].events as unknown as Record<string, unknown>[]).find(e => e.t === 'pt' && (e.rally as unknown[]).length > 1)! as Record<string, unknown> & { rally: Record<string, unknown>[] };
+  const bad: ((r: Rec) => void)[] = [
+    r => { r.track.ours = 'Sample Owls'; },
+    r => { pt(r).rally[1].num = 'Maya'; },
+    r => { pt(r).rally[0].name = 'Maya'; },
+    r => { pt(r).note = 'great dig by Maya'; },
+    r => { (pt(r).on as string[])[0] = 'Maya'; },
+    r => { pt(r).at = 'out near Maya'; },
+    r => { pt(r).re = 'Maya'; },
+    r => { pt(r).rally[1].hit = 'pancake'; },
+    r => { (r.track.sets[0].lineup as string[])[0] = 'Maya'; },
+  ];
+  for (const change of bad) {
+    const r = structuredClone(matchRecord(m, {})) as Rec;
+    change(r);
+    await assert.rejects(insert(d, EDITOR, seasonId, r), /vb_matches_record_check/);
+  }
+});

@@ -206,7 +206,7 @@ function Dashboard({ liveId }: { liveId?: string }) {
               {season && team.sport === 'volleyball' ? (
                 <>
                   <Link to="/vb/live" className="mt-4 inline-block w-full rounded-lg bg-accent py-3 text-center text-lg font-semibold text-white sm:w-auto sm:px-6">Score a match (volleyball live)</Link>
-                  <p className="mt-2 text-sm text-zinc-600">Matches are scored on the laptop, then saved here from the end-of-match screen.</p>
+                  <p className="mt-2 text-sm text-zinc-600">Matches are scored on the laptop, then saved here from the end-of-match screen. Kills, digs, passing and the rest: the <Link to="/vb/track" className="text-accent underline">action tracker</Link> (touch screen or iPad).</p>
                   <h3 className="mt-5 text-sm font-semibold uppercase tracking-wide text-zinc-500">{season.label}: {season.vb.length} {season.vb.length === 1 ? 'match' : 'matches'}</h3>
                   <ul className="mt-2 divide-y divide-zinc-100">
                     {[...season.vb].reverse().map(g => (

@@ -21,6 +21,8 @@ export interface VbLive {
   practice?: boolean;
   match: Match;
   submittedId?: string;
+  /** Code for linking the action tracker (PeerJS), laptop only. */
+  linkCode?: string;
   /** Serve-order check for the current service turn (`set:term`), laptop only. */
   serveCheck?: { key: string; status: 'ok' | 'other'; actual?: string };
 }
