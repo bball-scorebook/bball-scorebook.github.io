@@ -10,11 +10,13 @@ export interface LinkState {
   matchId: string; ours: string; opp: string; date: string; roster: string[];
   sets: LinkSet[];
   /** The set in play: our six in court positions I-VI, the serving team, the rotation (serving-order spot in I), the score. */
-  cur: { set: number; on: string[]; serving: Team; rot: number; score: Record<Team, number> } | null;
+  cur: { set: number; on: string[]; serving: Team; rot: number; score: Record<Team, number>; hist?: Spot[] } | null;
   /** This set's points with no rally (penalty points, out-of-turn serves), so the tracker can add them itself. */
   book: BookPoint[];
   done: boolean;
 }
+/** Our six, the server and the rotation before one rally. `cur.hist[k]` = before the set's rally k (k points played). */
+export interface Spot { on: string[]; serving: Team; rot: number }
 export interface BookPoint { i: number; kind: 'pen' | 'rot'; win: Team; srv: Team; on: string[]; rot: number; sc: Record<Team, number> }
 export type HostMsg = LinkState | { k: 'got'; pts: number };
 export type TrackerMsg = { k: 'track'; v: 1; data: TrackRecord } | { k: 'hello' };
@@ -29,7 +31,10 @@ export function linkState(v: { id: string; date: string; roster: string[]; match
   const six = (oc: string[], ridx: number, serving: Team) => { const base = serving === 'us' ? ridx : (ridx + 5) % 6; return { on: [0, 1, 2, 3, 4, 5].map(k => oc[(base + k) % 6]), rot: base }; };
   if (s && s.started && s.first && !s.done) {
     const d = playSet(m, i), serving = t(d.serving);
-    cur = { set: i, ...six(onCourt(d, us), d.ridx[us], serving), serving, score: { us: d.score[us], them: d.score[them] } };
+    // Before every rally of the set too, so a tracker that is behind still shows who served the rally it has yet to
+    // record (Ben, 2026-12-08: a missed serve tapped on the scorebook first must not move the tracker on).
+    const hist = d.rallies.map(r => { const sv = t(r.srv); return { ...six(r.on[us], r.rot[us], sv), serving: sv }; });
+    cur = { set: i, ...six(onCourt(d, us), d.ridx[us], serving), serving, score: { us: d.score[us], them: d.score[them] }, hist };
     d.rallies.forEach((r, ri) => {
       if (r.kind !== 'pen' && r.kind !== 'rot') return;
       const win = t(r.w), sc = { us: r.sb[us], them: r.sb[them] };
@@ -38,6 +43,16 @@ export function linkState(v: { id: string; date: string; roster: string[]; match
     });
   }
   return { k: 'state', v: 1, matchId: v.id, ours: m.names[us], opp: m.names[them], date: v.date, roster: [...v.roster], sets, cur, book, done: m.done };
+}
+
+/**
+ * Who the tracker shows on court and serving: the scorebook's six, server and rotation at the tracker's OWN point count
+ * in the set, so it can catch up rally by rally when the scorebook is ahead. The scorebook's current state when the
+ * tracker has caught up (or is ahead), or when the scorebook sent no history.
+ */
+export function linkSpot(cur: NonNullable<LinkState['cur']>, score: Record<Team, number>): Spot {
+  const h = cur.hist?.[score.us + score.them];
+  return h ?? { on: cur.on, serving: cur.serving, rot: cur.rot };
 }
 
 /** Six letters and digits that are easy to read aloud (no 0/O, 1/I). */
@@ -74,7 +89,8 @@ export function applyHostState(t: TrackMatch, s: LinkState): TrackMatch | null {
 /**
  * Adds the scorebook's no-rally points (penalty points, out-of-turn serves) to the tracker's current set, so the two
  * scores stay aligned without extra taps (Ben, 2026-12-08). A tracker point already recorded for the same score and
- * winner (e.g. SERVE FAULT for an out-of-turn serve) is matched instead of doubled. Returns null when nothing changed.
+ * winner (e.g. SERVE FAULT for an out-of-turn serve) is matched instead of doubled. A point waits until the tracker has
+ * recorded the rallies before it. Returns null when nothing changed.
  */
 export function applyBookPoints(t: TrackMatch, s: LinkState): TrackMatch | null {
   if (!s.cur || !s.book?.length || !t.sets[s.cur.set]) return null;
@@ -83,6 +99,7 @@ export function applyBookPoints(t: TrackMatch, s: LinkState): TrackMatch | null 
   for (const b of s.book) {
     const pts = set.events.filter((e): e is TrackPoint => e.t === 'pt');
     if (pts.some(p => p.bk === b.i)) continue;
+    if (pts.length < b.i) break; // the tracker hasn't recorded the rallies before it yet: keep the points in order
     const same = pts.find(p => p.bk == null && p.win === b.win && p.sc.us === b.sc.us && p.sc.them === b.sc.them && (p.end === 'serr' || p.end === 'ref'));
     if (same) { same.bk = b.i; changed = true; continue; }
     const sc = { ...replaySet(set).score }; sc[b.win]++;

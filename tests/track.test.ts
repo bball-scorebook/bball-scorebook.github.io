@@ -154,3 +154,24 @@ test('link: the scorebook’s penalty and out-of-turn points are added once, or 
   const pts = u.sets[0].events.filter(e => e.t === 'pt') as TrackPoint[];
   assert.deepEqual(pts.map(p => [p.end, p.bk]), [['dead', undefined], ['ref', 1], ['serr', 2]]);
 });
+
+test('link: a tracker behind the scorebook sees who served the rally it has yet to record; book points wait their turn', async () => {
+  const { linkState, linkSpot, applyHostState, applyBookPoints } = await import('../src/volleyball/link.ts');
+  const { LEAGUE_RULES } = await import('../src/volleyball/match.ts');
+  const L = ['1', '2', '3', '4', '5', '6'];
+  // We serve first and miss (serve error), then they serve and get a penalty point against them.
+  const m = { our: 'home' as const, names: { home: 'Norup', away: 'Berkley' }, rules: LEAGUE_RULES, done: false,
+    sets: [{ lineup: { home: L, away: ['11', '12', '13', '14', '15', '16'] }, first: 'home' as 'home' | 'away', notes: [], started: true, done: false,
+      events: [{ t: 'rally', winner: 'away', kind: 'serr' }, { t: 'pen', team: 'away', code: 'R', player: '12' }] as never[] }] };
+  const s = linkState({ id: 'x', date: '2026-12-08', roster: L, match: m });
+  assert.deepEqual([s.cur?.serving, s.cur?.score, s.cur?.hist?.length], ['us', { us: 1, them: 1 }, 2]);
+  assert.deepEqual(linkSpot(s.cur!, { us: 0, them: 0 }), { on: L, serving: 'us', rot: 0 }); // #1 still serving here
+  assert.equal(linkSpot(s.cur!, { us: 0, them: 1 }).serving, 'them');
+  assert.equal(linkSpot(s.cur!, { us: 1, them: 1 }).serving, 'us'); // caught up: the scorebook's current state
+  let t = applyHostState({ id: 't', created: 0, date: '', ours: '', opp: '', roster: [], gradePerfect: false, sets: [], link: 'ABCDEF' }, s)!;
+  assert.equal(applyBookPoints(t, s), null); // the penalty waits for the missed serve
+  t.sets[0].events.push(pt('us', [], 'serr', 'them', { sc: { us: 0, them: 1 }, at: 'net:1' }));
+  t = applyBookPoints(t, s)!;
+  const pts = t.sets[0].events.filter(e => e.t === 'pt') as TrackPoint[];
+  assert.deepEqual(pts.map(p => [p.end, p.at ?? p.ref, p.sc.us, p.sc.them]), [['serr', 'net:1', 0, 1], ['ref', 'penalty', 1, 1]]);
+});
