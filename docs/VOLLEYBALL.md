@@ -163,6 +163,9 @@ Prototype: claude.ai artifact "Volleyball Action Tracker".
 - Fewer taps (Ben, 2026-12-08): one tap on the court places the landing X and records it (no confirm; Undo fixes it;
   the X fades out); the player menu shows the suggested action (1st contact of our possession BUMP, 2nd SET, 3rd
   ATTACK; a block isn't a hit) bigger and always in the middle of the fan.
+- Practice (Ben, 2026-12-08): `/vb/live` "Practice match (sample teams, tracker code ready)" makes two full teams, all three
+  lineup cards, set 1 under way, and a link code, with the 📡 panel open. The tracker's Link card lists scorebook
+  matches with a code on the same device (one-tap link, e.g. two windows on one laptop).
 - REF button (Ben, 2026-12-08; top-left corner, always available): who committed the fault (OUR TEAM / OPPONENT),
   then OVERLAP / FOUR HITS / BACK ROW / OTHER; the point goes to the other team (rally kept if one was in play).
   Overlap by the receiving team = ace for the server + team reception error; by the serving team = team serve
