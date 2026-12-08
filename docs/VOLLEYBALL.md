@@ -148,8 +148,9 @@ Prototype: claude.ai artifact "Volleyball Action Tracker".
   (ball landed in, untouched) on each side; bench and SUB under our half (grayed out once linked to the scorebook).
 - Lineup per set = serving order I-VI as on the lineup card (the scorebook's order); a team receiving first
   starts with card I in position II. Each point stores the serving team, our six on the court and the rotation.
-- Flows: serve (Successful / Unsuccessful, then ACE / IN PLAY); unsuccessful serve: every OUT/NET/POST pulses,
-  plus OTHER FAULT; opponent ACE: place the X where it landed, then tap who should have taken it (the nearest is
+- Flows: no serve button (Ben, 2026-12-08): the first tap of a rally says where the serve went: OUT/NET/POST =
+  serve error, SERVE FAULT button (foot fault etc.), COURT on the receiving side = ace (place the X), a receiver's
+  contact = in play (first contact after a serve offers no ATTACK/BLOCK); opponent ACE: place the X where it landed, then tap who should have taken it (the nearest is
   ringed) or TEAM; players: BUMP, SET, ATTACK (SPIKE / TIP), BLOCK (front row only: then the neighbouring front-row
   player(s) pulse, ALONE / DONE; triple blocks only around III), TOUCH, BHE (HELD lift/carry/throw, DOUBLE contact);
   setup option "Grade perfect passes" adds a green PERFECT toggle on serve receive.
@@ -165,8 +166,9 @@ Prototype: claude.ai artifact "Volleyball Action Tracker".
 - Charts: box score (Att K E Pct | A | SA SE | R RE Good Rtg | D | BS BA | BHE), sideout & rotations
   (sideout %, point-scoring %, first-ball kill %, transition kills, free balls, good-pass %, W-L by rotation),
   serve misses, untouched landings, attacks. Sample at `/vb/track/sample`.
-- Flip sides (Ben, 2026-12-08): turns the court view 180° (our team on the left); the data never changes; each new
-  set starts flipped from the last (teams change ends).
+- Flip sides (Ben, 2026-12-08): turns the court view 180° (our team on the left); the data never changes. Our team
+  is on the right by default (Ben); a new set keeps the last set's choice. The opponent's name (from the scorebook
+  once linked, or setup) is written on their half.
 - Link (Ben, 2026-12-08): `/vb/live` → 📡 Tracker → Make a link code (six letters, `VbLive.linkCode`); the tracker
   types it (Link to the scorebook). PeerJS (`peerjs`, free cloud pairing server; WebRTC data channel), code in
   `src/components/vb/useLink.ts`; messages and `linkState` / `applyHostState` in `src/volleyball/link.ts`.

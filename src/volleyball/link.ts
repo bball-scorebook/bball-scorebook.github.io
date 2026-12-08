@@ -39,7 +39,7 @@ export function linkCode(rand: () => number = Math.random): string {
 /**
  * Brings a tracked match up to date with the scorebook: team names and date (once), roster, and one tracker set per
  * started scorebook set with the scorebook's lineup and first server. Sets that already have rallies keep their own
- * lineup. Returns null when nothing changed. Teams change ends each set, so a new set starts flipped from the last.
+ * lineup. Returns null when nothing changed. A new set keeps the last set's Flip sides (our team on the right by default).
  */
 export function applyHostState(t: TrackMatch, s: LinkState): TrackMatch | null {
   const n: TrackMatch = structuredClone(t);
@@ -52,7 +52,7 @@ export function applyHostState(t: TrackMatch, s: LinkState): TrackMatch | null {
     if (!mine) {
       if (i !== n.sets.length) return;
       const prev = n.sets[i - 1];
-      n.sets.push({ lineup: [...h.lineup], first: h.first, events: [], done: h.done, ...(prev && !prev.flip ? { flip: true } : {}) });
+      n.sets.push({ lineup: [...h.lineup], first: h.first, events: [], done: h.done, ...(prev?.flip ? { flip: true } : {}) });
     } else {
       if (!mine.events.length) { mine.lineup = [...h.lineup]; mine.first = h.first; }
       mine.done = h.done;

@@ -79,7 +79,7 @@ export function TrackCharts({ matches, sample }: { matches: Tracked[]; sample?: 
     const L = pts.filter(p => p.land);
     const fl = f([['all', 'Both courts'], ['us', 'Our court (we let it drop)'], ['them', 'Their court (our winners)']], 'all');
     const F = fl === 'all' ? L : L.filter(p => p.land!.side === fl);
-    const by = (p: TrackPoint) => { const r = p.rally, c = r[r.length - 1]; return p.end === 'ace' ? `opponent ace${p.re ? (p.re === 'team' ? ' (team)' : ` on #${p.re}`) : ''}` : c ? `after ${contactText(c)}` : 'unknown'; };
+    const by = (p: TrackPoint) => { const r = p.rally, c = r[r.length - 1]; return p.end === 'ace' ? (p.srv === 'us' ? `our ace (#${p.on[0]})` : `opponent ace${p.re ? (p.re === 'team' ? ' (team)' : ` on #${p.re}`) : ''}`) : c ? `after ${contactText(c)}` : 'unknown'; };
     figure = <Court>{F.map((p, i) => { const q = xy(p.land!.side, p.land!.fromNet, p.land!.fromTop); return <X key={i} x={q.x} y={q.y} c={p.land!.side === 'us' ? '#d61f26' : '#0b3d91'} />; })}</Court>;
     side = F.length ? <>{(['us', 'them'] as Team[]).map(t => {
       const A = F.filter(p => p.land!.side === t);

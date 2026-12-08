@@ -112,5 +112,5 @@ test('link: the scorebook state gives our six by court position, server and rota
   m.sets[0].done = true;
   m.sets.push({ lineup: { home: ['11', '12', '13', '14', '15', '16'], away: L }, first: 'away', events: [], notes: [], started: true, done: false });
   const t2 = applyHostState(t1, linkState(v))!;
-  assert.deepEqual([t2.sets.length, t2.sets[0].done, t2.sets[1].first, t2.sets[1].flip], [2, true, 'us', true]);
+  assert.deepEqual([t2.sets.length, t2.sets[0].done, t2.sets[1].first, t2.sets[1].flip], [2, true, 'us', undefined]);
 });

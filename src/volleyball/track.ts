@@ -81,7 +81,7 @@ export interface TrackSet {
   first: Team;
   events: TrackEvent[];
   done: boolean;
-  /** View only: our team drawn on the left (Flip sides). Teams change ends each set, so a new set starts flipped from the last. */
+  /** View only: our team drawn on the left (Flip sides). Off by default (Ben); a new set keeps the last set's choice. */
   flip?: boolean;
 }
 export interface TrackMatch {

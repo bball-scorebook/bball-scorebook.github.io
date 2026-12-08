@@ -279,7 +279,7 @@ function TrackView({ id }: { id: string }) {
       const x: TrackMatch = structuredClone(m);
       if (x.sets.length) x.sets[x.sets.length - 1].done = true;
       const last = x.sets[x.sets.length - 1];
-      x.sets.push({ lineup: six, first, events: [], done: false, ...(last && !last.flip ? { flip: true } : {}) });
+      x.sets.push({ lineup: six, first, events: [], done: false, ...(last?.flip ? { flip: true } : {}) });
       x.roster = roster;
       rememberTrackTeam({ name: x.ours, roster });
       change(x); setLineup(false); setEndAsk(false);

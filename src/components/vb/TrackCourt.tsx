@@ -24,7 +24,6 @@ interface Menu { key: string; x: number; y: number; sub?: string }
 type Mode =
   | { k: 'sub'; idx?: number }
   | { k: 'place'; side: Team; ace?: boolean; x?: number; y?: number }
-  | { k: 'miss' }
   | { k: 'who'; land: Landing; near: number }
   | { k: 'block'; pos: number; with: number[] };
 
@@ -69,38 +68,34 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
 
   const update = (fn: (s: typeof set) => void) => { const c: TrackMatch = structuredClone(m); fn(c.sets[c.sets.length - 1]); onChange(c); };
   const reset = () => { setLive(null); setMenu(null); setMode(null); setPerfect(false); };
+  // No serve button (Ben, 2026-12-08): the serve is implied by the first tap of the rally. Where it goes says the rest:
+  // OUT / NET / POST = serve error, COURT on the receiving side = ace, a receiver's contact = serve in play.
+  const serveC = (): Contact => (st.serving === 'us' ? { team: 'us', num: st.on[0], hit: 'serve' } : { team: 'them', hit: 'serve' });
   const commit = (p: Pick<TrackPoint, 'end' | 'win'> & Partial<TrackPoint>, rally?: Contact[]) => {
     const sc = { ...st.score }; sc[p.win]++;
-    const pt: TrackPoint = { t: 'pt', srv: st.serving, on: [...st.on], rot: st.rot, rally: rally ?? live ?? [], sc, ...p };
+    const pt: TrackPoint = { t: 'pt', srv: st.serving, on: [...st.on], rot: st.rot, rally: rally ?? live ?? [serveC()], sc, ...p };
     update(s => { s.events.push(pt); });
     reset();
   };
-  const add = (c: Contact) => { setLive([...(live ?? []), perfect ? { ...c, perfect: true } : c]); setMenu(null); setPerfect(false); };
+  const add = (c: Contact) => { setLive([...(live ?? [serveC()]), perfect ? { ...c, perfect: true } : c]); setMenu(null); setPerfect(false); };
   const dead = (at: Place, x: number, y: number) => {
-    const last = live?.[live.length - 1];
+    if (!live) return commit({ end: 'serr', at, win: otherTeam(st.serving) }, []); // the serve went out or into the net
+    const last = live[live.length - 1];
     if (!last) return setMenu({ key: `hand:${at}`, x, y });
     commit({ end: 'dead', at, win: otherTeam(last.team) });
   };
   const undo = () => {
     if (menu || mode) { setMenu(null); setMode(null); return; }
-    if (live) { setLive(live.length > 1 ? live.slice(0, -1) : null); return; }
+    if (live) { setLive(live.length > 2 ? live.slice(0, -1) : null); return; } // back to the serve
     if (set.events.length) update(s => { s.events.pop(); });
   };
 
   const free = !menu && !mode, inPlay = !!live, serveUs = !live && st.serving === 'us', serveThem = !live && st.serving === 'them';
-  const firstAfterTheirServe = !!live && live.length === 1 && live[0].team === 'them' && live[0].hit === 'serve';
+  const firstAfterTheirServe = serveThem || (!!live && live.length === 1 && live[0].team === 'them' && live[0].hit === 'serve');
 
   // ---------- option menus (built at render so toggles like PERFECT redraw)
   function opts(mn: Menu): Opt[] {
     const [key, arg] = mn.key.split(':'), i = +arg, go = (sub: string) => () => setMenu({ ...mn, sub });
-    if (key === 'srv' || key === 'osrv') {
-      const us = key === 'srv', who: Team = us ? 'us' : 'them';
-      if (!mn.sub) return [{ l: 'Success-\nful', k: 'good', f: go('ok') }, { l: 'Unsuccess-\nful', k: 'bad', f: () => { setMenu(null); setMode({ k: 'miss' }); } }];
-      return [
-        { l: 'ACE', k: 'good', f: () => (us ? commit({ end: 'ace', win: 'us' }, [{ team: 'us', num: st.on[0], hit: 'serve' }]) : (setMenu(null), setMode({ k: 'place', side: 'us', ace: true }))) },
-        { l: 'IN PLAY', f: () => { setLive([who === 'us' ? { team: 'us', num: st.on[0], hit: 'serve' } : { team: 'them', hit: 'serve' }]); setMenu(null); } },
-      ];
-    }
     if (key === 'pl') {
       const n = st.on[i];
       if (mn.sub === 'atk') return [{ l: 'SPIKE', k: 'atk', f: () => add({ team: 'us', num: n, hit: 'attack', how: 'spike' }) }, { l: 'TIP', k: 'atk', f: () => add({ team: 'us', num: n, hit: 'attack', how: 'tip' }) }];
@@ -109,8 +104,8 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
         ...(m.gradePerfect && firstAfterTheirServe ? [{ l: 'PERFECT\npass', k: (perfect ? 'perfOn' : 'perf') as Kind, f: () => setPerfect(v => !v) }] : []),
         { l: 'BUMP', f: () => add({ team: 'us', num: n, hit: 'bump' }) },
         { l: 'SET', f: () => add({ team: 'us', num: n, hit: 'set' }) },
-        { l: 'ATTACK', k: 'atk', f: go('atk') },
-        ...(isFront(i) ? [{ l: 'BLOCK', k: 'blk' as Kind, f: () => { setMenu(null); setMode({ k: 'block', pos: i, with: [] }); } }] : []),
+        ...(firstAfterTheirServe ? [] : [{ l: 'ATTACK', k: 'atk' as Kind, f: go('atk') }]),
+        ...(isFront(i) && !firstAfterTheirServe ? [{ l: 'BLOCK', k: 'blk' as Kind, f: () => { setMenu(null); setMode({ k: 'block', pos: i, with: [] }); } }] : []),
         { l: 'TOUCH', k: 'touch', f: () => add({ team: 'us', num: n, hit: 'touch' }) },
         { l: 'BHE', k: 'bhe', f: go('bhe') },
       ];
@@ -154,12 +149,6 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
       else if (k === 'sub') setMode(null);
       return;
     }
-    if (mode?.k === 'miss') {
-      if (k === 'oob' || k === 'net' || k === 'post') commit({ end: 'serr', at: key, win: otherTeam(st.serving) }, []);
-      else if (k === 'other') commit({ end: 'serr', at: 'other', win: otherTeam(st.serving) }, []);
-      else if (k === 'cancel') setMode(null);
-      return;
-    }
     if (mode?.k === 'place') {
       if (k === 'land' && e && svg.current) {
         const pt = svg.current.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
@@ -168,10 +157,11 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
         setMode({ ...mode, x: Math.max(L.x0, Math.min(L.x1, p.x)), y: Math.max(150, Math.min(690, p.y)) });
       } else if (k === 'landok' && mode.x != null && mode.y != null) {
         const land: Landing = { side: mode.side, fromNet: +(Math.abs(mode.x - NX) / 60).toFixed(1), fromTop: +((mode.y - 150) / 60).toFixed(1) };
-        if (mode.ace) {
+        if (mode.ace && mode.side === 'us') {
           const d = POS.map(([x, y]) => Math.hypot(x - mode.x!, y - mode.y!));
           setMode({ k: 'who', land, near: d.indexOf(Math.min(...d)) });
-        } else commit({ end: 'land', land, win: otherTeam(mode.side) });
+        } else if (mode.ace) commit({ end: 'ace', land, win: 'us' }, [serveC()]);
+        else commit({ end: 'land', land, win: otherTeam(mode.side) });
       } else if (k === 'cancel') setMode(null);
       return;
     }
@@ -192,9 +182,15 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
       return;
     }
     if (k === 'sub') { if (!live && !linked) setMode({ k: 'sub' }); return; }
-    if (k === 'srv' && serveUs) return setMenu({ key, x: SERVE[0], y: SERVE[1] });
-    if (k === 'osrv' && serveThem) return setMenu({ key, x: OPPSERVE[0], y: OPPSERVE[1] });
-    if (!inPlay) return;
+    if (k === 'sfault' && !live) return commit({ end: 'serr', at: 'other', win: otherTeam(st.serving) }, []);
+    if (!inPlay) {
+      // Serve: the receiving side's players / hit buttons, its COURT (ace), or OUT / NET / POST (serve error).
+      if (k === 'pl' && serveThem) return setMenu({ key, x: POS[i][0], y: POS[i][1] });
+      if (k === 'opp' && serveUs) { /* falls through to the opponent buttons below */ }
+      else if (k === 'land' && arg === otherTeam(st.serving)) return setMode({ k: 'place', side: arg as Team, ace: true });
+      else if (k === 'net' || k === 'post' || k === 'oob') return commit({ end: 'serr', at: key, win: otherTeam(st.serving) }, []);
+      else return;
+    }
     if (k === 'pl') return setMenu({ key, x: POS[i][0], y: POS[i][1] });
     if (k === 'opp') {
       const o = OPP.find(b => b.h === arg)!;
@@ -209,8 +205,9 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
   // ---------- drawing
   // Flip sides turns the court view 180° (our team on the left); the data never changes. Labels stay upright.
   const bench = m.roster.filter(n => !st.on.includes(n));
-  const hotDead = (inPlay && free) || mode?.k === 'miss';
-  const pulse = mode?.k === 'miss' ? ' pulse' : '';
+  const serving = !live;
+  const hotDead = free;
+  const pulse = '';
   const at = (x: number, y: number) => `translate(${x} ${y})${flip ? ' rotate(180)' : ''}`;
   const sx = (x: number) => (flip ? 1420 - x : x); // screen-space items that sit under our half
   const Btn = ({ x, y, r, label, k, hot, cls, size = 15, ink = '#fff' }: { x: number; y: number; r: number; label: string; k: string; hot: boolean; cls: string; size?: number; ink?: string }) => (
@@ -227,14 +224,13 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
   );
   const turn = flip ? 'rotate(180 710 420)' : undefined;
 
-  const status = mode?.k === 'miss' ? 'Serve error: tap where it went (OUT, NET or POST), or OTHER FAULT'
-    : mode?.k === 'place' ? (mode.x == null ? 'Tap where the ball landed' : 'Tap the X again to confirm, or tap elsewhere to move it')
+  const status = mode?.k === 'place' ? (mode.x == null ? 'Tap where the ball landed' : 'Tap the X again to confirm, or tap elsewhere to move it')
     : mode?.k === 'who' ? 'Opponent ace: tap who should have taken it (nearest is ringed), or TEAM if it was between two'
     : mode?.k === 'block' ? (mode.with.length ? 'Triple block? Tap the third blocker, or DONE' : 'Blocked with? Tap the teammate, or ALONE')
     : mode?.k === 'sub' ? (mode.idx == null ? 'Substitution: tap the bench player coming IN' : `#${bench[mode.idx]} coming in: tap the player going OUT`)
     : menu ? 'Choose an option, or tap anywhere else to cancel'
-    : serveUs ? `#${st.on[0]} serving: tap the server`
-    : serveThem ? 'Opponent serving: tap OPP SERVE'
+    : serveUs ? `#${st.on[0]} serving: tap where it went: their hit, COURT (ace), OUT, NET, or SERVE FAULT`
+    : serveThem ? 'Opponent serving: tap our receiver, COURT (ace), OUT or NET'
     : 'Ball in play: tap a player, an opponent hit, COURT, the net, a post, or OUT';
 
   const subPick = mode?.k === 'sub' && mode.idx != null;
@@ -242,7 +238,8 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
     ? [1, 2, 3].filter(q => ![mode.pos, ...mode.with].includes(q) && [mode.pos, ...mode.with].some(x => blockNeighbours(x).includes(q))) : [];
   const undoBtn = <button type="button" onClick={undo} disabled={!menu && !mode && !live && !set.events.length}>Undo</button>;
   const flipBtn = <button type="button" onClick={() => update(s => { s.flip = !s.flip; })} title="Show our team on the other side of the net">⇄ Flip sides</button>;
-  const strip = live?.length ? `Rally: ${live.length > 6 ? '… › ' : ''}${live.slice(-6).map(contactText).join(' › ')}` : 'Rally: waiting for the serve';
+  const oppLabel = (m.opp || 'Opponent').toUpperCase();
+  const strip = live?.length ? `Rally: ${live.length > 6 ? '… › ' : ''}${live.slice(-6).map(contactText).join(' › ')}` : `Rally: ${st.serving === 'us' ? `#${st.on[0]}` : 'opponent'} to serve`;
   const lastPt = [...set.events].reverse().find((e): e is TrackPoint => e.t === 'pt');
   const stripX = flip ? 1380 : 40, stripStyle = flip ? { textAnchor: 'end' as const } : { textAnchor: 'start' as const };
 
@@ -261,33 +258,35 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
             <rect x="170" y="150" width="1080" height="540" fill="var(--court)" stroke="#fff" strokeWidth="5" />
             <line x1="530" y1="150" x2="530" y2="690" stroke="#fff" strokeWidth="4" />
             <line x1="890" y1="150" x2="890" y2="690" stroke="#fff" strokeWidth="4" />
-            <g transform={at(360, 500)}><Txt size={44} fill="#7a4a1c">{'OPPONENT'}</Txt></g>
+            <g transform={at(360, 500)}><Txt size={Math.min(44, Math.floor(520 / (0.62 * Math.max(4, oppLabel.length))))} fill="#7a4a1c">{oppLabel}</Txt></g>
             <rect x="699" y="118" width="22" height="604" fill="url(#trk-hatch)" stroke="#fff" strokeWidth="2" />
             {OOB.map((o, i) => <Btn key={`o${i}`} x={o.x} y={o.y} r={25} label="OUT" k={`oob:${i}`} hot={hotDead} cls={`oob${pulse}`} />)}
             {POSTS.map((p, i) => <Btn key={`p${i}`} x={p.x} y={p.y} r={26} label="POST" k={`post:${i}`} hot={hotDead} cls={`post${pulse}`} size={14} />)}
             {NETS.map((n, i) => <Btn key={`n${i}`} x={n.x} y={n.y} r={26} label="NET" k={`net:${i}`} hot={hotDead} cls={`net${pulse}`} />)}
-            {OPP.map(o => <Btn key={o.h} x={o.x} y={o.y} r={o.h === 'attack' ? 44 : 38} label={o.h.toUpperCase()} k={`opp:${o.h}`} hot={inPlay && free}
+            {OPP.map(o => <Btn key={o.h} x={o.x} y={o.y} r={o.h === 'attack' ? 44 : 38} label={o.h.toUpperCase()} k={`opp:${o.h}`} hot={free && (inPlay || (serveUs && o.h !== 'attack'))}
               cls={o.h === 'touch' ? 'opp otouch' : o.h === 'bhe' ? 'opp obhe' : 'opp'} size={o.h === 'attack' ? 16 : 17} />)}
-            {(['them', 'us'] as Team[]).map(t => <Btn key={t} x={LANDBTN[t].x} y={LANDBTN[t].y} r={40} label={'COURT\nball in'} k={`land:${t}`} hot={inPlay && free} cls="land" size={16} ink="#4a2a0c" />)}
+            {(['them', 'us'] as Team[]).map(t => <Btn key={t} x={LANDBTN[t].x} y={LANDBTN[t].y} r={40} label={serving && t !== st.serving ? 'COURT\nace' : 'COURT\nball in'} k={`land:${t}`}
+              hot={free && (inPlay || t !== st.serving)} cls="land" size={16} ink="#4a2a0c" />)}
             {serveThem && (
               <g transform={at(OPPSERVE[0], OPPSERVE[1])}>
-                <g data-k="osrv" className={`b oppsrv ${free ? 'hot pulse' : ''}`} onClick={free ? ev => { ev.stopPropagation(); tap('osrv'); } : undefined}>
-                  <circle r={38} /><Txt size={16}>{'OPP\nSERVE'}</Txt>
-                </g>
+                <g className="b oppsrv"><circle r={38} /><Txt size={16}>{'OPP\nSERVE'}</Txt></g>
               </g>
             )}
+            {serving && free && (st.serving === 'us'
+              ? <Rect court x={1300} y={335} w={104} h={52} label={'SERVE\nFAULT'} k="sfault" fill="#7a1f24" size={15} />
+              : <Rect court x={120} y={505} w={100} h={52} label={'SERVE\nFAULT'} k="sfault" fill="#7a1f24" size={15} />)}
             {st.on.map((n, p) => {
-              const serving = p === 0 && serveUs, [x, y] = serving ? SERVE : POS[p];
+              const srvr = p === 0 && serveUs, [x, y] = srvr ? SERVE : POS[p];
               const pickable = subPick || mode?.k === 'who' || blockCands.includes(p);
-              const hot = pickable || (inPlay && free) || (serving && free);
+              const hot = pickable || ((inPlay || serveThem) && free);
               const ring = (mode?.k === 'who' && mode.near === p) || (mode?.k === 'block' && [mode.pos, ...mode.with].includes(p));
               return (
                 <g key={`pl${p}`} transform={at(x, y)}>
-                  <g data-k={serving && !subPick ? 'srv' : `pl:${p}`} className={`pl ${hot ? 'hot pulse' : ''} ${pickable ? 'pick' : ''} ${ring ? 'ring' : ''}`}
-                    onClick={hot ? ev => { ev.stopPropagation(); tap(serving && !subPick ? 'srv' : `pl:${p}`); } : undefined}>
+                  <g data-k={`pl:${p}`} className={`pl ${hot ? 'hot pulse' : ''} ${pickable ? 'pick' : ''} ${ring ? 'ring' : ''}`}
+                    onClick={hot ? ev => { ev.stopPropagation(); tap(`pl:${p}`); } : undefined}>
                     <circle r={34} /><Txt size={32}>{n}</Txt>
                   </g>
-                  <text x={30} y={-30} fontSize={15} fill={serving ? '#fff' : '#14213a'}>{ROMAN_POS[p]}</text>
+                  <text x={30} y={-30} fontSize={15} fill={srvr ? '#fff' : '#14213a'}>{ROMAN_POS[p]}</text>
                 </g>
               );
             })}
@@ -315,9 +314,7 @@ export function TrackCourt({ m, onChange, ext, toolbar }: {
               </g>
             );
           })}
-          {mode?.k === 'miss'
-            ? <><Rect x={sx(150)} y={880} w={170} h={60} label="OTHER FAULT" k="other" fill="#7a1f24" /><Rect x={sx(345)} y={880} w={170} h={60} label="CANCEL" k="cancel" /></>
-            : <text x={stripX} y={878} fontSize={19} fill="#fff" style={stripStyle}>{strip}</text>}
+          <text x={stripX} y={878} fontSize={19} fill="#fff" style={stripStyle}>{strip}</text>
           {!mode && lastPt && !live && <text x={stripX} y={930} fontSize={15} fill="var(--mute2)" style={stripStyle}>{`Last: ${pointText(lastPt)}`}</text>}
           {mode?.k === 'who' && <><Rect x={sx(1100)} y={790} w={130} h={56} label="TEAM" k="team" fill="#7a1f24" /><Rect x={sx(1270)} y={790} w={150} h={56} label="CANCEL" k="cancel" /></>}
           {menu && (
