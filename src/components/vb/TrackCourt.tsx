@@ -40,7 +40,7 @@ function Txt({ x = 0, y = 0, size, fill = '#fff', children, start }: { x?: numbe
  * COURT (ball landed in). Each finished rally is saved as one point (see track.ts).
  */
 export function TrackCourt({ m, onChange, linked, toolbar }: { m: TrackMatch; onChange: (m: TrackMatch) => void; linked?: boolean; toolbar: (undo: ReactNode, status: string) => ReactNode }) {
-  const set = m.sets[m.sets.length - 1], st = replaySet(set);
+  const set = m.sets[m.sets.length - 1], st = replaySet(set), flip = !!set.flip;
   const [live, setLive] = useState<Contact[] | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [mode, setMode] = useState<Mode | null>(null);
@@ -126,7 +126,7 @@ export function TrackCourt({ m, onChange, linked, toolbar }: { m: TrackMatch; on
     const step = n <= 2 ? 0.95 : 0.68, R = n <= 3 ? 116 : 160;
     return Array.from({ length: n }, (_, j) => {
       const a = base + (j - (n - 1) / 2) * step;
-      return [Math.max(56, Math.min(1364, mn.x + Math.cos(a) * R)), Math.max(56, Math.min(904, mn.y + Math.sin(a) * R))];
+      return [Math.max(56, Math.min(1364, mn.x + Math.cos(a) * R)), Math.max(flip ? -64 : 56, Math.min(flip ? 784 : 904, mn.y + Math.sin(a) * R))];
     });
   }
 
@@ -149,7 +149,8 @@ export function TrackCourt({ m, onChange, linked, toolbar }: { m: TrackMatch; on
     if (mode?.k === 'place') {
       if (k === 'land' && e && svg.current) {
         const pt = svg.current.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
-        const p = pt.matrixTransform(svg.current.getScreenCTM()!.inverse()), L = LANDBTN[mode.side];
+        const q = pt.matrixTransform(svg.current.getScreenCTM()!.inverse()), L = LANDBTN[mode.side];
+        const p = flip ? { x: 1420 - q.x, y: 840 - q.y } : q;
         setMode({ ...mode, x: Math.max(L.x0, Math.min(L.x1, p.x)), y: Math.max(150, Math.min(690, p.y)) });
       } else if (k === 'landok' && mode.x != null && mode.y != null) {
         const land: Landing = { side: mode.side, fromNet: +(Math.abs(mode.x - NX) / 60).toFixed(1), fromTop: +((mode.y - 150) / 60).toFixed(1) };
@@ -192,21 +193,25 @@ export function TrackCourt({ m, onChange, linked, toolbar }: { m: TrackMatch; on
   };
 
   // ---------- drawing
+  // Flip sides turns the court view 180° (our team on the left); the data never changes. Labels stay upright.
   const bench = m.roster.filter(n => !st.on.includes(n));
   const hotDead = (inPlay && free) || mode?.k === 'miss';
   const pulse = mode?.k === 'miss' ? ' pulse' : '';
+  const at = (x: number, y: number) => `translate(${x} ${y})${flip ? ' rotate(180)' : ''}`;
+  const sx = (x: number) => (flip ? 1420 - x : x); // screen-space items that sit under our half
   const Btn = ({ x, y, r, label, k, hot, cls, size = 15, ink = '#fff' }: { x: number; y: number; r: number; label: string; k: string; hot: boolean; cls: string; size?: number; ink?: string }) => (
-    <g transform={`translate(${x} ${y})`}>
+    <g transform={at(x, y)}>
       <g data-k={k} className={`b ${cls} ${hot ? 'hot' : 'off'} ${flash === k ? 'flash' : ''}`} onClick={hot ? ev => { ev.stopPropagation(); tap(k, ev); } : undefined}>
         <circle r={r} /><Txt size={size} fill={ink}>{label}</Txt>
       </g>
     </g>
   );
-  const Rect = ({ x, y, w, h, label, k, fill = '#22476f', ink = '#fff', size = 21 }: { x: number; y: number; w: number; h: number; label: string; k: string; fill?: string; ink?: string; size?: number }) => (
-    <g transform={`translate(${x} ${y})`} data-k={k} className="hot" onClick={ev => { ev.stopPropagation(); tap(k); }}>
+  const Rect = ({ x, y, w, h, label, k, fill = '#22476f', ink = '#fff', size = 21, court }: { x: number; y: number; w: number; h: number; label: string; k: string; fill?: string; ink?: string; size?: number; court?: boolean }) => (
+    <g transform={court ? at(x, y) : `translate(${x} ${y})`} data-k={k} className="hot" onClick={ev => { ev.stopPropagation(); tap(k); }}>
       <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={12} fill={fill} stroke="#fff" strokeWidth={2.5} /><Txt size={size} fill={ink}>{label}</Txt>
     </g>
   );
+  const turn = flip ? 'rotate(180 710 420)' : undefined;
 
   const status = mode?.k === 'miss' ? 'Serve error: tap where it went (OUT, NET or POST), or OTHER FAULT'
     : mode?.k === 'place' ? (mode.x == null ? 'Tap where the ball landed' : 'Tap the X again to confirm, or tap elsewhere to move it')
@@ -222,12 +227,14 @@ export function TrackCourt({ m, onChange, linked, toolbar }: { m: TrackMatch; on
   const blockCands = mode?.k === 'block'
     ? [1, 2, 3].filter(q => ![mode.pos, ...mode.with].includes(q) && [mode.pos, ...mode.with].some(x => blockNeighbours(x).includes(q))) : [];
   const undoBtn = <button type="button" onClick={undo} disabled={!menu && !mode && !live && !set.events.length}>Undo</button>;
+  const flipBtn = <button type="button" onClick={() => update(s => { s.flip = !s.flip; })} title="Show our team on the other side of the net">⇄ Flip sides</button>;
   const strip = live?.length ? `Rally: ${live.length > 6 ? '… › ' : ''}${live.slice(-6).map(contactText).join(' › ')}` : 'Rally: waiting for the serve';
   const lastPt = [...set.events].reverse().find((e): e is TrackPoint => e.t === 'pt');
+  const stripX = flip ? 1380 : 40, stripStyle = flip ? { textAnchor: 'end' as const } : { textAnchor: 'start' as const };
 
   return (
     <div className="trk">
-      {toolbar(undoBtn, status)}
+      {toolbar(<>{flipBtn}{undoBtn}</>, status)}
       <div className="trk-court">
         <svg ref={svg} viewBox="0 0 1420 960" preserveAspectRatio="xMidYMid meet" role="application" aria-label="Volleyball court" onClick={() => { if (menu) setMenu(null); }}>
           <defs>
@@ -236,49 +243,58 @@ export function TrackCourt({ m, onChange, linked, toolbar }: { m: TrackMatch; on
             </pattern>
           </defs>
           <rect width="1420" height="960" fill="var(--zone)" />
-          <rect x="170" y="150" width="1080" height="540" fill="var(--court)" stroke="#fff" strokeWidth="5" />
-          <line x1="530" y1="150" x2="530" y2="690" stroke="#fff" strokeWidth="4" />
-          <line x1="890" y1="150" x2="890" y2="690" stroke="#fff" strokeWidth="4" />
-          <Txt x={360} y={500} size={44} fill="#7a4a1c">{'OPPONENT'}</Txt>
-          <rect x="699" y="118" width="22" height="604" fill="url(#trk-hatch)" stroke="#fff" strokeWidth="2" />
-          {OOB.map((o, i) => <Btn key={`o${i}`} x={o.x} y={o.y} r={25} label="OUT" k={`oob:${i}`} hot={hotDead} cls={`oob${pulse}`} />)}
-          {POSTS.map((p, i) => <Btn key={`p${i}`} x={p.x} y={p.y} r={26} label="POST" k={`post:${i}`} hot={hotDead} cls={`post${pulse}`} size={14} />)}
-          {NETS.map((n, i) => <Btn key={`n${i}`} x={n.x} y={n.y} r={26} label="NET" k={`net:${i}`} hot={hotDead} cls={`net${pulse}`} />)}
-          {OPP.map(o => <Btn key={o.h} x={o.x} y={o.y} r={o.h === 'attack' ? 44 : 38} label={o.h.toUpperCase()} k={`opp:${o.h}`} hot={inPlay && free}
-            cls={o.h === 'touch' ? 'opp otouch' : o.h === 'bhe' ? 'opp obhe' : 'opp'} size={o.h === 'attack' ? 16 : 17} />)}
-          {(['them', 'us'] as Team[]).map(t => <Btn key={t} x={LANDBTN[t].x} y={LANDBTN[t].y} r={40} label={'COURT\nball in'} k={`land:${t}`} hot={inPlay && free} cls="land" size={16} ink="#4a2a0c" />)}
-          {serveThem && (
-            <g transform={`translate(${OPPSERVE[0]} ${OPPSERVE[1]})`}>
-              <g data-k="osrv" className={`b oppsrv ${free ? 'hot pulse' : ''}`} onClick={free ? ev => { ev.stopPropagation(); tap('osrv'); } : undefined}>
-                <circle r={38} /><Txt size={16}>{'OPP\nSERVE'}</Txt>
-              </g>
-            </g>
-          )}
-          {st.on.map((n, p) => {
-            const serving = p === 0 && serveUs, [x, y] = serving ? SERVE : POS[p];
-            const pickable = subPick || mode?.k === 'who' || blockCands.includes(p);
-            const hot = pickable || (inPlay && free) || (serving && free);
-            const ring = (mode?.k === 'who' && mode.near === p) || (mode?.k === 'block' && [mode.pos, ...mode.with].includes(p));
-            return (
-              <g key={`pl${p}`} transform={`translate(${x} ${y})`}>
-                <g data-k={serving && !subPick ? 'srv' : `pl:${p}`} className={`pl ${hot ? 'hot pulse' : ''} ${pickable ? 'pick' : ''} ${ring ? 'ring' : ''}`}
-                  onClick={hot ? ev => { ev.stopPropagation(); tap(serving && !subPick ? 'srv' : `pl:${p}`); } : undefined}>
-                  <circle r={34} /><Txt size={32}>{n}</Txt>
+          <g transform={turn}>
+            <rect x="170" y="150" width="1080" height="540" fill="var(--court)" stroke="#fff" strokeWidth="5" />
+            <line x1="530" y1="150" x2="530" y2="690" stroke="#fff" strokeWidth="4" />
+            <line x1="890" y1="150" x2="890" y2="690" stroke="#fff" strokeWidth="4" />
+            <g transform={at(360, 500)}><Txt size={44} fill="#7a4a1c">{'OPPONENT'}</Txt></g>
+            <rect x="699" y="118" width="22" height="604" fill="url(#trk-hatch)" stroke="#fff" strokeWidth="2" />
+            {OOB.map((o, i) => <Btn key={`o${i}`} x={o.x} y={o.y} r={25} label="OUT" k={`oob:${i}`} hot={hotDead} cls={`oob${pulse}`} />)}
+            {POSTS.map((p, i) => <Btn key={`p${i}`} x={p.x} y={p.y} r={26} label="POST" k={`post:${i}`} hot={hotDead} cls={`post${pulse}`} size={14} />)}
+            {NETS.map((n, i) => <Btn key={`n${i}`} x={n.x} y={n.y} r={26} label="NET" k={`net:${i}`} hot={hotDead} cls={`net${pulse}`} />)}
+            {OPP.map(o => <Btn key={o.h} x={o.x} y={o.y} r={o.h === 'attack' ? 44 : 38} label={o.h.toUpperCase()} k={`opp:${o.h}`} hot={inPlay && free}
+              cls={o.h === 'touch' ? 'opp otouch' : o.h === 'bhe' ? 'opp obhe' : 'opp'} size={o.h === 'attack' ? 16 : 17} />)}
+            {(['them', 'us'] as Team[]).map(t => <Btn key={t} x={LANDBTN[t].x} y={LANDBTN[t].y} r={40} label={'COURT\nball in'} k={`land:${t}`} hot={inPlay && free} cls="land" size={16} ink="#4a2a0c" />)}
+            {serveThem && (
+              <g transform={at(OPPSERVE[0], OPPSERVE[1])}>
+                <g data-k="osrv" className={`b oppsrv ${free ? 'hot pulse' : ''}`} onClick={free ? ev => { ev.stopPropagation(); tap('osrv'); } : undefined}>
+                  <circle r={38} /><Txt size={16}>{'OPP\nSERVE'}</Txt>
                 </g>
-                <text x={30} y={-30} fontSize={15} fill={serving ? '#fff' : '#14213a'}>{ROMAN_POS[p]}</text>
               </g>
-            );
-          })}
-          <g transform="translate(752 880)" data-k="sub" className={(!live && !linked && free) || mode?.k === 'sub' ? 'hot' : 'off'}
+            )}
+            {st.on.map((n, p) => {
+              const serving = p === 0 && serveUs, [x, y] = serving ? SERVE : POS[p];
+              const pickable = subPick || mode?.k === 'who' || blockCands.includes(p);
+              const hot = pickable || (inPlay && free) || (serving && free);
+              const ring = (mode?.k === 'who' && mode.near === p) || (mode?.k === 'block' && [mode.pos, ...mode.with].includes(p));
+              return (
+                <g key={`pl${p}`} transform={at(x, y)}>
+                  <g data-k={serving && !subPick ? 'srv' : `pl:${p}`} className={`pl ${hot ? 'hot pulse' : ''} ${pickable ? 'pick' : ''} ${ring ? 'ring' : ''}`}
+                    onClick={hot ? ev => { ev.stopPropagation(); tap(serving && !subPick ? 'srv' : `pl:${p}`); } : undefined}>
+                    <circle r={34} /><Txt size={32}>{n}</Txt>
+                  </g>
+                  <text x={30} y={-30} fontSize={15} fill={serving ? '#fff' : '#14213a'}>{ROMAN_POS[p]}</text>
+                </g>
+              );
+            })}
+            {mode?.k === 'block' && (
+              <Rect court x={POS[mode.pos][0] + 100} y={POS[mode.pos][1] + (mode.pos === 3 ? -70 : 70)} w={120} h={56} label={mode.with.length ? 'DONE' : 'ALONE'} k="alone" fill="#0f7a7a" />
+            )}
+            {mode?.k === 'who' && (() => {
+              const x = NX + mode.land.fromNet * 60, y = 150 + mode.land.fromTop * 60;
+              return <path d={`M${x - 16} ${y - 16}L${x + 16} ${y + 16}M${x + 16} ${y - 16}L${x - 16} ${y + 16}`} stroke="#d61f26" strokeWidth={8} strokeLinecap="round" />;
+            })()}
+          </g>
+          <g transform={`translate(${sx(752)} 880)`} data-k="sub" className={(!live && !linked && free) || mode?.k === 'sub' ? 'hot' : 'off'}
             onClick={ev => { ev.stopPropagation(); tap('sub'); }}>
             <rect x={-52} y={-30} width={104} height={60} rx={12} fill={mode?.k === 'sub' ? '#ffd23f' : linked ? '#55606e' : '#22476f'} stroke="#fff" strokeWidth={2.5} />
             <Txt size={mode?.k === 'sub' ? 20 : linked ? 16 : 22} fill={mode?.k === 'sub' ? '#14213a' : '#fff'}>{mode?.k === 'sub' ? 'CANCEL' : linked ? 'SUB\nlinked' : 'SUB'}</Txt>
           </g>
-          <Txt x={830} y={838} size={17} fill="var(--mute2)" start>{'BENCH'}</Txt>
+          <text x={sx(830)} y={838} fontSize={17} fill="var(--mute2)" style={flip ? { textAnchor: 'end' } : { textAnchor: 'start' }}>BENCH</text>
           {bench.map((n, i) => {
             const step = Math.min(64, (1400 - 860) / Math.max(1, bench.length)), pick = mode?.k === 'sub' && mode.idx == null, chosen = mode?.k === 'sub' && mode.idx === i;
             return (
-              <g key={`bn${n}`} transform={`translate(${860 + i * step} 884)`}>
+              <g key={`bn${n}`} transform={`translate(${sx(860 + i * step)} 884)`}>
                 <g data-k={`bn:${i}`} className={`pl bench ${pick ? 'hot pulse pick' : ''} ${chosen ? 'pick' : ''}`} onClick={pick ? ev => { ev.stopPropagation(); tap(`bn:${i}`); } : undefined}>
                   <circle r={27} /><Txt size={24}>{n}</Txt>
                 </g>
@@ -286,28 +302,27 @@ export function TrackCourt({ m, onChange, linked, toolbar }: { m: TrackMatch; on
             );
           })}
           {mode?.k === 'miss'
-            ? <><Rect x={150} y={880} w={170} h={60} label="OTHER FAULT" k="other" fill="#7a1f24" /><Rect x={345} y={880} w={170} h={60} label="CANCEL" k="cancel" /></>
-            : <Txt x={40} y={878} size={19} start>{strip}</Txt>}
-          {!mode && lastPt && !live && <Txt x={40} y={930} size={15} fill="var(--mute2)" start>{`Last: ${pointText(lastPt)}`}</Txt>}
-          {mode?.k === 'block' && (
-            <Rect x={POS[mode.pos][0] + 100} y={POS[mode.pos][1] + (mode.pos === 3 ? -70 : 70)} w={120} h={56} label={mode.with.length ? 'DONE' : 'ALONE'} k="alone" fill="#0f7a7a" />
-          )}
-          {mode?.k === 'who' && <><Rect x={1100} y={790} w={130} h={56} label="TEAM" k="team" fill="#7a1f24" /><Rect x={1270} y={790} w={150} h={56} label="CANCEL" k="cancel" /></>}
+            ? <><Rect x={sx(150)} y={880} w={170} h={60} label="OTHER FAULT" k="other" fill="#7a1f24" /><Rect x={sx(345)} y={880} w={170} h={60} label="CANCEL" k="cancel" /></>
+            : <text x={stripX} y={878} fontSize={19} fill="#fff" style={stripStyle}>{strip}</text>}
+          {!mode && lastPt && !live && <text x={stripX} y={930} fontSize={15} fill="var(--mute2)" style={stripStyle}>{`Last: ${pointText(lastPt)}`}</text>}
+          {mode?.k === 'who' && <><Rect x={sx(1100)} y={790} w={130} h={56} label="TEAM" k="team" fill="#7a1f24" /><Rect x={sx(1270)} y={790} w={150} h={56} label="CANCEL" k="cancel" /></>}
           {menu && (
             <>
               <rect width="1420" height="960" fill="#04101e" opacity=".55" onClick={ev => { ev.stopPropagation(); setMenu(null); }} />
-              <circle cx={menu.x} cy={menu.y} r={40} fill="none" stroke="var(--hot)" strokeWidth={5} />
-              {(() => {
-                const o = opts(menu), sp = spots(menu, o.length);
-                return o.map((op, j) => (
-                  <g key={op.l}>
-                    <line x1={menu.x} y1={menu.y} x2={sp[j][0]} y2={sp[j][1]} stroke="var(--hot)" strokeWidth={2} opacity=".6" />
-                    <g transform={`translate(${sp[j][0]} ${sp[j][1]})`} data-k={`opt:${op.l.replace(/\n/g, ' ')}`} className={`opt hot k-${op.k ?? 'n'}`} onClick={ev => { ev.stopPropagation(); op.f(); }}>
-                      <circle r={48} /><Txt size={op.l.includes('\n') && op.l.split('\n').length > 2 ? 14 : 17}>{op.l}</Txt>
+              <g transform={turn}>
+                <circle cx={menu.x} cy={menu.y} r={40} fill="none" stroke="var(--hot)" strokeWidth={5} />
+                {(() => {
+                  const o = opts(menu), sp = spots(menu, o.length);
+                  return o.map((op, j) => (
+                    <g key={op.l}>
+                      <line x1={menu.x} y1={menu.y} x2={sp[j][0]} y2={sp[j][1]} stroke="var(--hot)" strokeWidth={2} opacity=".6" />
+                      <g transform={at(sp[j][0], sp[j][1])} data-k={`opt:${op.l.replace(/\n/g, ' ')}`} className={`opt hot k-${op.k ?? 'n'}`} onClick={ev => { ev.stopPropagation(); op.f(); }}>
+                        <circle r={48} /><Txt size={op.l.split('\n').length > 2 ? 14 : 17}>{op.l}</Txt>
+                      </g>
                     </g>
-                  </g>
-                ));
-              })()}
+                  ));
+                })()}
+              </g>
             </>
           )}
           {mode?.k === 'place' && (() => {
@@ -315,22 +330,24 @@ export function TrackCourt({ m, onChange, linked, toolbar }: { m: TrackMatch; on
             return (
               <>
                 <rect width="1420" height="960" fill="#04101e" opacity=".7" />
-                <rect data-k="land" x={L.x0} y={150} width={L.x1 - L.x0} height={540} fill="var(--court)" stroke="#fff" strokeWidth={5} style={{ cursor: 'crosshair' }}
-                  onClick={ev => { ev.stopPropagation(); tap('land', ev); }} />
-                <Txt x={(L.x0 + L.x1) / 2} y={122} size={22} fill="var(--hot)">{mode.x == null ? (mode.ace ? 'Opponent ace: tap where it landed' : 'Tap where the ball landed') : 'Tap the X again to confirm'}</Txt>
-                {mode.x != null && mode.y != null && (
-                  <g transform={`translate(${Math.round(mode.x)} ${Math.round(mode.y)})`} data-k="landok" className="xmark hot" onClick={ev => { ev.stopPropagation(); tap('landok'); }}>
-                    <circle r={38} fill="rgba(255,255,255,.01)" />
-                    <path d="M-22-22L22 22M22-22L-22 22" stroke="#d61f26" strokeWidth={10} strokeLinecap="round" />
-                  </g>
-                )}
-                <Rect x={mode.side === 'them' ? 1130 : 290} y={880} w={150} h={60} label="CANCEL" k="cancel" />
+                <g transform={turn}>
+                  <rect data-k="land" x={L.x0} y={150} width={L.x1 - L.x0} height={540} fill="var(--court)" stroke="#fff" strokeWidth={5} style={{ cursor: 'crosshair' }}
+                    onClick={ev => { ev.stopPropagation(); tap('land', ev); }} />
+                  {mode.x != null && mode.y != null && (
+                    <g transform={at(Math.round(mode.x), Math.round(mode.y))}>
+                      <g data-k="landok" className="xmark hot" onClick={ev => { ev.stopPropagation(); tap('landok'); }}>
+                        <circle r={38} fill="rgba(255,255,255,.01)" />
+                        <path d="M-22-22L22 22M22-22L-22 22" stroke="#d61f26" strokeWidth={10} strokeLinecap="round" />
+                      </g>
+                    </g>
+                  )}
+                </g>
+                <g transform={`translate(${flip ? 1420 - (L.x0 + L.x1) / 2 : (L.x0 + L.x1) / 2} 122)`}>
+                  <Txt size={22} fill="var(--hot)">{mode.x == null ? (mode.ace ? 'Opponent ace: tap where it landed' : 'Tap where the ball landed') : 'Tap the X again to confirm'}</Txt>
+                </g>
+                <Rect x={(mode.side === 'them') !== flip ? 1130 : 290} y={880} w={150} h={60} label="CANCEL" k="cancel" />
               </>
             );
-          })()}
-          {mode?.k === 'who' && (() => {
-            const x = NX + mode.land.fromNet * 60, y = 150 + mode.land.fromTop * 60;
-            return <path d={`M${x - 16} ${y - 16}L${x + 16} ${y + 16}M${x + 16} ${y - 16}L${x - 16} ${y + 16}`} stroke="#d61f26" strokeWidth={8} strokeLinecap="round" />;
           })()}
         </svg>
       </div>

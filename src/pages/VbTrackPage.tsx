@@ -195,7 +195,8 @@ function TrackView({ id }: { id: string }) {
     return <Lineup m={m} onCancel={cur ? () => setLineup(false) : undefined} onStart={(six, first, roster) => {
       const x: TrackMatch = structuredClone(m);
       if (x.sets.length) x.sets[x.sets.length - 1].done = true;
-      x.sets.push({ lineup: six, first, events: [], done: false });
+      const last = x.sets[x.sets.length - 1];
+      x.sets.push({ lineup: six, first, events: [], done: false, ...(last && !last.flip ? { flip: true } : {}) });
       x.roster = roster;
       rememberTrackTeam({ name: x.ours, roster });
       change(x); setLineup(false); setEndAsk(false);
