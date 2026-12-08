@@ -129,9 +129,9 @@ as $$
     or
     (e->>'t' = 'pt'
       and not exists (select 1 from jsonb_object_keys(e) k
-                      where k not in ('t', 'srv', 'on', 'rot', 'rally', 'end', 'win', 'at', 'land', 'by', 'num', 'under', 'bhe', 're', 'sc'))
+                      where k not in ('t', 'srv', 'on', 'rot', 'rally', 'end', 'win', 'at', 'land', 'by', 'num', 'under', 'bhe', 're', 'sc', 'ref', 'bk'))
       and (e->>'srv') in ('us', 'them') and (e->>'win') in ('us', 'them')
-      and (e->>'end') in ('ace', 'serr', 'dead', 'land', 'net', 'bhe', 'hand')
+      and (e->>'end') in ('ace', 'serr', 'dead', 'land', 'net', 'bhe', 'hand', 'ref')
       and jsonb_typeof(e->'on') = 'array' and jsonb_array_length(e->'on') = 6
       and not exists (select 1 from jsonb_array_elements(e->'on') j where not scorebook.vb_jersey(j))
       and jsonb_typeof(e->'rot') = 'number'
@@ -143,6 +143,8 @@ as $$
       and (e->'under' is null or jsonb_typeof(e->'under') = 'boolean')
       and (e->'bhe' is null or (e->>'bhe') in ('held', 'double'))
       and (e->'re' is null or scorebook.vb_jersey(e->'re') or (e->>'re') = 'team')
+      and (e->'ref' is null or (e->>'ref') in ('overlap', 'four', 'backrow', 'other', 'penalty', 'order'))
+      and (e->'bk' is null or jsonb_typeof(e->'bk') = 'number')
       and (e->'land' is null or (
         jsonb_typeof(e->'land') = 'object'
         and not exists (select 1 from jsonb_object_keys(e->'land') k where k not in ('side', 'fromNet', 'fromTop'))

@@ -1,7 +1,7 @@
 // Messages between the scorebook laptop (/vb/live, the host) and the action tracker (/vb/track) over PeerJS
 // (Ben, 2026-12-08). Pure: no browser or network code (that is in src/components/vb/useLink.ts).
 import { onCourt, other, playSet, type Match } from './match.ts';
-import type { Team, TrackMatch, TrackRecord } from './track.ts';
+import { otherTeam, replaySet, type Team, type TrackMatch, type TrackPoint, type TrackRecord } from './track.ts';
 
 export interface LinkSet { lineup: string[]; first: Team | null; started: boolean; done: boolean }
 /** What the tracker needs from the scorebook: our lineups, who is on the court and serving, and the official score. */
@@ -11,8 +11,11 @@ export interface LinkState {
   sets: LinkSet[];
   /** The set in play: our six in court positions I-VI, the serving team, the rotation (serving-order spot in I), the score. */
   cur: { set: number; on: string[]; serving: Team; rot: number; score: Record<Team, number> } | null;
+  /** This set's points with no rally (penalty points, out-of-turn serves), so the tracker can add them itself. */
+  book: BookPoint[];
   done: boolean;
 }
+export interface BookPoint { i: number; kind: 'pen' | 'rot'; win: Team; srv: Team; on: string[]; rot: number; sc: Record<Team, number> }
 export type HostMsg = LinkState | { k: 'got'; pts: number };
 export type TrackerMsg = { k: 'track'; v: 1; data: TrackRecord } | { k: 'hello' };
 
@@ -21,13 +24,20 @@ export function linkState(v: { id: string; date: string; roster: string[]; match
   const sets = m.sets.map(s => ({ lineup: [...s.lineup[us]], first: s.first ? t(s.first) : null, started: s.started, done: s.done }));
   const i = m.sets.length - 1, s = m.sets[i];
   let cur: LinkState['cur'] = null;
+  const book: BookPoint[] = [];
+  // The scorebook keeps the NEXT server's spot; while receiving, that player still stands in position II.
+  const six = (oc: string[], ridx: number, serving: Team) => { const base = serving === 'us' ? ridx : (ridx + 5) % 6; return { on: [0, 1, 2, 3, 4, 5].map(k => oc[(base + k) % 6]), rot: base }; };
   if (s && s.started && s.first && !s.done) {
-    const d = playSet(m, i), oc = onCourt(d, us), serving = t(d.serving);
-    // The scorebook keeps the NEXT server's spot; while receiving, that player still stands in position II.
-    const base = serving === 'us' ? d.ridx[us] : (d.ridx[us] + 5) % 6;
-    cur = { set: i, on: [0, 1, 2, 3, 4, 5].map(k => oc[(base + k) % 6]), serving, rot: base, score: { us: d.score[us], them: d.score[them] } };
+    const d = playSet(m, i), serving = t(d.serving);
+    cur = { set: i, ...six(onCourt(d, us), d.ridx[us], serving), serving, score: { us: d.score[us], them: d.score[them] } };
+    d.rallies.forEach((r, ri) => {
+      if (r.kind !== 'pen' && r.kind !== 'rot') return;
+      const win = t(r.w), sc = { us: r.sb[us], them: r.sb[them] };
+      sc[win]++;
+      book.push({ i: ri, kind: r.kind, win, srv: t(r.srv), ...six(r.on[us], r.rot[us], t(r.srv)), sc });
+    });
   }
-  return { k: 'state', v: 1, matchId: v.id, ours: m.names[us], opp: m.names[them], date: v.date, roster: [...v.roster], sets, cur, done: m.done };
+  return { k: 'state', v: 1, matchId: v.id, ours: m.names[us], opp: m.names[them], date: v.date, roster: [...v.roster], sets, cur, book, done: m.done };
 }
 
 /** Six letters and digits that are easy to read aloud (no 0/O, 1/I). */
@@ -59,4 +69,25 @@ export function applyHostState(t: TrackMatch, s: LinkState): TrackMatch | null {
     }
   });
   return JSON.stringify(n) === JSON.stringify(t) ? null : n;
+}
+
+/**
+ * Adds the scorebook's no-rally points (penalty points, out-of-turn serves) to the tracker's current set, so the two
+ * scores stay aligned without extra taps (Ben, 2026-12-08). A tracker point already recorded for the same score and
+ * winner (e.g. SERVE FAULT for an out-of-turn serve) is matched instead of doubled. Returns null when nothing changed.
+ */
+export function applyBookPoints(t: TrackMatch, s: LinkState): TrackMatch | null {
+  if (!s.cur || !s.book?.length || !t.sets[s.cur.set]) return null;
+  const n: TrackMatch = structuredClone(t), set = n.sets[s.cur.set];
+  let changed = false;
+  for (const b of s.book) {
+    const pts = set.events.filter((e): e is TrackPoint => e.t === 'pt');
+    if (pts.some(p => p.bk === b.i)) continue;
+    const same = pts.find(p => p.bk == null && p.win === b.win && p.sc.us === b.sc.us && p.sc.them === b.sc.them && (p.end === 'serr' || p.end === 'ref'));
+    if (same) { same.bk = b.i; changed = true; continue; }
+    const sc = { ...replaySet(set).score }; sc[b.win]++;
+    set.events.push({ t: 'pt', srv: b.srv, on: [...b.on], rot: b.rot, rally: [], end: 'ref', ref: b.kind === 'pen' ? 'penalty' : 'order', by: otherTeam(b.win), win: b.win, sc, bk: b.i });
+    changed = true;
+  }
+  return changed ? n : null;
 }

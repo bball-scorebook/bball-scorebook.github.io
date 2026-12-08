@@ -129,6 +129,7 @@ export function TrackCharts({ matches, sample }: { matches: Tracked[]; sample?: 
         {row('First-ball kill %', pctOf(U.fbK, U.fbN), pctOf(T.fbK, T.fbN))}
         {row('Transition kills', String(U.trK), String(T.trK))}
         {row('Free balls sent', String(U.free), String(T.free))}
+        {row('Referee calls against', String(U.ref), String(T.ref))}
         {row('Good-pass %', pctOf(S.line.us.good, S.line.us.r), pctOf(S.line.them.good, S.line.them.r))}
       </tbody></table>
       <p className="mute">Sideout %: rallies won when the opponent served. Point-scoring %: rallies won on our serve. First ball: the first attack after serve receive; transition: later attacks. Good pass: a serve receive that led to a set and an attack. Rotation: which serving-order spot (I–VI on the lineup card) stood in position I.</p>

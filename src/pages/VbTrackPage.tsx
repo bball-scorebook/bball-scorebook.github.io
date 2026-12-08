@@ -7,7 +7,7 @@ import { TrackCharts } from '../components/vb/TrackCharts.tsx';
 import { usePageIcon } from '../components/usePageIcon.ts';
 import { useFullscreen } from '../components/useFullscreen.ts';
 import { ROMAN_POS, pointText, replaySet, trackRecord, type Team, type TrackMatch, type TrackPoint } from '../volleyball/track.ts';
-import { applyHostState, type LinkState } from '../volleyball/link.ts';
+import { applyBookPoints, applyHostState, type LinkState } from '../volleyball/link.ts';
 import { useTrackerLink } from '../components/vb/useLink.ts';
 import { sampleTrack } from '../volleyball/trackSample.ts';
 import { deleteTrack, listTrackTeams, listTracks, loadTrack, rememberTrackTeam, saveTrack } from '../volleyball/trackStorage.ts';
@@ -226,7 +226,7 @@ function TrackView({ id }: { id: string }) {
       const before = listTracks().find(x => x.liveId === hs.matchId && x.id !== cur.id);
       if (before) { saveTrack({ ...before, link: cur.link }); deleteTrack(cur.id); navigate(`/vb/track/${before.id}`, { replace: true }); return; }
     }
-    const next = applyHostState(cur, hs);
+    const a = applyHostState(cur, hs), b = applyBookPoints(a ?? cur, hs), next = b ?? a;
     if (next) { saveTrack(next); setM(next); }
   });
   if (!m) return <main className="mx-auto max-w-xl p-6"><p>That match isn't on this device. <Link to="/vb/track" className="underline">All tracked matches</Link></p></main>;
