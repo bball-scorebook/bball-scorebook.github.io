@@ -52,3 +52,29 @@ recorded as a team. Saved on the device after every tap (`src/tracker/storage.ts
   listed; player fields must be 1–2 digit jersey numbers). Past games never carry a tracker record. Nothing shows the
   tracker's stats on the game or coach pages yet.
 - Reserved team link: `track` (`TeamSettings` and the `teams_slug_not_track` constraint, applied live).
+
+## Coach pages: the Tracker tab (Ben, 2026-12-10)
+
+`/<team>?tab=tracker` — post-game only, never on the scoresheet PDFs, and **not on the game page** (that link goes to
+visiting coaches; this is our scouting information). "Show" picks the whole season or one tracked game.
+Code: `src/tracker/analysis.ts` (pure, tests in `tests/bbanalysis.test.ts`), `src/components/TrackerTab.tsx`.
+Games carry the record as `Game.track` (from the saved sheet's `track`, `src/data/rows.ts`).
+
+- **Possessions:** a possession lasts until the other team has the ball (an offensive rebound keeps it; a loose ball
+  after a block belongs to nobody until someone has it). Each records how it started (tip, their/our turnover,
+  defensive rebound, loose ball, after a score, held ball, period start, out of bounds), our five, points,
+  second-chance and fast-break points.
+- **Team:** points per possession (us/them), possessions, turnover %, offensive rebound % (ours ÷ ours + their
+  defensive rebounds), points off turnovers (us/them), second-chance points (after our offensive rebound), fast-break
+  points (made within 6 s of a rebound, steal or loose ball), points in the paint (made 2s tapped inside the lane).
+- **Players:** minutes (estimated: share of each period's tapped time on the floor × the period's COMSAC length),
+  +/- (final basket values after the end-of-period fixes; added/removed baskets left out), PTS, eFG%, TS%, AST, TO,
+  A/TO, STL, DEFL, BLK, CHG, held +/−, OREB, DREB, touches, seconds per touch.
+- **Lineups:** every five that played together: minutes (share of tapped time), points for–against, +/-, points per
+  possession for and against.
+- **Shot chart:** team or one player, all periods / halves (P1–P3, P4–OT) / one period, all games or one; zones
+  (paint, mid-range, corner 3 = within 14 ft of the baseline, above-the-break 3) with made–attempted and %.
+- **Their scoring (one game):** their points by jersey, matched in order with the scorebook's scoring marks of the
+  same value in the same period (item 7), and by how their possession started.
+- Sample team: games 1–9 carry invented tracker records (`src/data/sampleTrack.ts`) that match each game's player
+  lines and period scores exactly.

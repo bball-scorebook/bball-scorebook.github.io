@@ -18,15 +18,17 @@ export interface CourtOpts {
   /** The live court: shot marks, the pending shot, spots, the basket target. */
   st?: TrackState; shots?: 'period' | 'game' | 'off'; spots?: { pulse: boolean; on?: string } | null;
   mini?: boolean; dot?: Pick<Shot, 'x' | 'y' | 'made' | 'fouled'>;
+  /** A shot chart: these shots drawn on the front half only (coach pages). */
+  chart?: Pick<Shot, 'x' | 'y' | 'made' | 'fouled'>[];
 }
 
 export function courtSVG(o: CourtOpts): string {
   const r = o.rot, st = o.st, live = !!st && !o.mini, cx = 250, cy = 286, C = COURTS[o.style] ?? COURTS.gym, cid = o.mini ? 'bbcfm' : 'bbcfl';
-  const vb = r % 180 === 0 ? `${cx - 290} ${cy - 326} 580 652` : `${cx - 326} ${cy - 290} 652 580`;
+  const vb = o.chart ? '-14 -14 528 446' : r % 180 === 0 ? `${cx - 290} ${cy - 326} 580 652` : `${cx - 326} ${cy - 290} 652 580`;
   const ln = `stroke="${C.ln}" stroke-width="${C.lw}" fill="none"`, sk = `stroke="${C.ln}" stroke-width="${C.lw}"`;
   let zt = '', zb = '';
   for (let x = -40, i = 0; x <= 540; x += 20, i++) { zt += `${i ? 'L' : 'M'}${x} ${i % 2 ? 486 : 494}`; zb = `L${x} ${i % 2 ? 501 : 509}` + zb; }
-  let s = `<svg viewBox="${vb}" preserveAspectRatio="xMidYMid meet"${o.mini ? ' class="mini"' : ''} role="img" aria-label="Half court"><defs><clipPath id="${cid}"><rect x="0" y="505" width="500" height="65"/></clipPath></defs>
+  let s = `<svg viewBox="${vb}" preserveAspectRatio="xMidYMid meet"${o.mini ? ' class="mini"' : ''} role="img" aria-label="${o.chart ? 'Shot chart' : 'Half court'}"><defs><clipPath id="${cid}"><rect x="0" y="505" width="500" height="65"/></clipPath></defs>
  <g${live ? ' data-cg="1"' : ''} transform="rotate(${r} ${cx} ${cy})">
  <rect x="-40" y="-40" width="580" height="652" fill="${C.ap}"/><rect x="0" y="0" width="500" height="570" fill="${C.fl}"/>
  <path d="M52.5 0 V52.5 A197.5 197.5 0 0 0 447.5 52.5 V0 Z" fill="${C.arc}" ${sk}/>
@@ -40,6 +42,7 @@ export function courtSVG(o: CourtOpts): string {
  <circle cx="250" cy="52.5" r="9" stroke="#c2410c" stroke-width="3.5" fill="none"/>`;
   if (live && o.shots !== 'off') for (const sh of st!.shots) { if (sh.void || sh.x == null || (o.shots === 'period' && sh.per !== st!.period)) continue; s += mark(sh); }
   if (o.dot && o.dot.x != null) s += mark(o.dot);
+  if (o.chart) for (const sh of o.chart) if (sh.x != null) s += mark(sh);
   if (live) {
     const p = st!.pending;
     if (p?.kind === 'shot') s += `<g class="pend"><circle cx="${p.x}" cy="${p.y}" r="17" fill="rgba(22,163,74,.2)" stroke="#16a34a" stroke-width="3.5"/><text x="${p.x}" y="${p.y}" transform="rotate(${-r} ${p.x} ${p.y})" text-anchor="middle" dominant-baseline="central" font-family="ui-sans-serif,system-ui,sans-serif" font-weight="800" font-size="19" fill="#14532d">${p.v}</text></g>`;

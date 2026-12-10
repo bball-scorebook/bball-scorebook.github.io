@@ -4,7 +4,8 @@ import { gameFromRow, gameToRow, parsePeriods, parsePlayers, teamFromRow, type G
 import { SAMPLE_TEAMS } from '../src/data/sample.ts';
 
 test('a game survives the trip to the database and back', () => {
-  const g = SAMPLE_TEAMS[0].seasons[0].games[0];
+  // Sample games carry invented tracker data beside the sheet; a real game keeps it inside its saved sheet.
+  const { track: _track, ...g } = SAMPLE_TEAMS[0].seasons[0].games[0];
   const { id, ...rest } = g;
   const row = { id, ...gameToRow(rest, 'season-1') } as unknown as GameRow;
   assert.deepEqual(gameFromRow(row), g);
@@ -58,4 +59,11 @@ test('game page ids and links', () => {
   assert.equal(findSampleGame(id.toUpperCase())?.game.id, game.id);
   assert.equal(gamePageId({ slug: 'smith', sample: false }, { id: 'abc' }), 'abc');
   assert.equal(gamePageUrl('1234', 'https://bball-scorebook.github.io'), 'https://bball-scorebook.github.io/game/1234');
+});
+
+test("a saved sheet's tracker record comes back as the game's tracker record", () => {
+  const track = { v: 1 as const, id: 't', date: '2027-01-08', us: 'Us', them: 'X', roster: ['4'], events: [{ t: 'jump' as const, id: 1, j: '4' }] };
+  const sheet = { version: 1, usName: 'Us', themName: 'X', rosters: { us: [{ jersey: '4' }], them: [] }, marks: [], track };
+  const row = { id: 'x', ...gameToRow({ date: '2027-01-08', opponent: 'X', site: 'home', ourScore: 0, oppScore: 0, players: [] }, 's'), sheet } as unknown as GameRow;
+  assert.deepEqual(gameFromRow(row).track, track);
 });

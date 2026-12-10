@@ -71,7 +71,9 @@ const blank = (): PlayerCounts => ({ oreb: 0, dreb: 0, stl: 0, to: 0, pass: 0, f
  * Replays the events. `stops` are times (on this device's clock) when play stopped for something the tracker
  * doesn't tap, such as a time-out from the scorebook: the time after one until the next tap counts for nobody.
  */
-export function replay(g: Replay, stops: number[] = []): TrackState {
+/** What the analysis sees after each event (src/tracker/analysis.ts). */
+export interface Step { e: TEvent; before: { phase: Phase; period: number; active: string[]; handler: string | null; lastHandler: string | null }; st: TrackState }
+export function replay(g: Replay, stops: number[] = [], observe?: (s: Step) => void): TrackState {
   const st: TrackState = {
     period: 1, phase: 'pregame', handler: null, lastHandler: null, inbounding: null, pending: null, jumper: null, blocker: null, needSpot: null,
     lastPass: null, arrow: null, active: g.roster.slice(0, 5), bench: g.roster.slice(5).sort(jsort), shots: [], fts: [], opp: [], log: [],
@@ -90,6 +92,7 @@ export function replay(g: Replay, stops: number[] = []): TrackState {
   const T = st.time;
   let lastAt: number | null = null;
   for (const e of g.events) {
+    const before = observe ? { phase: st.phase, period: st.period, active: [...st.active], handler: st.handler, lastHandler: st.lastHandler } : null;
     const h0 = holder();
     if (e.at && lastAt) {
       const stop = stops.find(t => t > lastAt! && t < e.at!);
@@ -209,6 +212,7 @@ export function replay(g: Replay, stops: number[] = []): TrackState {
       st.curHold = 0;
       if (h1 != null) T.touch[h1] = (T.touch[h1] ?? 0) + 1;
     }
+    if (observe && before) observe({ e, before, st });
   }
   return st;
 }
