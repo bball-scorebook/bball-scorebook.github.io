@@ -133,6 +133,11 @@ teams of ten (`src/live/samples.ts`) for trying it out.
 
 ## Past games (copy a paper sheet)
 
+**This season's players** (Ben, 2026-12-09): the roster can load everyone who has played for a website team this
+season (pick the team and season once; it's remembered and loads by itself into an empty roster). Names come from the
+laptop's saved teams where a number matches. With home/away jerseys, only numbers worn at the same site. Take off
+anyone who didn't play with × (no question asked unless the player already has marks).
+
 `/past` (buttons: "Copy a past paper sheet" on the Scorekeeper page, "Past game" on `/live`)
 recreates an old paper scoresheet on the laptop, for games that weren't scored live:
 

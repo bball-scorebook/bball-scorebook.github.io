@@ -46,7 +46,9 @@ recorded as a team. Saved on the device after every tap (`src/tracker/storage.ts
   or keep it (the scorebook needs fixing). **The tracker never changes the scorebook.**
 - The tracker sends its whole record (`TrackRecord`: numbers only) after every change; the laptop keeps it in
   `LiveGame.track`. Undo on the laptop keeps the link and the tracker's data.
-- `Mark.at` (click time) is kept on the laptop and left out of the submitted sheet: `scorebook.sheet_has_no_names`
-  allows only the sheet's own mark keys. Saving `at` and the tracker's record to the website needs a database change
-  (Ben to approve) — not done yet.
-- Reserved team link: `track` (in `TeamSettings`; the database list in `scorebook_setup.sql` still needs it added).
+- Saved with the game (Ben's go-ahead, 2026-12-09; applied live via `execute_sql` and verified): `Mark.at` (click
+  time) and the tracker's record as the sheet's `track` part. Checked by `scorebook.sheet_has_no_names`, which now
+  allows a numeric `at` on marks and calls `scorebook.bb_track_ok` / `bb_track_event_ok` (every event key and value
+  listed; player fields must be 1–2 digit jersey numbers). Past games never carry a tracker record. Nothing shows the
+  tracker's stats on the game or coach pages yet.
+- Reserved team link: `track` (`TeamSettings` and the `teams_slug_not_track` constraint, applied live).

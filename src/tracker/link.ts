@@ -4,7 +4,8 @@
 import type { LiveGame, Side } from '../live/game.ts';
 import * as G from '../live/game.ts';
 import { eligibility } from '../live/rules.ts';
-import { jsort, type BookItem, type TEvent, type Team, type TrackGame } from './track.ts';
+import { jsort, type BookItem, type Team, type TrackGame, type TrackRecord } from './track.ts';
+export { parseTrackRecord, type TrackRecord } from './track.ts';
 
 /** One scorebook mark, short. `p` = the scorebook's period (0-4 = 1st-5th, 5 = OT); `at` = laptop time. */
 export interface HostMark { id: number; s: Team; k: 'fg' | 'ft' | 'foul' | 'tech' | 'timeout' | 'coachTech' | 'pob'; p: number; j?: string; v?: 2 | 3; made?: boolean; clock?: string; at?: number }
@@ -25,8 +26,6 @@ export interface HostState {
   fouls: Record<Team, number>;
   score: Record<Team, number>;
 }
-/** What the tracker sends back: its whole record, kept with the game on the laptop. */
-export interface TrackRecord { v: 1; id: string; date: string; us: string; them: string; roster: string[]; events: TEvent[] }
 export type HostMsg = HostState | { k: 'got'; n: number };
 export type TrackerMsg = { k: 'track'; v: 1; data: TrackRecord };
 
@@ -101,15 +100,3 @@ export function applyHost(t: TrackGame, s: HostState, localNow: number): TrackGa
 }
 
 export const trackRecord = (t: TrackGame): TrackRecord => ({ v: 1, id: t.id, date: t.date, us: t.us, them: t.them, roster: [...t.roster], events: t.events });
-
-/** Accepts tracker data only in the expected shape. */
-export function parseTrackRecord(v: unknown): TrackRecord | null {
-  if (!v || typeof v !== 'object') return null;
-  const r = v as Record<string, unknown>;
-  if (r.v !== 1 || typeof r.id !== 'string' || !Array.isArray(r.events) || !Array.isArray(r.roster)) return null;
-  return {
-    v: 1, id: r.id, date: String(r.date ?? ''), us: String(r.us ?? ''), them: String(r.them ?? ''),
-    roster: r.roster.map(String).filter(j => /^\d{1,2}$/.test(j)),
-    events: (r.events as unknown[]).filter((e): e is TEvent => !!e && typeof e === 'object' && typeof (e as TEvent).t === 'string' && typeof (e as TEvent).id === 'number').slice(0, 20000),
-  };
-}

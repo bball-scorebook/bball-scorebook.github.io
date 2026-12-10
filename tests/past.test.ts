@@ -223,3 +223,13 @@ test('past game roster: added numbers go in jersey order, and copying a saved te
     { jersey: '1', name: 'New' }, { jersey: '3', name: 'Ava' }, { jersey: '5', name: 'Typed' }, { jersey: '22', name: 'Maya' },
   ]);
 });
+
+test('season roster: every number that played this season, names from the laptop, home/away kept apart', () => {
+  const games = [
+    { site: 'home' as const, players: [{ jersey: '12' }, { jersey: '4' }, { jersey: '30' }] },
+    { site: 'away' as const, players: [{ jersey: '4' }, { jersey: '21' }] },
+  ];
+  assert.deepEqual(G.seasonRoster(games, { homeAway: false, site: 'home', names: [{ jersey: '4', name: 'Sam' }] }),
+    [{ jersey: '4', name: 'Sam' }, { jersey: '12', name: '' }, { jersey: '21', name: '' }, { jersey: '30', name: '' }]);
+  assert.deepEqual(G.seasonRoster(games, { homeAway: true, site: 'away' }).map(r => r.jersey), ['4', '21']);
+});
