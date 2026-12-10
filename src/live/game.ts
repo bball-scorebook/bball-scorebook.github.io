@@ -30,7 +30,8 @@ export interface RosterEntry {
   absent?: boolean;
 }
 
-interface Base { id: number; side: Side; period: Period }
+/** `at`: when it was clicked (this laptop's clock), for the action tracker; kept on the laptop, left out when submitting. */
+interface Base { id: number; side: Side; period: Period; at?: number }
 export type Mark =
   | (Base & { kind: 'fg'; jersey: string; value: 2 | 3 })
   | (Base & { kind: 'ft'; jersey: string; made: boolean })
@@ -90,6 +91,10 @@ export interface LiveGame {
   ourColors?: { home: string; away: string };
   /** A past game entered from a paper sheet (see PastSheet); absent for live games. */
   past?: PastSheet;
+  /** The code the action tracker types to link to this game (/track), while linking is on. */
+  linkCode?: string;
+  /** The action tracker's record for this game, as last sent by the tracker (numbers only; laptop only for now). */
+  track?: import('../tracker/link.ts').TrackRecord;
 }
 
 /**
@@ -751,7 +756,7 @@ export function toSheetRecord(g: LiveGame): SheetRecord {
     themName: g.themName.trim(),
     rosters: { us: g.rosters.us.map(r => ({ jersey: r.jersey })), them: g.rosters.them.map(r => ({ jersey: r.jersey })) },
     // A totals sheet keeps no marks: any typed in full mode first are left out.
-    marks: isTotalsSheet(g) ? [] : g.marks.map(m => ({ ...m })),
+    marks: isTotalsSheet(g) ? [] : g.marks.map(({ at: _at, ...m }) => ({ ...m })),
     letters: teamLetters(g),
     ...(isTotalsSheet(g) ? { past: { running: [], teamFouls: [0, 0, 0, 0, 0, 0], totals: sheetTotals(g) } }
       : g.past ? { past: { running: [...g.past.running], teamFouls: [...g.past.teamFouls] } } : {}),
@@ -1044,4 +1049,10 @@ export function pastChecks(g: LiveGame): PastCheck[] {
   for (const j of strays) out.push({ level: 'warn', text: `#${j} isn't on the roster, but their points still count in the score. Add #${j} back to see or remove them.` });
   if (!g.themName.trim()) out.push({ level: 'warn', text: 'Opponent name is missing.' });
   return out;
+}
+
+/** Gives the marks added since `prev` the time they were clicked (for the action tracker). */
+export function stampMarks(prev: LiveGame, next: LiveGame, now: number): LiveGame {
+  if (next.marks.every(m => m.at || m.id < prev.nextId)) return next;
+  return { ...next, marks: next.marks.map(m => (m.at || m.id < prev.nextId ? m : { ...m, at: now })) };
 }
