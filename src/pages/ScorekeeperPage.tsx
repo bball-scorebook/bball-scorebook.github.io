@@ -6,7 +6,7 @@ import { supabase } from '../data/client.ts';
 import {
   addSeason, deleteGame, deleteTeam, deleteVbMatch, isEditor, listTeams, saveGame, saveLinks, saveTeam, signIn, signOut, type TeamRecord,
 } from '../data/editor.ts';
-import { blankDraft, draftFromGame, draftToGame, type Draft } from '../scan/draft.ts';
+import { draftFromGame, draftToGame, type Draft } from '../scan/draft.ts';
 import { GameEditor } from '../components/keeper/GameEditor.tsx';
 import { TeamSettings, type TeamForm } from '../components/keeper/TeamSettings.tsx';
 import { shortDate } from '../components/format.ts';
@@ -225,10 +225,10 @@ function Dashboard({ liveId }: { liveId?: string }) {
                 </>
               ) : season ? (
                 <>
-                  <button type="button" onClick={() => { setFlash(''); setShared(null); setView({ kind: 'game', seasonId: season.id, draft: blankDraft('') }); }}
+                  {/* Ben, 2026-12-09: one way to add a game from paper, the copy-a-paper-sheet page (scanning is shelved). */}
+                  <button type="button" onClick={() => startPastGame(navigate, { teamId, seasonId: season.id })}
                     className="mt-4 w-full rounded-lg bg-accent py-3 text-lg font-semibold text-white sm:w-auto sm:px-6">+ Add a game</button>
-                  <button type="button" onClick={() => startPastGame(navigate)}
-                    className="mt-2 w-full rounded-lg border border-zinc-300 bg-white py-3 font-semibold text-zinc-800 hover:bg-zinc-100 sm:ml-3 sm:mt-4 sm:w-auto sm:px-5">Copy a past paper sheet</button>
+                  <p className="mt-1 text-xs text-zinc-500">Copy a paper scoresheet; it's saved on this laptop until you submit it.</p>
                   <h3 className="mt-5 text-sm font-semibold uppercase tracking-wide text-zinc-500">{season.label}: {season.games.length} {season.games.length === 1 ? 'game' : 'games'}</h3>
                   <ul className="mt-2 divide-y divide-zinc-100">
                     {[...season.games].reverse().map(g => (

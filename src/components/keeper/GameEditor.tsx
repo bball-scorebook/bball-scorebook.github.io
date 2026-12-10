@@ -112,6 +112,12 @@ const TOTAL_COLS: { k: keyof TeamTotals; label: string }[] = [
   { k: 'fg2', label: "2's" }, { k: 'fg3', label: "3's" }, { k: 'fta', label: 'FTA' }, { k: 'ftm', label: 'FTM' }, { k: 'fouls', label: 'Fouls' }, { k: 'techs', label: 'Techs' },
 ];
 
+/**
+ * Photo scanning is shelved (Ben, 2026-12-09: the readings need more training on the scorebook first). The code stays;
+ * set this to true to bring back the scan buttons and the "Photos come from" choice.
+ */
+const SCANNING = false;
+
 export function GameEditor({ initial, title, onSave, onCancel }: {
   initial: Draft;
   title: string;
@@ -195,7 +201,7 @@ export function GameEditor({ initial, title, onSave, onCancel }: {
         </div>
       </Section>
 
-      {!d.sheet && (
+      {SCANNING && !d.sheet && (
         <fieldset className="rounded-xl border border-zinc-200 bg-white px-4 py-3 text-sm">
           <legend className="px-1 font-semibold text-zinc-700">Photos come from</legend>
           <div className="flex flex-wrap gap-2">
@@ -216,7 +222,7 @@ export function GameEditor({ initial, title, onSave, onCancel }: {
         </fieldset>
       )}
 
-      <Section title="Our team" aside={<ScanButton label="Scan our page" busy={busy === 'ours'} onFile={f => scan(f, 'ours')} />}>
+      <Section title="Our team" aside={SCANNING && <ScanButton label="Scan our page" busy={busy === 'ours'} onFile={f => scan(f, 'ours')} />}>
         <div className="overflow-x-auto">
           <table className="num w-full text-sm">
             <thead className="text-xs text-zinc-500">
@@ -273,7 +279,7 @@ export function GameEditor({ initial, title, onSave, onCancel }: {
         </div>
       </Section>
 
-      <Section title="Opponent (team totals only)" aside={<ScanButton label="Scan their page" busy={busy === 'opp'} onFile={f => scan(f, 'opp')} />}>
+      <Section title="Opponent (team totals only)" aside={SCANNING && <ScanButton label="Scan their page" busy={busy === 'opp'} onFile={f => scan(f, 'opp')} />}>
         <div className="flex items-center gap-2 text-sm">
           <span className="text-zinc-600">Final score</span>
           <Num value={d.oppScore} onChange={v => setD({ ...d, oppScore: v })} label="Opponent final score" wide />
