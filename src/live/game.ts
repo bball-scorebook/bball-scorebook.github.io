@@ -1,3 +1,4 @@
+import { parseTrackRecord, type TrackRecord } from '../tracker/track.ts';
 import type { Kept, PeriodLine, PlayerLine, TeamTotals } from '../stats/types.ts';
 import { BONUS_FOUL, TEAM_FOUL_BOXES } from '../stats/types.ts';
 import type { Draft } from '../scan/draft.ts';
@@ -94,7 +95,7 @@ export interface LiveGame {
   /** The code the action tracker types to link to this game (/track), while linking is on. */
   linkCode?: string;
   /** The action tracker's record for this game, as last sent by the tracker (numbers only; laptop only for now). */
-  track?: import('../tracker/link.ts').TrackRecord;
+  track?: TrackRecord;
 }
 
 /**
@@ -725,6 +726,8 @@ export interface SheetRecord {
   past?: { running: number[]; teamFouls: number[]; totals?: SheetTotals };
   /** Adults only, as typed in live setup: each team's coach, the scorer and the timer. Left out when all blank. */
   staff?: Staff;
+  /** The action tracker's record for this game (numbers only), when a tracker was linked (2026-12-09). */
+  track?: TrackRecord;
 }
 
 /** A totals sheet in the saved record: what it kept, and the players who played (stats not kept are left out). */
@@ -756,11 +759,12 @@ export function toSheetRecord(g: LiveGame): SheetRecord {
     themName: g.themName.trim(),
     rosters: { us: g.rosters.us.map(r => ({ jersey: r.jersey })), them: g.rosters.them.map(r => ({ jersey: r.jersey })) },
     // A totals sheet keeps no marks: any typed in full mode first are left out.
-    marks: isTotalsSheet(g) ? [] : g.marks.map(({ at: _at, ...m }) => ({ ...m })),
+    marks: isTotalsSheet(g) ? [] : g.marks.map(m => ({ ...m })),
     letters: teamLetters(g),
     ...(isTotalsSheet(g) ? { past: { running: [], teamFouls: [0, 0, 0, 0, 0, 0], totals: sheetTotals(g) } }
       : g.past ? { past: { running: [...g.past.running], teamFouls: [...g.past.teamFouls] } } : {}),
     ...(staffOf(g) ? { staff: staffOf(g) } : {}),
+    ...(g.track && !g.past ? { track: g.track } : {}),
   };
 }
 
@@ -777,7 +781,7 @@ export function parseSheetRecord(v: unknown): SheetRecord | undefined {
     if (!isObj(m) || !KINDS.has(String(m.kind)) || (m.side !== 'us' && m.side !== 'them')) continue;
     const period = Number(m.period), id = Number(m.id);
     if (!Number.isInteger(period) || period < 0 || period > 5 || !Number.isInteger(id)) continue;
-    const base = { id, side: m.side as Side, period: period as Period };
+    const base = { id, side: m.side as Side, period: period as Period, ...(typeof m.at === 'number' && Number.isFinite(m.at) ? { at: m.at } : {}) };
     const jersey = typeof m.jersey === 'string' && /^\d{1,2}$/.test(m.jersey) ? m.jersey : null;
     switch (m.kind) {
       case 'fg': if (jersey && (m.value === 2 || m.value === 3)) marks.push({ ...base, kind: 'fg', jersey, value: m.value }); break;
@@ -807,6 +811,7 @@ export function parseSheetRecord(v: unknown): SheetRecord | undefined {
     ...(validLetters(v.letters) ? { letters: { us: v.letters.us, them: v.letters.them } } : {}),
     ...(isObj(v.past) ? { past: parsePast(v.past) } : {}),
     ...(staff ? { staff } : {}),
+    ...(parseTrackRecord(v.track) ? { track: parseTrackRecord(v.track)! } : {}),
   };
 }
 
@@ -1055,4 +1060,19 @@ export function pastChecks(g: LiveGame): PastCheck[] {
 export function stampMarks(prev: LiveGame, next: LiveGame, now: number): LiveGame {
   if (next.marks.every(m => m.at || m.id < prev.nextId)) return next;
   return { ...next, marks: next.marks.map(m => (m.at || m.id < prev.nextId ? m : { ...m, at: now })) };
+}
+
+/**
+ * Everyone who has played for a website team this season, by jersey number (Ben, 2026-12-09: load them into a past
+ * game, then add or take off who did or didn't play). With home/away jerseys, only numbers worn at the same site.
+ * Names come from the laptop's saved teams where a number matches; the website has numbers only.
+ */
+export function seasonRoster(
+  games: readonly { site: 'home' | 'away'; players: readonly { jersey: string }[] }[],
+  opts: { homeAway: boolean; site: 'home' | 'away'; names?: readonly RosterEntry[] },
+): RosterEntry[] {
+  const nums = new Set<string>();
+  for (const g of games) if (!opts.homeAway || g.site === opts.site) for (const p of g.players) if (/^\d{1,2}$/.test(p.jersey)) nums.add(p.jersey);
+  const name = new Map((opts.names ?? []).filter(r => r.name).map(r => [r.jersey, r.name]));
+  return sortRoster([...nums].map(jersey => ({ jersey, name: name.get(jersey) ?? '' })));
 }

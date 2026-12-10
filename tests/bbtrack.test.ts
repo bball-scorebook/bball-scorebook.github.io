@@ -134,8 +134,12 @@ test('scorebook state: jersey numbers only, points and time-outs for the tracker
   const to = hostTimeouts(h, 1000);
   assert.equal(to.length, 1);
   assert.deepEqual([to[0].team, to[0].clock, to[0].at, to[0].n], ['them', '2:41', 4000, 1]);
-  // Submitting leaves the click times out (the database accepts only the sheet's own keys).
-  assert.ok(G.toSheetRecord(lg).marks.every(m => !('at' in m)));
+  // Submitting keeps the click times and the tracker's record (numbers only), and they read back.
+  const rec = G.toSheetRecord({ ...lg, track: { v: 1, id: 't1', date: lg.date, us: 'Hawks', them: 'Eagles', roster: ['5', '10'], events: [{ t: 'jump', id: 1, at: 5100, j: '5' }] } });
+  assert.ok(rec.marks.every(m => m.at === 5000));
+  const back = G.parseSheetRecord(JSON.parse(JSON.stringify(rec)))!;
+  assert.equal(back.marks[0].at, 5000);
+  assert.equal(back.track?.events.length, 1);
 });
 
 test('tracker takes names and roster from the scorebook; roster order is kept once play starts', () => {

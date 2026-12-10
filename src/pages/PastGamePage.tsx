@@ -5,6 +5,7 @@ import * as G from '../live/game.ts';
 import { listOurTeams, loadGame, newId, saveGame } from '../live/storage.ts';
 import { scoresheetPdf, sheetFileName } from '../export/sheetPdf.ts';
 import { TEAM_FOUL_BOXES, type Kept, type TeamTotals } from '../stats/types.ts';
+import { listTeams, type TeamRecord } from '../data/editor.ts';
 
 /**
  * Past game: recreate a paper scoresheet after the fact. Player marks go in by
@@ -547,12 +548,68 @@ function Setup({ g, update }: { g: LiveGame; update: (fn: (x: LiveGame) => LiveG
             </select></label>
         )}
       </div>
-      <RosterRows roster={g.rosters.us} onChange={r => update(x => G.setRoster(x, 'us', r))} />
+      <SeasonPlayers g={g} update={update} />
+      <RosterRows roster={g.rosters.us} hasMarks={j => g.marks.some(m => m.side === 'us' && 'jersey' in m && m.jersey === j && m.kind !== 'played')} onChange={r => update(x => G.setRoster(x, 'us', r))} />
     </section>
   );
 }
 
-function RosterRows({ roster, onChange }: { roster: RosterEntry[]; onChange: (r: RosterEntry[]) => void }) {
+const PICK = 'scorebook-past-season';
+const readPick = (): { teamId: string; seasonId: string } | null => { try { return JSON.parse(localStorage.getItem(PICK) ?? 'null'); } catch { return null; } };
+
+/**
+ * "This season's players" (Ben, 2026-12-09): everyone who has played for the website team this season, loaded into
+ * the roster (names from the laptop's saved teams where the number matches). Loads by itself when the roster is
+ * empty and a season was picked before; then add or take off whoever did or didn't play this game.
+ */
+function SeasonPlayers({ g, update }: { g: LiveGame; update: (fn: (x: LiveGame) => LiveGame) => void }) {
+  const [teams, setTeams] = useState<TeamRecord[] | null>(null);
+  const [err, setErr] = useState('');
+  const [pick, setPick] = useState(() => readPick());
+  const [note, setNote] = useState('');
+  const auto = useRef(false);
+  useEffect(() => {
+    if (!navigator.onLine) { setErr('Connect to the internet to load this season’s players.'); return; }
+    listTeams().then(t => setTeams(t.filter(x => x.sport === 'basketball' && x.seasons.length))).catch(() => setErr('Couldn’t load the website’s teams right now.'));
+  }, []);
+  const load = (teamId: string, seasonId: string, silent = false) => {
+    const t = teams?.find(x => x.id === teamId), s = t?.seasons.find(x => x.id === seasonId);
+    if (!t || !s) return;
+    const saved = listOurTeams();
+    const names = [...(saved.find(o => o.link?.teamId === teamId)?.roster ?? []), ...saved.flatMap(o => o.roster)];
+    const others = s.games.filter(x => x.date !== g.date || x.opponent !== g.themName);
+    const list = G.seasonRoster(others, { homeAway: t.jerseyMode === 'home-away', site: g.site, names });
+    try { localStorage.setItem(PICK, JSON.stringify({ teamId, seasonId })); } catch { /* fine */ }
+    setPick({ teamId, seasonId });
+    if (!list.length) { if (!silent) setNote(`No players in ${t.name} ${s.label} yet.`); return; }
+    update(x => G.setRoster(x, 'us', G.mergeRoster(x.rosters.us, list)));
+    setNote(`Loaded ${list.length} players from ${t.name} ${s.label}${t.jerseyMode === 'home-away' ? ` (${g.site} numbers)` : ''}. Take off anyone who didn’t play.`);
+  };
+  useEffect(() => {
+    if (auto.current || !teams || !pick || g.rosters.us.length) return;
+    auto.current = true;
+    load(pick.teamId, pick.seasonId, true);
+  }, [teams]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (err) return <p className="mt-3 text-xs text-zinc-500">{err}</p>;
+  if (!teams?.length) return null;
+  const options = teams.flatMap(t => t.seasons.map(s => ({ v: `${t.id}|${s.id}`, l: `${t.name} · ${s.label}` })));
+  const cur = pick ? `${pick.teamId}|${pick.seasonId}` : options.at(-1)?.v ?? '';
+  return (
+    <div className="mt-3 flex flex-wrap items-end gap-2 text-sm">
+      <label><span className="block text-zinc-600">This season’s players</span>
+        <select value={options.some(o => o.v === cur) ? cur : ''} onChange={e => { const [a, b] = e.target.value.split('|'); if (a && b) setPick({ teamId: a, seasonId: b }); }}
+          className="rounded-md border border-zinc-300 bg-white px-2 py-1.5">
+          {!options.some(o => o.v === cur) && <option value="">Choose a team…</option>}
+          {options.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
+        </select></label>
+      <button type="button" disabled={!options.some(o => o.v === cur)} onClick={() => { const [a, b] = cur.split('|'); load(a, b); }}
+        className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 font-semibold hover:bg-zinc-100 disabled:opacity-40">Load players</button>
+      {note && <span className="text-xs text-zinc-600">{note}</span>}
+    </div>
+  );
+}
+
+function RosterRows({ roster, onChange, hasMarks }: { roster: RosterEntry[]; onChange: (r: RosterEntry[]) => void; hasMarks: (jersey: string) => boolean }) {
   const [open, setOpen] = useState(roster.length === 0);
   const [jersey, setJersey] = useState('');
   const [name, setName] = useState('');
@@ -571,7 +628,7 @@ function RosterRows({ roster, onChange }: { roster: RosterEntry[]; onChange: (r:
           <span key={r.jersey} className="num inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2 py-0.5">
             #{r.jersey}{r.name ? ` ${r.name}` : ''}
             <button type="button" aria-label={`Remove #${r.jersey}`} className="text-zinc-400 hover:text-red-700"
-              onClick={() => { if (window.confirm(`Remove #${r.jersey}? Their marks are kept until the game is deleted.`)) onChange(roster.filter(x => x.jersey !== r.jersey)); }}>×</button>
+              onClick={() => { if (!hasMarks(r.jersey) || window.confirm(`Remove #${r.jersey}? Their marks are kept until the game is deleted.`)) onChange(roster.filter(x => x.jersey !== r.jersey)); }}>×</button>
           </span>
         ))}
         <button type="button" onClick={() => setOpen(o => !o)} className="font-semibold text-accent underline">{open ? 'Done adding' : '+ Add players'}</button>

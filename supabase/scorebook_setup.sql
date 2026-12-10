@@ -55,6 +55,14 @@ begin
   end if;
 end $$;
 
+-- 'track' is the basketball action tracker's page (2026-12-09).
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'teams_slug_not_track') then
+    alter table scorebook.teams add constraint teams_slug_not_track check (slug <> 'track');
+  end if;
+end $$;
+
 -- Home-away mode: which home number and away number are the same player.
 create table if not exists scorebook.player_links (
   team_id uuid not null references scorebook.teams (id) on delete cascade,
@@ -136,6 +144,52 @@ end $$;
 alter table scorebook.games add column if not exists sheet jsonb
   check (sheet is null or jsonb_typeof(sheet) = 'object');
 
+-- The basketball action tracker's record (/track, 2026-12-09), saved inside the sheet as "track": one event per
+-- tap, players by jersey number only. Every key and value is checked against what the tracker writes.
+create or replace function scorebook.bb_track_event_ok(e jsonb)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce(jsonb_typeof(e) = 'object'
+    and not exists (select 1 from jsonb_object_keys(e) k
+                    where k not in ('t', 'id', 'at', 'j', 'x', 'y', 'v', 'reb', 'k', 'n', 'spot', 'pts', 'side', 'by', 'to', 'in', 'out', 'sid', 'per', 'key'))
+    and (e->>'t') in ('jump', 'tipWon', 'oppTip', 'oppBall', 'held', 'pass', 'shot', 'moveShot', 'value', 'air', 'oblk', 'shotFoul', 'make',
+                      'miss', 'ftMiss', 'ftFoot', 'ftRim', 'fouled', 'to', 'defl', 'recover', 'inbound', 'opp', 'def', 'dbRec', 'dbTheirs', 'dbOut',
+                      'oppTO', 'sub', 'weFoul', 'end', 'fixValue', 'fixShooter', 'addBasket', 'void', 'oppAdj', 'keep')
+    and jsonb_typeof(e->'id') = 'number'
+    and not exists (
+      select 1 from jsonb_each(e) as f(key, val)
+      where (f.key in ('id', 'at', 'x', 'y', 'v', 'n', 'pts', 'sid', 'per') and jsonb_typeof(f.val) <> 'number')
+         or (f.key in ('j', 'in', 'out') and (jsonb_typeof(f.val) <> 'string' or (f.val #>> '{}') !~ '^[0-9]{1,2}$'))
+         or (f.key = 'by' and jsonb_typeof(f.val) <> 'null' and (jsonb_typeof(f.val) <> 'string' or (f.val #>> '{}') !~ '^[0-9]{1,2}$'))
+         or (f.key = 'reb' and (jsonb_typeof(f.val) <> 'string' or (f.val #>> '{}') !~ '^([0-9]{1,2}|opp|out|outUs)$'))
+         or (f.key = 'k' and (f.val #>> '{}') not in ('control', 'oob', 'travel', 'double', 'three', 'back', 'five', 'ten', 'kick', 'other', 'dribble',
+                                                      'pass', 'charge', 'loose', 'reb', 'steal', 'defl', 'block', 'shoot', 'bonus'))
+         or (f.key = 'side' and jsonb_typeof(f.val) <> 'null' and (f.val #>> '{}') not in ('d', 'o', 'r'))
+         or (f.key = 'to' and (f.val #>> '{}') not in ('us', 'them'))
+         or (f.key = 'spot' and (jsonb_typeof(f.val) <> 'string' or (f.val #>> '{}') !~ '^[A-Za-z0-9]{1,6}$'))
+         or (f.key = 'key' and (jsonb_typeof(f.val) <> 'string' or (f.val #>> '{}') !~ '^[a-z0-9:-]{1,40}$'))), false);
+$$;
+
+create or replace function scorebook.bb_track_ok(t jsonb)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce(jsonb_typeof(t) = 'object'
+    and not exists (select 1 from jsonb_object_keys(t) k where k not in ('v', 'id', 'date', 'us', 'them', 'roster', 'events'))
+    and not exists (
+      select 1 from jsonb_each(t) as f(key, val)
+      where f.key in ('id', 'date', 'us', 'them') and (jsonb_typeof(f.val) <> 'string' or length(f.val #>> '{}') > 80))
+    and jsonb_typeof(t->'roster') = 'array' and jsonb_array_length(t->'roster') <= 40
+    and not exists (select 1 from jsonb_array_elements(t->'roster') j where jsonb_typeof(j) <> 'string' or (j #>> '{}') !~ '^[0-9]{1,2}$')
+    and jsonb_typeof(t->'events') = 'array' and jsonb_array_length(t->'events') <= 20000
+    and not exists (select 1 from jsonb_array_elements(t->'events') as ev(e) where not scorebook.bb_track_event_ok(ev.e)), false);
+$$;
+
 create or replace function scorebook.sheet_has_no_names(s jsonb)
 returns boolean
 language sql
@@ -144,7 +198,9 @@ set search_path = ''
 as $$
   select s is null or (
     jsonb_typeof(s) = 'object'
-    and not exists (select 1 from jsonb_object_keys(s) k where k not in ('version', 'usName', 'themName', 'rosters', 'marks', 'letters', 'past', 'staff'))
+    and not exists (select 1 from jsonb_object_keys(s) k where k not in ('version', 'usName', 'themName', 'rosters', 'marks', 'letters', 'past', 'staff', 'track'))
+    -- The action tracker's record, numbers only (2026-12-09).
+    and (s->'track' is null or scorebook.bb_track_ok(s->'track'))
     -- Adults typed in live setup (coaches, scorer, timer) may be saved; players never are.
     and (s->'staff' is null or (
       jsonb_typeof(s->'staff') = 'object'
@@ -208,7 +264,9 @@ as $$
         select 1 from jsonb_array_elements(s->'marks') as m(entry)
         where jsonb_typeof(m.entry) <> 'object'
            or exists (select 1 from jsonb_object_keys(m.entry) k
-                      where k not in ('id', 'side', 'period', 'kind', 'jersey', 'value', 'made', 'clock', 'ap')))))
+                      where k not in ('id', 'side', 'period', 'kind', 'jersey', 'value', 'made', 'clock', 'ap', 'at'))
+           -- "at": when the mark was clicked (laptop clock, ms), for lining up with the action tracker.
+           or (m.entry->'at' is not null and jsonb_typeof(m.entry->'at') <> 'number'))))
   );
 $$;
 
@@ -252,6 +310,7 @@ grant insert, update, delete on scorebook.teams, scorebook.player_links, scorebo
 grant execute on function scorebook.is_editor() to authenticated;
 grant execute on function scorebook.players_have_no_names(jsonb) to anon, authenticated;
 grant execute on function scorebook.sheet_has_no_names(jsonb) to anon, authenticated;
+grant execute on function scorebook.bb_track_event_ok(jsonb), scorebook.bb_track_ok(jsonb) to anon, authenticated;
 -- scorebook.editors: no grants. Add editors in the SQL editor only.
 
 do $$

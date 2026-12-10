@@ -312,3 +312,18 @@ export const replayOf = (g: TrackGame) => ({ events: g.events, roster: g.roster,
 export function addEvent(g: TrackGame, e: NewEvent, now: number): TrackGame {
   return { ...g, events: [...g.events, { ...e, id: g.seq, at: now } as TEvent], seq: g.seq + 1 };
 }
+
+/** What the tracker sends the scorebook: its whole record (numbers only), kept with the game and saved in the sheet. */
+export interface TrackRecord { v: 1; id: string; date: string; us: string; them: string; roster: string[]; events: TEvent[] }
+
+/** Accepts tracker data only in the expected shape. */
+export function parseTrackRecord(v: unknown): TrackRecord | null {
+  if (!v || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  if (r.v !== 1 || typeof r.id !== 'string' || !Array.isArray(r.events) || !Array.isArray(r.roster)) return null;
+  return {
+    v: 1, id: r.id, date: String(r.date ?? ''), us: String(r.us ?? ''), them: String(r.them ?? ''),
+    roster: r.roster.map(String).filter(j => /^\d{1,2}$/.test(j)),
+    events: (r.events as unknown[]).filter((e): e is TEvent => !!e && typeof e === 'object' && typeof (e as TEvent).t === 'string' && typeof (e as TEvent).id === 'number').slice(0, 20000),
+  };
+}

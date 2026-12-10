@@ -184,3 +184,38 @@ test('player-totals games: a kept flag in player lines and a {kept, players} lis
   await assert.rejects(insert([line], withTotals({ ...totals, note: 'Maya' })), /sheet_jersey_numbers_only/);
   await assert.rejects(insert([line], withTotals('Maya')), /sheet_jersey_numbers_only/);
 });
+
+test('the action tracker record and mark click times: numbers only', async () => {
+  const db = await supabaseLike();
+  await db.exec(await setupSql());
+  const team = await db.query<{ id: string }>(teamInsert);
+  const season = await db.query<{ id: string }>("insert into scorebook.seasons (team_id, label) values ($1, 's') returning id", [team.rows[0].id]);
+  const insert = (sheet: unknown) => db.query(
+    `insert into scorebook.games (season_id, played_on, opponent, site, our_score, opp_score, players, sheet)
+     values ($1, '2027-01-08', 'X', 'home', 2, 0, '[{"jersey":"12","periods":1,"fouls":0,"techs":0,"fg2":1,"fg3":0,"fta":0,"ftm":0}]', $2)`,
+    [season.rows[0].id, JSON.stringify(sheet)]);
+  const base = { version: 1, usName: 'Norup', themName: 'Eastview', rosters: { us: [{ jersey: '12' }], them: [] },
+    marks: [{ id: 1, side: 'us', period: 0, kind: 'fg', jersey: '12', value: 2, at: 1765330000000 }] };
+  const ev = [
+    { t: 'jump', id: 1, at: 1, j: '12' }, { t: 'tipWon', id: 2, j: '4' }, { t: 'pass', id: 3, j: '12' }, { t: 'shot', id: 4, x: 250, y: 100, v: 2 },
+    { t: 'make', id: 5 }, { t: 'held', id: 6, side: 'd', by: null, to: 'us' }, { t: 'inbound', id: 7, j: '12', spot: 'sL2' },
+    { t: 'to', id: 8, k: 'travel' }, { t: 'miss', id: 9, reb: 'opp' }, { t: 'sub', id: 10, in: '21', out: '4' }, { t: 'keep', id: 11, key: 'v4-m1' },
+    { t: 'fouled', id: 12, k: 'shoot', n: 2 }, { t: 'def', id: 13, j: '12', k: 'block' }, { t: 'dbOut', id: 14, to: 'them' },
+  ];
+  const track = { v: 1, id: 'abc123', date: '2027-01-08', us: 'Norup', them: 'Eastview', roster: ['4', '12', '21'], events: ev };
+  await insert({ ...base, track });
+  await assert.rejects(insert({ ...base, marks: [{ ...base.marks[0], at: 'noon' }] }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...base, track: { ...track, roster: ['Maya'] } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...base, track: { ...track, coach: 'R' } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...base, track: { ...track, events: [{ t: 'pass', id: 1, j: 'Maya' }] } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...base, track: { ...track, events: [{ t: 'pass', id: 1, j: '12', name: 'Maya' }] } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...base, track: { ...track, events: [{ t: 'note', id: 1 }] } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...base, track: { ...track, events: [{ t: 'to', id: 1, k: 'Maya' }] } }), /sheet_jersey_numbers_only/);
+  await assert.rejects(insert({ ...base, track: { ...track, events: [{ t: 'keep', id: 1, key: 'Maya Lee' }] } }), /sheet_jersey_numbers_only/);
+});
+
+test('"track" is reserved for the action tracker page', async () => {
+  const db = await supabaseLike();
+  await db.exec(await setupSql());
+  await assert.rejects(db.query("insert into scorebook.teams (slug, name) values ('track', 'T')"));
+});
