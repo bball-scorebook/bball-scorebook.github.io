@@ -7,6 +7,10 @@ scoresheet PDF), and coaches see season stats at their team link. Teams get a sp
 (Basketball/Volleyball) when created on the Scorekeeper page. The **action tracker** at `/vb/track` (touch screen or iPad)
 records how each rally was played and builds the box score and post-game charts (see `docs/VOLLEYBALL.md`).
 
+**Basketball action tracker** (2026-12-09, see `docs/TRACKER.md`): `/track` on a tablet beside the live scorebook,
+linked to it with 📡 Tracker. Records passes, shots, rebounds, turnovers and defense by jersey number, checks its score
+against the scorebook at the end of each period, and shows the scorebook's time-outs.
+
 Season totals for school basketball teams, built from the paper scorebook.
 Each coach gets one page, such as `bball-scorebook.github.io/smith`, with four tabs:
 

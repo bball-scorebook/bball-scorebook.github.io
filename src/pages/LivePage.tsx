@@ -1,5 +1,5 @@
 import { useFullscreen } from '../components/useFullscreen.ts';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { startPastGame } from './PastGamePage.tsx';
 import type { LiveGame, Period, RosterEntry, Side } from '../live/game.ts';
@@ -13,6 +13,8 @@ import { tierFor } from '../live/rules.ts';
 import { DemoPanel, demoGame } from '../components/live/Demo.tsx';
 import { scoresheetPdf, sheetFileName, warmUpPdf } from '../export/sheetPdf.ts';
 import { shortDate } from '../components/format.ts';
+import { hostState, linkCode } from '../tracker/link.ts';
+import { useBbHost } from '../components/tracker/useBbLink.ts';
 
 function useOnline() {
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -73,14 +75,14 @@ function GameList() {
           saveGame(g); navigate(`/live/${g.id}`);
         }}
           className="rounded-lg bg-accent px-5 py-3 text-lg font-semibold text-white">+ New game</button>
-        <button type="button" onClick={() => { const g = practiceGame(newId(), new Date()); saveGame(g); navigate(`/live/${g.id}`); }}
+        <button type="button" onClick={() => { const g = { ...practiceGame(newId(), new Date()), linkCode: linkCode() }; saveGame(g); navigate(`/live/${g.id}`); }}
           className="rounded-lg border border-zinc-300 bg-white px-4 py-3 font-semibold text-zinc-800 hover:bg-zinc-100">Practice game (sample rosters)</button>
         <button type="button" onClick={() => { const g = demoGame(newId(), new Date()); saveGame(g); navigate(`/live/${g.id}`); }}
           className="rounded-lg border-2 border-red-600 bg-white px-4 py-3 font-semibold text-red-700 hover:bg-red-50">⚠ Try the warnings</button>
         <button type="button" onClick={() => startPastGame(navigate)}
           className="rounded-lg border border-zinc-300 bg-white px-4 py-3 font-semibold text-zinc-800 hover:bg-zinc-100">Past game (from a paper sheet)</button>
       </div>
-      <p className="mt-2 text-xs text-zinc-500">The practice game fills in two made-up teams of ten so you can try every click. "Try the warnings" opens a practice game with buttons that set off each warning. Delete them when you're done. "Past game" copies an old paper scoresheet in any order, for games that weren't scored live.</p>
+      <p className="mt-2 text-xs text-zinc-500">The practice game fills in two made-up teams of ten so you can try every click; it comes with a tracker link code (📡 Tracker) for trying the action tracker at /track. "Try the warnings" opens a practice game with buttons that set off each warning. Delete them when you're done. "Past game" copies an old paper scoresheet in any order, for games that weren't scored live.</p>
       <ul className="mt-6 divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white">
         {games.length === 0 && <li className="p-4 text-sm text-zinc-500">No games on this laptop yet.</li>}
         {games.map(g => (
@@ -421,8 +423,8 @@ function TeamLetters({ g, onChange }: { g: LiveGame; onChange: (g: LiveGame) => 
 
 // ------------------------------------------------------------------ scoring
 
-function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
-  g: LiveGame; apply: (f: (g: LiveGame) => LiveGame) => void; undo: () => void; canUndo: boolean; onSetup: () => void; saveFailed: boolean;
+function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
+  g: LiveGame; apply: (f: (g: LiveGame) => LiveGame) => void; quiet: (f: (g: LiveGame) => LiveGame) => void; undo: () => void; canUndo: boolean; onSetup: () => void; saveFailed: boolean;
 }) {
   const online = useOnline();
   const navigate = useNavigate();
@@ -478,6 +480,7 @@ function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
             </button>
           )}
           <ExportButton g={g} />
+          <TrackerButton g={g} quiet={quiet} />
           <StatusBadges g={g} />
           <span className={`ml-auto rounded-full px-2.5 py-1 text-xs font-semibold ${online ? 'bg-emerald-100 text-emerald-900' : 'bg-zinc-200 text-zinc-700'}`}>
             {online ? 'Online' : 'Offline · saving on this laptop'}
@@ -533,6 +536,56 @@ function Scoring({ g, apply, undo, canUndo, onSetup, saveFailed }: {
   );
 }
 
+// ------------------------------------------------------------------ action tracker link
+
+/**
+ * 📡 Tracker: links this game to the action tracker (/track) on a tablet (Ben, 2026-12-09). The scorebook sends
+ * jersey numbers, the period, its marks with their click times, time-outs, the arrow and team fouls; the tracker
+ * sends its record back, kept with this game on the laptop. The tracker never changes the scorebook.
+ */
+function TrackerButton({ g, quiet }: { g: LiveGame; quiet: (f: (g: LiveGame) => LiveGame) => void }) {
+  const [open, setOpen] = useState(() => !!g.linkCode && !g.track && !g.marks.length);
+  const state = useMemo(() => (g.linkCode ? hostState(g, 0) : null), [g]);
+  const link = useBbHost(g.linkCode ?? null, state, rec => quiet(x => ({ ...x, track: rec })));
+  const label = g.linkCode ? (link.status === 'connected' ? ' · linked' : link.status === 'error' ? ' · problem' : ' · waiting') : '';
+  return (
+    <span className="relative">
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
+        className={`rounded-lg border px-3 py-1.5 text-sm font-semibold ${link.status === 'connected' ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-zinc-300 bg-white hover:bg-zinc-100'}`}>
+        📡 Tracker{label}
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full z-30 mt-2 w-80 rounded-xl border border-zinc-200 bg-white p-4 text-sm shadow-xl">
+          {g.linkCode ? (
+            <>
+              <p className="text-zinc-600">On the tablet, open <b>bball-scorebook.github.io/track</b> and type this code:</p>
+              <p className="num my-2 text-center text-4xl font-black tracking-[.15em]">{g.linkCode}</p>
+              <p className={link.status === 'connected' ? 'font-semibold text-emerald-800' : link.status === 'error' ? 'text-red-700' : 'text-zinc-600'}>
+                {link.status === 'connected' ? `Tracker linked${link.plays != null ? ` · ${link.plays} taps received` : ''}.`
+                  : link.status === 'error' ? link.error : link.status === 'waiting' ? 'Waiting for the tracker…' : 'Starting…'}
+              </p>
+              {g.track && link.status !== 'connected' && <p className="mt-1 text-xs text-zinc-500">{g.track.events.length} tracker taps saved with this game.</p>}
+              <p className="mt-2 text-xs text-zinc-500">Both devices need internet to pair (gym Wi-Fi or a phone hotspot). The tracker gets jersey numbers only, never names.</p>
+              <div className="mt-3 flex gap-2">
+                <button type="button" className="rounded-lg border border-zinc-300 px-3 py-1.5 font-semibold" onClick={() => quiet(x => ({ ...x, linkCode: undefined }))}>Stop linking</button>
+                <button type="button" className="rounded-lg border border-zinc-300 px-3 py-1.5 font-semibold" onClick={() => setOpen(false)}>Close</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-zinc-600">The action tracker records passes, shots, rebounds, turnovers and defense on a tablet beside this laptop, and checks its score against this scorebook.</p>
+              <div className="mt-3 flex gap-2">
+                <button type="button" className="rounded-lg bg-accent px-3 py-1.5 font-semibold text-white" onClick={() => quiet(x => ({ ...x, linkCode: linkCode() }))}>Make a link code</button>
+                <button type="button" className="rounded-lg border border-zinc-300 px-3 py-1.5 font-semibold" onClick={() => setOpen(false)}>Close</button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </span>
+  );
+}
+
 // ------------------------------------------------------------------ page
 
 export function LivePage() {
@@ -557,18 +610,23 @@ function LiveGameScreen({ id }: { id: string }) {
   const apply = useCallback((f: (g: LiveGame) => LiveGame) => {
     const prev = gRef.current;
     if (!prev) return;
-    const next = f(prev);
-    if (next === prev) return;
+    const out = f(prev);
+    if (out === prev) return;
+    const next = G.stampMarks(prev, out, Date.now());
     historyRef.current = [...historyRef.current.slice(-199), prev];
     setHistory(historyRef.current);
     show(next);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Changes that don't belong in Undo (the tracker's data, the link code).
+  const quiet = useCallback((f: (g: LiveGame) => LiveGame) => { const prev = gRef.current; if (prev) show(f(prev)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const undo = useCallback(() => {
     const h = historyRef.current;
     if (!h.length) return;
     historyRef.current = h.slice(0, -1);
     setHistory(historyRef.current);
-    show(h[h.length - 1]);
+    // Undo never switches the tracker link off or drops the tracker's latest data.
+    const cur = gRef.current, back = h[h.length - 1];
+    show(cur ? { ...back, linkCode: cur.linkCode, track: cur.track } : back);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -581,5 +639,5 @@ function LiveGameScreen({ id }: { id: string }) {
 
   if (!g) return <main className="mx-auto max-w-xl p-6"><p>This game is not on this laptop.</p><Link to="/live" className="text-accent underline">Live scoring</Link></main>;
   if (setup) return <Setup g={g} onChange={commit} onDone={() => setSetup(false)} />;
-  return <Scoring g={g} apply={apply} undo={undo} canUndo={history.length > 0} onSetup={() => setSetup(true)} saveFailed={saveFailed} />;
+  return <Scoring g={g} apply={apply} quiet={quiet} undo={undo} canUndo={history.length > 0} onSetup={() => setSetup(true)} saveFailed={saveFailed} />;
 }

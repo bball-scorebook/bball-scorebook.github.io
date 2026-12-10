@@ -28,7 +28,7 @@ export function TeamSettings({ initial, onSave, onCancel, onDelete }: {
   const dupHome = new Set(links.map(l => l.home)).size !== links.length;
   const dupAway = new Set(links.map(l => l.away)).size !== links.length;
   const incomplete = links.some(l => !l.home || !l.away);
-  const slugOk = SLUG.test(t.slug) && t.slug.length >= 2 && !t.slug.startsWith('sample') && !['scorekeeper', 'live', 'game', 'past', 'vb'].includes(t.slug);
+  const slugOk = SLUG.test(t.slug) && t.slug.length >= 2 && !t.slug.startsWith('sample') && !['scorekeeper', 'live', 'game', 'past', 'vb', 'track'].includes(t.slug);
   const ok = t.name.trim() && slugOk && !(t.jerseyMode === 'home-away' && (dupHome || dupAway || incomplete));
 
   const setLink = (i: number, patch: Partial<PlayerLink>) => setT({ ...t, links: links.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
