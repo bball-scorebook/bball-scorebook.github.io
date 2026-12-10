@@ -21,7 +21,9 @@ const RUNNING_MAX = 90;
 type Cell = { row: number; period: Period };
 
 /** Start a past game and open it. */
-export function startPastGame(navigate: (to: string) => void) {
+/** Starts a past game. From a team card on the Scorekeeper page, that team's season is the one its roster loads from. */
+export function startPastGame(navigate: (to: string) => void, season?: { teamId: string; seasonId: string }) {
+  if (season) { try { localStorage.setItem(PICK, JSON.stringify(season)); } catch { /* fine */ } }
   const g = G.newPastGame(newId(), new Date());
   saveGame(g);
   navigate(`/past/${g.id}`);

@@ -42,9 +42,13 @@ foul sends the other team to the line for two shots.
 `/scorekeeper` is the scorekeeper's page (sign-in required, editors only):
 
 - set up teams: name, page link, jersey mode and home/away pairs, seasons;
-- **add a game**: photograph our page (and optionally the opponent's); the photo is
-  read by OpenAI through the `scorebook-scan` Supabase function; review the numbers
-  with the scoresheet checks from `src/stats/validate.ts`, correct, and save;
+- **+ Add a game** opens the copy-a-paper-sheet page (`/past`, see "Past games" below); that team's season is the
+  one "This season's players" loads from. Submitting goes through the review screen (checks from `src/stats/validate.ts`).
+- **Photo scanning is shelved** (Ben, 2026-12-09: the readings need more training on the scorebook first). The code
+  stays: `SCANNING = false` in `src/components/keeper/GameEditor.tsx` hides the scan buttons and the "Photos come from"
+  choice; the `scorebook-scan` Supabase function (OpenAI) is still deployed. The notes below describe it when it's on.
+- (scanning, when on) photograph our page (and optionally the opponent's); the photo is read by OpenAI through the
+  `scorebook-scan` Supabase function; review the numbers, correct, and save;
 - **older 4-quarter book** (games kept before the Norup book): pick "Older book" above
   the scan buttons (remembered on that device). Points come from the marks in the period
   columns (2, 3; a filled dot = made free throw, a circled X = missed), because the scoring
@@ -138,7 +142,7 @@ season (pick the team and season once; it's remembered and loads by itself into 
 laptop's saved teams where a number matches. With home/away jerseys, only numbers worn at the same site. Take off
 anyone who didn't play with × (no question asked unless the player already has marks).
 
-`/past` (buttons: "Copy a past paper sheet" on the Scorekeeper page, "Past game" on `/live`)
+`/past` (buttons: "+ Add a game" on the Scorekeeper page, "Past game" on `/live`)
 recreates an old paper scoresheet on the laptop, for games that weren't scored live:
 
 - **Player marks by period, in any order:** click a player's period box, then +2 / +3 /
