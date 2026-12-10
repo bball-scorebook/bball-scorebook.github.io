@@ -111,6 +111,8 @@ export interface Game {
   readonly oppPeriods?: PeriodLine;
   /** Optional full click record from live scoring (jersey numbers only), for the filled-in sheets. */
   readonly sheet?: SheetRecord;
+  /** Optional: the action tracker's record for this game (numbers only), from the saved sheet. */
+  readonly track?: import('../tracker/track.ts').TrackRecord;
 }
 
 export interface Season {

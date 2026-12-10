@@ -8,12 +8,14 @@ import { TeamTab } from '../components/TeamTab.tsx';
 import { VersusTab } from '../components/VersusTab.tsx';
 import { PeriodTab } from '../components/PeriodTab.tsx';
 import { GameLogDialog } from '../components/GameLogDialog.tsx';
+import { TrackerTab } from '../components/TrackerTab.tsx';
 
 const TABS = [
   { id: 'players', label: 'Players' },
   { id: 'team', label: 'Team' },
   { id: 'versus', label: 'vs. Opponents' },
   { id: 'periods', label: 'By Period' },
+  { id: 'tracker', label: 'Tracker' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
@@ -109,8 +111,10 @@ export function SeasonPage() {
           <TeamTab team={team} season={season} summary={summary} />
         ) : tab === 'versus' ? (
           <VersusTab summary={summary} />
-        ) : (
+        ) : tab === 'periods' ? (
           <PeriodTab rows={periods.rows} games={periods.games} totalGames={season.games.length} />
+        ) : (
+          <TrackerTab team={team} games={season.games} />
         )}
       </div>
       <GameLogDialog player={openPlayer} log={log} onClose={() => setOpenPlayer(null)} />

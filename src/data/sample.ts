@@ -1,6 +1,7 @@
 import type { Game, PeriodLine, PlayerLine, Team, TeamTotals } from '../stats/types.ts';
 import { linePoints } from '../stats/season.ts';
 import { sampleLiveGame, samplePointsOnlyGame } from './sampleLive.ts';
+import { sampleTrack } from './sampleTrack.ts';
 
 /**
  * Invented demonstration teams. Every number is generated from a fixed seed so
@@ -101,7 +102,8 @@ export const SAMPLE_TEAMS: readonly Team[] = [
     jerseyMode: 'single',
     playerLinks: [],
     sample: true,
-    seasons: [{ id: '2026-27', label: '2026–27', games: [...makeGames(2027, SINGLE, SINGLE), sampleLiveGame('g9', '2027-02-18', SINGLE, 'Pine Ridge'), samplePointsOnlyGame('g10', '2027-02-23', SINGLE, 'Oak Park')] }],
+    // Games 1-9 come with invented action-tracker records (the points-only game 10 has none, like a real paper game).
+    seasons: [{ id: '2026-27', label: '2026–27', games: [...[...makeGames(2027, SINGLE, SINGLE), sampleLiveGame('g9', '2027-02-18', SINGLE, 'Pine Ridge')].map(g => ({ ...g, track: sampleTrack(g, 'Sample Team') })), samplePointsOnlyGame('g10', '2027-02-23', SINGLE, 'Oak Park')] }],
   },
   {
     slug: 'sample-home-away',

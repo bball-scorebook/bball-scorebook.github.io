@@ -81,6 +81,7 @@ export function gameFromRow(r: GameRow): Game {
     ...(ourPeriods ? { ourPeriods } : {}),
     ...(oppPeriods ? { oppPeriods } : {}),
     ...(sheet ? { sheet } : {}),
+    ...(sheet?.track ? { track: sheet.track } : {}),
   };
 }
 
