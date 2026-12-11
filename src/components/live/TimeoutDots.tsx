@@ -4,8 +4,8 @@ import * as G from '../../live/game.ts';
 
 /**
  * PROTOTYPE (Ben, 2026-12-11): time-outs left at a glance, beside the score, for the officials. Under split rules
- * (high school): an orange full circle for each 60-second ("full") time-out, a black half circle for each 30; used
- * ones fade to an outline. Overtime boxes appear once the game is in overtime. Two placements to compare:
+ * (high school): an orange circle for each 60-second ("full") time-out left and a black half circle for each 30 left;
+ * a dot disappears when that time-out is used (Ben, 2026-12-11). Overtime fulls (dark ring) appear in overtime. Overtime boxes appear once the game is in overtime. Two placements to compare:
  * one strip for both teams, or each team's dots under its own name.
  */
 export type RefPlace = 'strip' | 'split';
@@ -24,15 +24,13 @@ function Dot({ len, used, ot }: { len: 60 | 30; used: boolean; ot: boolean }) {
   if (len === 60) {
     return (
       <svg width="16" height="16" viewBox="0 0 16 16" role="img" aria-label={title}><title>{title}</title>
-        {used ? <circle cx="8" cy="8" r="6" fill="none" stroke="#a1a1aa" strokeWidth="1.5" strokeDasharray={ot ? '2 2' : undefined} />
-          : <circle cx="8" cy="8" r="6.5" fill="#ea580c" stroke={ot ? '#18181b' : 'none'} strokeWidth={ot ? 1.5 : 0} />}
+        <circle cx="8" cy="8" r="6.25" fill="#ea580c" stroke={ot ? '#18181b' : 'none'} strokeWidth={ot ? 1.5 : 0} />
       </svg>
     );
   }
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" role="img" aria-label={title}><title>{title}</title>
-      {used ? <path d="M8 1.5 A6.5 6.5 0 0 0 8 14.5 Z" fill="none" stroke="#a1a1aa" strokeWidth="1.5" />
-        : <path d="M8 1.5 A6.5 6.5 0 0 0 8 14.5 Z" fill="#18181b" />}
+      <path d="M8 1.75 A6.25 6.25 0 0 0 8 14.25 Z" fill="#18181b" />
     </svg>
   );
 }
@@ -41,10 +39,10 @@ function Dot({ len, used, ot }: { len: 60 | 30; used: boolean; ot: boolean }) {
 export function TimeoutDots({ g, side }: { g: LiveGame; side: Side }) {
   const reg = G.regulationOf(g), otNow = g.period >= reg ? g.period - reg : null;
   const boxes = G.lenTimeoutBoxes(g, side).filter(b => b.ot === null || (otNow !== null && b.ot <= otNow));
-  // Available first, used ones (faded) after them.
-  const byLeft = (a: G.LenBox, b: G.LenBox) => Number(!!a.mark) - Number(!!b.mark);
-  const full = boxes.filter(b => b.len === 60).sort(byLeft), short = boxes.filter(b => b.len === 30).sort(byLeft);
+  // Only the time-outs still available are drawn.
   const left = boxes.filter(b => !b.mark);
+  const full = left.filter(b => b.len === 60), short = left.filter(b => b.len === 30);
+  if (!left.length) return <span className="text-[10px] font-semibold uppercase text-red-700">none</span>;
   return (
     <span className="inline-flex items-center gap-1" aria-label={`Time-outs left: ${left.filter(b => b.len === 60).length} full, ${left.filter(b => b.len === 30).length} thirty`}>
       <span className="inline-flex">{full.map((b, i) => <Dot key={i} len={60} used={!!b.mark} ot={b.ot !== null} />)}</span>
@@ -69,7 +67,7 @@ export function PlaceSwitch() {
 export function TimeoutStrip({ g }: { g: LiveGame }) {
   const letters = G.teamLetters(g);
   return (
-    <span className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs font-bold text-zinc-700" title="Time-outs left (orange = full, black half = 30)">
+    <span className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs font-bold text-zinc-700" title="Time-outs left: orange circle = full, black half circle = 30">
       <span className="text-[10px] font-semibold uppercase text-zinc-500">T/O</span>
       <span className="inline-flex items-center gap-1">{letters.us}<TimeoutDots g={g} side="us" /></span>
       <span className="h-4 w-px bg-zinc-300" />
