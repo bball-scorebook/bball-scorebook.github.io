@@ -1,6 +1,7 @@
 import type { Game, PeriodLine, PlayerLine, Site, TeamTotals } from '../stats/types.ts';
 import { sideFromResult, type ScanResult } from './extraction.ts';
 import type { SheetRecord } from '../live/game.ts';
+import { regulation, rulesFor, type RuleProfile } from '../rules/profiles.ts';
 
 /** The editable game on the scorekeeper's review screen. */
 export interface Draft {
@@ -20,7 +21,9 @@ export interface Draft {
 
 export const blankLine = (jersey = ''): PlayerLine => ({ jersey, periods: 0, fouls: 0, techs: 0, fg2: 0, fg3: 0, fta: 0, ftm: 0 });
 export const blankTotals = (): TeamTotals => ({ fg2: 0, fg3: 0, fta: 0, ftm: 0, fouls: 0, techs: 0 });
-export const blankPeriods = (): PeriodLine => ({ points: [0, 0, 0, 0, 0], teamFouls: [0, 0, 0, 0, 0] });
+/** Zeros for each regulation period of the rules (COMSAC: 5). */
+export const blankPeriods = (rules: RuleProfile = rulesFor()): PeriodLine =>
+  ({ points: Array(regulation(rules)).fill(0), teamFouls: Array(regulation(rules)).fill(0) });
 
 export function blankDraft(today: string): Draft {
   return { date: today, opponent: '', site: 'home', ourScore: 0, oppScore: 0, players: [], oppTotals: null, ourPeriods: null, oppPeriods: null };

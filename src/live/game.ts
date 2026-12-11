@@ -2,6 +2,10 @@ import { parseTrackRecord, type TrackRecord } from '../tracker/track.ts';
 import type { Kept, PeriodLine, PlayerLine, TeamTotals } from '../stats/types.ts';
 import { BONUS_FOUL, TEAM_FOUL_BOXES } from '../stats/types.ts';
 import type { Draft } from '../scan/draft.ts';
+import {
+  fullClock as profileClock, isOvertime, maxPeriods, minutesOf, periodLabel, periodSlot, regulation, rulesOf, timeoutBoxCount,
+  DEFAULT_RULES, isRulesKey, type RuleProfile, type RulesKey,
+} from '../rules/profiles.ts';
 
 /**
  * A game kept live on the scorekeeper's laptop: a list of taps ("marks"), from
@@ -13,15 +17,24 @@ import type { Draft } from '../scan/draft.ts';
  */
 
 export type Side = 'us' | 'them';
-/** 0-4 are periods 1-5; 5 is overtime. */
-export type Period = 0 | 1 | 2 | 3 | 4 | 5;
-export const PERIOD_LABELS = ['1st', '2nd', '3rd', '4th', '5th', 'OT'] as const;
-export const REGULATION = 5;
+/**
+ * A period, counted from 0: regulation periods first, then the overtime columns
+ * (COMSAC: 0-4 are periods 1-5, 5 is overtime). The game's rule profile says how many
+ * of each (`src/rules/profiles.ts`).
+ */
+export type Period = number;
 export const MAX_PERSONAL = 5;
 export const MAX_TECHS = 2;
 export const COACH_TECHS = 3;
-/** Five time-out boxes; the fifth is for overtime only. */
-export const TIMEOUT_BOXES = 5;
+
+/** The game's rule profile: its `rules` key, or COMSAC for a game without one. */
+export const rulesOfGame = (g: Pick<LiveGame, 'rules'>): RuleProfile => rulesOf(g);
+/** Short label of a period ("1st", "OT") under the game's rules. */
+export const periodName = (g: Pick<LiveGame, 'rules'>, p: Period) => periodLabel(rulesOf(g), p);
+/** True for an overtime period under the game's rules. */
+export const inOvertime = (g: Pick<LiveGame, 'rules'>, p: Period = (g as LiveGame).period) => isOvertime(rulesOf(g), p);
+/** Regulation periods under the game's rules (COMSAC: 5). */
+export const regulationOf = (g: Pick<LiveGame, 'rules'>) => regulation(rulesOf(g));
 
 export interface RosterEntry {
   jersey: string;
@@ -55,6 +68,8 @@ export type PossessionKind = 'tip' | 'start' | 'jump';
 
 export interface LiveGame {
   id: string;
+  /** The rule profile this game is kept under (`src/rules/profiles.ts`); none = COMSAC. */
+  rules?: RulesKey;
   createdAt: string;
   date: string;
   site: 'home' | 'away';
@@ -108,7 +123,7 @@ export interface LiveGame {
 export interface PastSheet {
   /** Our running score: each slashed number. */
   running: number[];
-  /** Our team fouls in periods 1-5 and overtime, as kept on paper. */
+  /** Our team fouls in each period column (COMSAC: periods 1-5 and overtime), as kept on paper. */
   teamFouls: number[];
   opp: { score: number; totals: TeamTotals | null };
   /**
@@ -152,7 +167,8 @@ export function upgradePast(g: LiveGame): LiveGame {
   return { ...g, past: { ...rest, mode: 'totals', kept: NO_KEPT, totals } };
 }
 
-export const blankPast = (): PastSheet => ({ running: [], teamFouls: [0, 0, 0, 0, 0, 0], opp: { score: 0, totals: null } });
+export const blankPast = (rules: RuleProfile = rulesOf(null)): PastSheet =>
+  ({ running: [], teamFouls: Array(maxPeriods(rules)).fill(0), opp: { score: 0, totals: null } });
 
 /**
  * A team we keep the book for, saved on this laptop with its roster (names never
@@ -329,9 +345,10 @@ export function teamLetters(g: LiveGame): Record<Side, string> {
   return school.problem ? homeVisitorLetters(g.site) : school.letters;
 }
 
-/** Minutes in each period: periods 1-3 run 4:00, periods 4-5 run 6:00, overtime 3:00. */
-export const PERIOD_MINUTES = [4, 4, 4, 6, 6, 3] as const;
-export const fullClock = (p: Period) => `${PERIOD_MINUTES[p]}:00`;
+/** Minutes in a period under the game's rules (COMSAC: periods 1-3 run 4:00, periods 4-5 6:00, overtime 3:00). */
+export const periodMinutes = (g: Pick<LiveGame, 'rules'>, p: Period) => minutesOf(rulesOf(g), p);
+/** The clock at the start of a period, e.g. "4:00". */
+export const fullClock = (g: Pick<LiveGame, 'rules'>, p: Period) => profileClock(rulesOf(g), p);
 
 export function newGame(id: string, now: Date): LiveGame {
   return {
@@ -417,38 +434,44 @@ export function togglePlayed(g: LiveGame, side: Side, jersey: string): LiveGame 
 export type TimeoutMark = Extract<Mark, { kind: 'timeout' }>;
 
 /**
- * Time-outs placed as on the sheet: regulation time-outs fill boxes 1-4; the
- * shaded 5th box is for overtime only. In overtime the 5th box is used first,
- * then any regulation box left empty.
+ * Time-outs placed as on the sheet: regulation time-outs fill the regulation boxes
+ * (COMSAC: 1-4); each overtime adds its own shaded box(es), for overtime only (COMSAC:
+ * the 5th). In overtime the team's own overtime boxes are used first (that overtime's,
+ * then any earlier overtime's left empty), then any regulation box left empty.
  */
 export function timeoutBoxes(g: LiveGame, side: Side): (TimeoutMark | null)[] {
+  const r = rulesOf(g), reg = regulation(r), n = r.timeouts.regulation, per = r.timeouts.perOvertime;
   const ts = g.marks.filter((m): m is TimeoutMark => m.kind === 'timeout' && m.side === side);
-  const boxes: (TimeoutMark | null)[] = Array(TIMEOUT_BOXES).fill(null);
-  ts.filter(m => m.period < REGULATION).slice(0, TIMEOUT_BOXES - 1).forEach((m, i) => { boxes[i] = m; });
-  for (const m of ts.filter(m => m.period === 5)) {
-    if (!boxes[TIMEOUT_BOXES - 1]) boxes[TIMEOUT_BOXES - 1] = m;
-    else { const i = boxes.findIndex((b, k) => !b && k < TIMEOUT_BOXES - 1); if (i >= 0) boxes[i] = m; }
+  const boxes: (TimeoutMark | null)[] = Array(timeoutBoxCount(r)).fill(null);
+  ts.filter(m => m.period < reg).slice(0, n).forEach((m, i) => { boxes[i] = m; });
+  for (const m of ts.filter(m => m.period >= reg)) {
+    const slot = periodSlot(r, m.period) - reg;
+    const own = Array.from({ length: per }, (_, k) => n + slot * per + k);
+    const earlier = Array.from({ length: slot * per }, (_, k) => n + k);
+    const i = [...own, ...earlier].find(k => !boxes[k]) ?? boxes.findIndex((b, k) => !b && k < n);
+    if (i !== undefined && i >= 0) boxes[i] = m;
   }
   return boxes;
 }
 
-/** Whether the team can take a time-out now (four in regulation; overtime adds the 5th box). */
+/** Whether the team can take a time-out now (COMSAC: four in regulation; overtime adds the 5th box). */
 export function canTakeTimeout(g: LiveGame, side: Side): boolean {
-  const b = timeoutBoxes(g, side);
-  return g.period === 5 ? b.some(x => !x) : b.slice(0, TIMEOUT_BOXES - 1).some(x => !x);
+  const r = rulesOf(g), reg = regulation(r), b = timeoutBoxes(g, side);
+  const usable = isOvertime(r, g.period) ? r.timeouts.regulation + (periodSlot(r, g.period) - reg + 1) * r.timeouts.perOvertime : r.timeouts.regulation;
+  return b.slice(0, usable).some(x => !x);
 }
 
 /** Record a time-out with the time left on the clock when it was called (e.g. "2:41"). */
 export function addTimeout(g: LiveGame, side: Side, clock?: string): LiveGame {
   if (!canTakeTimeout(g, side)) return g;
-  const ok = clock !== undefined && validClock(g.period, clock);
+  const ok = clock !== undefined && validClock(g.period, clock, rulesOf(g));
   return push(g, ok ? { kind: 'timeout', side, clock } : { kind: 'timeout', side });
 }
 
-/** A clock reading that fits the period (0:00 up to the full period). */
-export function validClock(period: Period, clock: string): boolean {
+/** A clock reading that fits the period (0:00 up to the full period) under the rules (COMSAC when none are given). */
+export function validClock(period: Period, clock: string, rules: RuleProfile = rulesOf(null)): boolean {
   const secs = clockSeconds(clock);
-  return secs !== null && secs <= PERIOD_MINUTES[period] * 60;
+  return secs !== null && secs <= minutesOf(rules, period) * 60;
 }
 
 /**
@@ -499,8 +522,8 @@ export function possessionStep(g: LiveGame): PossessionStep {
   const pobs = pobMarks(g);
   const arrow = possessionArrow(g);
   if (!pobs.some(m => (m.ap ?? 'jump') === 'tip') || !arrow) return { kind: 'tip' };
-  if (g.period === 5 && !pobs.some(m => m.period === 5 && m.ap === 'tip')) return { kind: 'tip' };
-  if (g.period >= 1 && g.period <= 4 && !pobs.some(m => m.period === g.period && m.ap === 'start')) return { kind: 'start', side: arrow };
+  if (inOvertime(g) && !pobs.some(m => m.period === g.period && m.ap === 'tip')) return { kind: 'tip' };
+  if (g.period >= 1 && g.period < regulationOf(g) && !pobs.some(m => m.period === g.period && m.ap === 'start')) return { kind: 'start', side: arrow };
   if (g.jumpPending) return { kind: 'jump', side: arrow };
   return { kind: 'idle', side: arrow };
 }
@@ -508,7 +531,7 @@ export function possessionStep(g: LiveGame): PossessionStep {
 /** Tip-off (or the overtime jump ball) won by `side`: the arrow then points to the other team. */
 export function recordTip(g: LiveGame, side: Side): LiveGame {
   if (possessionStep(g).kind !== 'tip') return g;
-  return { ...push(g, { kind: 'pob', side, clock: fullClock(g.period), ap: 'tip' }), jumpPending: false };
+  return { ...push(g, { kind: 'pob', side, clock: fullClock(g, g.period), ap: 'tip' }), jumpPending: false };
 }
 
 export function callJumpBall(g: LiveGame): LiveGame {
@@ -528,7 +551,7 @@ export function recordJumpInbound(g: LiveGame, clock: string): LiveGame {
 export function recordPeriodStart(g: LiveGame): LiveGame {
   const step = possessionStep(g);
   if (step.kind !== 'start') return g;
-  return { ...push(g, { kind: 'pob', side: step.side, clock: fullClock(g.period), ap: 'start' }), jumpPending: false };
+  return { ...push(g, { kind: 'pob', side: step.side, clock: fullClock(g, g.period), ap: 'start' }), jumpPending: false };
 }
 
 /** Seconds from an "m:ss" clock, or null. */
@@ -583,8 +606,8 @@ export function lineFor(g: LiveGame, side: Side, jersey: string): LiveLine {
     jersey, fg2, fg3, fta: fts.length, ftm,
     fouls: ms.filter(m => m.kind === 'foul').length,
     techs: ms.filter(m => m.kind === 'tech').length,
-    // The sheet's PERIODS PLAYED boxes are 1-5; overtime is not counted.
-    periods: playedIn.filter(p => p < REGULATION).length,
+    // The sheet's PERIODS PLAYED boxes are the regulation periods (COMSAC 1-5); overtime is not counted.
+    periods: playedIn.filter(p => p < regulationOf(g)).length,
     points: fg2 * 2 + fg3 * 3 + ftm,
     ftPct: fts.length ? ftm / fts.length : null,
     playedIn,
@@ -598,8 +621,11 @@ export const score = (g: LiveGame, side: Side) =>
     : side === 'us' && isTotalsSheet(g) ? totalsLines(g).reduce((s, l) => s + l.points, 0)
       : g.marks.filter(m => m.side === side).reduce((s, m) => s + markPoints(m), 0);
 
-/** Periods to show: 5, plus overtime once anything happens in it or it is selected. */
-export const periodCount = (g: LiveGame) => (g.period === 5 || g.marks.some(m => m.period === 5) ? 6 : 5);
+/** Periods to show: the regulation periods, plus each overtime column once anything happens in it or it is selected. */
+export function periodCount(g: LiveGame): number {
+  const r = rulesOf(g);
+  return Math.min(maxPeriods(r), Math.max(regulation(r), g.period + 1, ...g.marks.map(m => m.period + 1)));
+}
 
 export const periodPoints = (g: LiveGame, side: Side): number[] =>
   Array.from({ length: periodCount(g) }, (_, p) => g.marks.filter(m => m.side === side && m.period === p).reduce((s, m) => s + markPoints(m), 0));
@@ -613,8 +639,17 @@ export const teamFouls = (g: LiveGame, side: Side, period: Period) =>
   g.past ? (side === 'us' && !isTotalsSheet(g) ? g.past.teamFouls[period] ?? 0 : 0)
     : g.marks.filter(m => m.side === side && m.period === period && (m.kind === 'foul' || m.kind === 'tech' || m.kind === 'coachTech')).length;
 
-/** Team fouls toward the bonus: every period starts at zero, overtime too (COMSAC 6e: "Fouls reset"). */
-export const bonusFouls = (g: LiveGame, side: Side, period: Period = g.period) => teamFouls(g, side, period);
+/**
+ * Team fouls toward the bonus: every period starts at zero (COMSAC 6e: "Fouls reset", overtime too). Under rules
+ * where they carry over (MHSAA), overtime keeps counting from the last regulation period.
+ */
+export function bonusFouls(g: LiveGame, side: Side, period: Period = g.period): number {
+  const r = rulesOf(g);
+  if (!r.overtime.foulsCarryOver || !isOvertime(r, period)) return teamFouls(g, side, period);
+  let n = 0;
+  for (let p = regulation(r) - 1; p <= period; p++) n += teamFouls(g, side, p);
+  return n;
+}
 
 /** True when the side has reached the 5th team foul this period, so the other team shoots two. */
 export const inBonusAgainst = (g: LiveGame, side: Side, period: Period = g.period) => bonusFouls(g, side, period) >= BONUS_FOUL;
@@ -728,6 +763,11 @@ export interface SheetRecord {
   staff?: Staff;
   /** The action tracker's record for this game (numbers only), when a tracker was linked (2026-12-09). */
   track?: TrackRecord;
+  /**
+   * The rule profile, written only for games not kept under COMSAC (a record without it is COMSAC). No such games
+   * exist yet: the database's sheet check must allow this key first (MHSAA phase 2).
+   */
+  rules?: RulesKey;
 }
 
 /** A totals sheet in the saved record: what it kept, and the players who played (stats not kept are left out). */
@@ -761,10 +801,11 @@ export function toSheetRecord(g: LiveGame): SheetRecord {
     // A totals sheet keeps no marks: any typed in full mode first are left out.
     marks: isTotalsSheet(g) ? [] : g.marks.map(m => ({ ...m })),
     letters: teamLetters(g),
-    ...(isTotalsSheet(g) ? { past: { running: [], teamFouls: [0, 0, 0, 0, 0, 0], totals: sheetTotals(g) } }
+    ...(isTotalsSheet(g) ? { past: { running: [], teamFouls: Array(maxPeriods(rulesOf(g))).fill(0), totals: sheetTotals(g) } }
       : g.past ? { past: { running: [...g.past.running], teamFouls: [...g.past.teamFouls] } } : {}),
     ...(staffOf(g) ? { staff: staffOf(g) } : {}),
     ...(g.track && !g.past ? { track: g.track } : {}),
+    ...(g.rules && g.rules !== DEFAULT_RULES ? { rules: g.rules } : {}),
   };
 }
 
@@ -774,13 +815,14 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 /** Accept a saved record only in the expected shape; anything else is dropped. */
 export function parseSheetRecord(v: unknown): SheetRecord | undefined {
   if (!isObj(v) || v.version !== 1 || !isObj(v.rosters) || !Array.isArray(v.marks)) return undefined;
+  const rules = rulesOf({ rules: isRulesKey(v.rules) ? v.rules : null });
   const roster = (x: unknown) => (Array.isArray(x) ? x : [])
     .filter(isObj).map(r => String(r.jersey ?? '')).filter(j => /^\d{1,2}$/.test(j)).map(jersey => ({ jersey }));
   const marks: Mark[] = [];
   for (const m of v.marks.slice(0, 2000)) {
     if (!isObj(m) || !KINDS.has(String(m.kind)) || (m.side !== 'us' && m.side !== 'them')) continue;
     const period = Number(m.period), id = Number(m.id);
-    if (!Number.isInteger(period) || period < 0 || period > 5 || !Number.isInteger(id)) continue;
+    if (!Number.isInteger(period) || period < 0 || period >= maxPeriods(rules) || !Number.isInteger(id)) continue;
     const base = { id, side: m.side as Side, period: period as Period, ...(typeof m.at === 'number' && Number.isFinite(m.at) ? { at: m.at } : {}) };
     const jersey = typeof m.jersey === 'string' && /^\d{1,2}$/.test(m.jersey) ? m.jersey : null;
     switch (m.kind) {
@@ -788,7 +830,7 @@ export function parseSheetRecord(v: unknown): SheetRecord | undefined {
       case 'ft': if (jersey) marks.push({ ...base, kind: 'ft', jersey, made: m.made === true }); break;
       case 'foul': case 'tech': case 'played': if (jersey) marks.push({ ...base, kind: m.kind, jersey }); break;
       case 'timeout': {
-        const clock = typeof m.clock === 'string' && validClock(base.period, m.clock) ? m.clock : null;
+        const clock = typeof m.clock === 'string' && validClock(base.period, m.clock, rules) ? m.clock : null;
         marks.push(clock ? { ...base, kind: 'timeout', clock } : { ...base, kind: 'timeout' });
         break;
       }
@@ -809,22 +851,24 @@ export function parseSheetRecord(v: unknown): SheetRecord | undefined {
     rosters: { us: roster(v.rosters.us), them: roster(v.rosters.them) },
     marks,
     ...(validLetters(v.letters) ? { letters: { us: v.letters.us, them: v.letters.them } } : {}),
-    ...(isObj(v.past) ? { past: parsePast(v.past) } : {}),
+    ...(isObj(v.past) ? { past: parsePast(v.past, rules) } : {}),
     ...(staff ? { staff } : {}),
     ...(parseTrackRecord(v.track) ? { track: parseTrackRecord(v.track)! } : {}),
+    ...(rules.key !== DEFAULT_RULES ? { rules: rules.key } : {}),
   };
 }
 
 const ints = (x: unknown, max: number, len: number) =>
   (Array.isArray(x) ? x : []).slice(0, len).filter((n): n is number => Number.isInteger(n) && n >= 0 && n <= max);
 
-function parsePast(p: Record<string, unknown>): NonNullable<SheetRecord['past']> {
-  const fouls = ints(p.teamFouls, 30, 6);
+function parsePast(p: Record<string, unknown>, rules: RuleProfile): NonNullable<SheetRecord['past']> {
+  const n = maxPeriods(rules);
+  const fouls = ints(p.teamFouls, 30, n);
   const totals = isObj(p.totals) ? parseTotals(p.totals)
     // Older records: a points-only list, i.e. totals that kept nothing beyond points.
     : Array.isArray(p.points) ? parseTotals({ kept: NO_KEPT, players: p.points }) : undefined;
   return {
-    running: [...new Set(ints(p.running, 200, 200))].sort((a, b) => a - b), teamFouls: [0, 1, 2, 3, 4, 5].map(i => fouls[i] ?? 0),
+    running: [...new Set(ints(p.running, 200, 200))].sort((a, b) => a - b), teamFouls: Array.from({ length: n }, (_, i) => fouls[i] ?? 0),
     ...(totals ? { totals } : {}),
   };
 }
@@ -859,6 +903,7 @@ export function fromSheetRecord(r: SheetRecord, meta: { id: string; date: string
     id: meta.id, createdAt: '', date: meta.date, site: meta.site, usName: r.usName, themName: r.themName,
     rosters: { us: r.rosters.us.map(x => ({ jersey: x.jersey, name: '' })), them: r.rosters.them.map(x => ({ jersey: x.jersey, name: '' })) },
     period: 0, marks: r.marks, nextId: r.marks.reduce((n, m) => Math.max(n, m.id + 1), 1),
+    ...(r.rules ? { rules: r.rules } : {}),
     ...(r.letters ? { letters: r.letters } : {}),
     ...(r.staff?.coaches ? { coaches: { us: r.staff.coaches.us ?? '', them: r.staff.coaches.them ?? '' } } : {}),
     ...(r.staff?.scorer ? { scorer: r.staff.scorer } : {}),
@@ -878,7 +923,7 @@ export function newPastGame(id: string, now: Date): LiveGame {
   return { ...newGame(id, now), past: blankPast() };
 }
 
-const pastOf = (g: LiveGame): PastSheet => g.past ?? blankPast();
+const pastOf = (g: LiveGame): PastSheet => g.past ?? blankPast(rulesOf(g));
 
 /** Slash or un-slash a number in our running score. */
 export function toggleRunning(g: LiveGame, n: number): LiveGame {
@@ -887,7 +932,7 @@ export function toggleRunning(g: LiveGame, n: number): LiveGame {
   return { ...g, past: { ...p, running } };
 }
 
-/** Set our team fouls for a period (0-10 in periods 1-5; overtime too). */
+/** Set our team fouls for a period (0-10 in each period column, overtime too). */
 export function setPastTeamFouls(g: LiveGame, period: Period, n: number): LiveGame {
   const p = pastOf(g);
   return { ...g, past: { ...p, teamFouls: p.teamFouls.map((v, i) => (i === period ? Math.max(0, Math.min(TEAM_FOUL_BOXES, n)) : v)) } };
@@ -1046,8 +1091,8 @@ export function pastChecks(g: LiveGame): PastCheck[] {
     const did = l.points || l.fta || l.fouls || l.techs;
     if (did && !l.playedIn.length) out.push({ level: 'warn', text: `#${l.jersey} has marks but no periods played.` });
     const scored = g.marks.filter(m => (m.kind === 'fg' || m.kind === 'ft') && m.side === 'us' && m.jersey === l.jersey).map(m => m.period);
-    const off = [...new Set(scored)].filter(per => per < REGULATION && l.playedIn.length && !l.playedIn.includes(per));
-    if (off.length) out.push({ level: 'warn', text: `#${l.jersey} has points or free throws in ${off.map(x => PERIOD_LABELS[x]).join(', ')} but isn't marked as playing then.` });
+    const off = [...new Set(scored)].filter(per => per < regulationOf(g) && l.playedIn.length && !l.playedIn.includes(per));
+    if (off.length) out.push({ level: 'warn', text: `#${l.jersey} has points or free throws in ${off.map(x => periodName(g, x)).join(', ')} but isn't marked as playing then.` });
   }
   const onRoster = new Set(g.rosters.us.map(r => r.jersey));
   const strays = [...new Set(g.marks.filter(m => m.side === 'us' && 'jersey' in m && !onRoster.has(m.jersey) && markPoints(m) > 0).map(m => (m as { jersey: string }).jersey))];

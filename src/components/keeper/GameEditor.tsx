@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { keptFouls, keptPeriods, keptShooting, type PeriodLine, type PlayerLine, type TeamTotals } from '../../stats/types.ts';
-import { linePoints } from '../../stats/season.ts';
+import { gameRules, linePoints } from '../../stats/season.ts';
+import type { RuleProfile } from '../../rules/profiles.ts';
 import { checkGame } from '../../stats/validate.ts';
 import { applyScan, blankLine, blankPeriods, blankTotals, draftToGame, type Draft } from '../../scan/draft.ts';
 import { scanPage } from '../../scan/api.ts';
@@ -58,9 +59,9 @@ function ScanButton({ label, onFile, busy }: { label: string; onFile: (f: File) 
   );
 }
 
-function PeriodInputs({ value, onChange, who }: { value: PeriodLine; onChange: (p: PeriodLine) => void; who: string }) {
+function PeriodInputs({ value, onChange, who, rules }: { value: PeriodLine; onChange: (p: PeriodLine) => void; who: string; rules: RuleProfile }) {
   const set = (k: 'points' | 'teamFouls', i: number, v: number) => onChange({ ...value, [k]: value[k].map((x, j) => (j === i ? v : x)) });
-  const labels = ['1st', '2nd', '3rd', '4th', '5th', 'OT'].slice(0, value.points.length);
+  const labels = rules.labels.slice(0, value.points.length);
   return (
     <div className="overflow-x-auto">
       <table className="num text-sm">
@@ -136,6 +137,8 @@ export function GameEditor({ initial, title, onSave, onCancel }: {
   };
 
   const issues = useMemo(() => checkGame({ id: 'draft', ...draftToGame(d) }), [d]);
+  // The game's rule profile, from its saved sheet (COMSAC for every game so far).
+  const rules = gameRules(draftToGame(d));
   const errors = issues.filter(i => i.level === 'error');
   const lineTotal = d.players.reduce((s, l) => s + linePoints(l), 0);
 
@@ -273,9 +276,9 @@ export function GameEditor({ initial, title, onSave, onCancel }: {
                 <span className="font-semibold text-zinc-600">By period</span>
                 <button type="button" className="text-zinc-500 underline" onClick={() => setD({ ...d, ourPeriods: null })}>Leave out</button>
               </div>
-              <PeriodInputs who="Our" value={d.ourPeriods} onChange={p => setD({ ...d, ourPeriods: p })} />
+              <PeriodInputs rules={rules} who="Our" value={d.ourPeriods} onChange={p => setD({ ...d, ourPeriods: p })} />
             </>
-          ) : <button type="button" className="text-sm text-accent underline" onClick={() => setD({ ...d, ourPeriods: blankPeriods() })}>Add period scores and team fouls</button>}
+          ) : <button type="button" className="text-sm text-accent underline" onClick={() => setD({ ...d, ourPeriods: blankPeriods(rules) })}>Add period scores and team fouls</button>}
         </div>
       </Section>
 
@@ -309,9 +312,9 @@ export function GameEditor({ initial, title, onSave, onCancel }: {
                 <span className="font-semibold text-zinc-600">By period</span>
                 <button type="button" className="text-zinc-500 underline" onClick={() => setD({ ...d, oppPeriods: null })}>Leave out</button>
               </div>
-              <PeriodInputs who="Opponent" value={d.oppPeriods} onChange={p => setD({ ...d, oppPeriods: p })} />
+              <PeriodInputs rules={rules} who="Opponent" value={d.oppPeriods} onChange={p => setD({ ...d, oppPeriods: p })} />
             </>
-          ) : <button type="button" className="text-sm text-accent underline" onClick={() => setD({ ...d, oppPeriods: blankPeriods() })}>Add opponent period scores and team fouls</button>}
+          ) : <button type="button" className="text-sm text-accent underline" onClick={() => setD({ ...d, oppPeriods: blankPeriods(rules) })}>Add opponent period scores and team fouls</button>}
         </div>
       </Section>
 

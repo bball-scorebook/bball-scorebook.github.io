@@ -2,7 +2,7 @@ import { useFullscreen } from '../components/useFullscreen.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { startPastGame } from './PastGamePage.tsx';
-import type { LiveGame, Period, RosterEntry, Side } from '../live/game.ts';
+import type { LiveGame, RosterEntry, Side } from '../live/game.ts';
 import * as G from '../live/game.ts';
 import { deleteGame, forgetOurTeam, listGames, listOurTeams, loadGame, loadOurTeam, newId, saveGame, saveOurTeam } from '../live/storage.ts';
 import { practiceGame } from '../live/samples.ts';
@@ -10,6 +10,7 @@ import { TeamPanel, type PanelActions } from '../components/live/TeamPanel.tsx';
 import { PobStrip, PossessionPanel } from '../components/live/Possession.tsx';
 import { OfficialsBar, StatusBadges, TableCard } from '../components/live/Alerts.tsx';
 import { tierFor } from '../live/rules.ts';
+import type { RuleProfile } from '../rules/profiles.ts';
 import { DemoPanel, demoGame } from '../components/live/Demo.tsx';
 import { scoresheetPdf, sheetFileName, warmUpPdf } from '../export/sheetPdf.ts';
 import { shortDate } from '../components/format.ts';
@@ -109,17 +110,20 @@ function GameList() {
 
 // ------------------------------------------------------------------ setup
 
-function RosterEditor({ title, roster, onChange, extenuating, onExtenuating }: {
+function RosterEditor({ title, roster, onChange, extenuating, onExtenuating, rules }: {
   title: string; roster: RosterEntry[]; onChange: (r: RosterEntry[]) => void;
   extenuating: boolean; onExtenuating: (v: boolean) => void;
+  /** The game's rule profile: its playing-time limits, if any. */
+  rules: RuleProfile;
 }) {
   const rows = roster.length ? roster : [{ jersey: '', name: '' }];
   const set = (i: number, patch: Partial<RosterEntry>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const nums = rows.map(r => r.jersey).filter(Boolean);
   const dup = new Set(nums).size !== nums.length;
-  // COMSAC playing-time limits depend on the players here today.
+  // Playing-time limits (COMSAC) depend on the players here today.
   const here = new Set(rows.filter(r => r.jersey && !r.absent).map(r => r.jersey)).size;
-  const tier = tierFor(here, extenuating);
+  const limits = rules.playingTime;
+  const tier = limits ? tierFor(here, extenuating, limits) : null;
   // Keyboard entry: Enter in No. jumps to Name; Enter in Name goes to the next
   // row's No. (adding a row at the end). Focus waits for the new row to render.
   const tableRef = useRef<HTMLTableElement>(null);
@@ -143,8 +147,8 @@ function RosterEditor({ title, roster, onChange, extenuating, onExtenuating }: {
   return (
     <div className="rounded-xl border border-zinc-200 bg-white p-3">
       <h3 className="font-semibold">{title}</h3>
-      <p className="mb-2 mt-0.5 text-sm"><strong>{here} here today</strong> <span className="text-zinc-600">· {tier.label}</span></p>
-      {tier.key === '8-10' && (
+      <p className="mb-2 mt-0.5 text-sm"><strong>{here} here today</strong>{tier && <span className="text-zinc-600"> · {tier.label}</span>}</p>
+      {limits && here <= limits.extenuatingMax && (
         <label className="mb-2 flex items-start gap-2 rounded-md bg-zinc-50 p-2 text-sm">
           <input type="checkbox" checked={extenuating} onChange={e => onExtenuating(e.target.checked)} className="mt-0.5" />
           <span>Extenuating circumstances explained to the opposing coach before the game (1st-period players may play the 3rd).</span>
@@ -220,7 +224,8 @@ function Setup({ g, onDone, onChange }: { g: LiveGame; onDone: () => void; onCha
         {(['us', 'them'] as const).map(side => (
           <RosterEditor key={side} title={side === 'us' ? g.usName || 'Our team' : g.themName || 'Opponent'} roster={draft[side]}
             onChange={r => setDraft(d => ({ ...d, [side]: r }))}
-            extenuating={!!g.extenuating?.[side]} onExtenuating={v => onChange({ ...g, extenuating: { ...g.extenuating, [side]: v } })} />
+            extenuating={!!g.extenuating?.[side]} onExtenuating={v => onChange({ ...g, extenuating: { ...g.extenuating, [side]: v } })}
+            rules={G.rulesOfGame(g)} />
         ))}
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-3">
@@ -466,8 +471,8 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
             <span className="flex justify-start">{arrow === 'them' && arrowPill('right')}</span>
           </div>
           <div role="radiogroup" aria-label="Current period" className="flex overflow-hidden rounded-lg border border-zinc-300">
-            {G.PERIOD_LABELS.map((label, p) => (
-              <button key={label} type="button" role="radio" aria-checked={g.period === p} onClick={() => apply(x => G.setPeriod(x, p as Period))}
+            {G.rulesOfGame(g).labels.map((label, p) => (
+              <button key={label} type="button" role="radio" aria-checked={g.period === p} onClick={() => apply(x => G.setPeriod(x, p))}
                 className={`px-3 py-1.5 text-sm font-semibold ${g.period === p ? 'bg-zinc-900 text-white' : 'bg-white text-zinc-700 hover:bg-zinc-100'}`}>{label}</button>
             ))}
           </div>
@@ -499,7 +504,7 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
         <table className="num rounded-xl border border-zinc-200 bg-white text-sm">
           <thead className="text-xs text-zinc-500">
             <tr><th className="px-2 py-1 text-left font-medium">Period scores</th>
-              {Array.from({ length: periods }, (_, p) => <th key={p} className={`px-2 py-1 font-medium ${p === g.period ? 'text-accent' : ''}`}>{G.PERIOD_LABELS[p]}</th>)}
+              {Array.from({ length: periods }, (_, p) => <th key={p} className={`px-2 py-1 font-medium ${p === g.period ? 'text-accent' : ''}`}>{G.periodName(g, p)}</th>)}
               <th className="px-2 py-1 font-semibold">Final</th></tr>
           </thead>
           <tbody>
@@ -511,7 +516,7 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
                   {pp[s].map((v, p) => {
                     run += v;
                     const future = p > g.period && !g.marks.some(m => m.period === p);
-                    return <td key={p} className="px-2 py-1 text-center" title={future ? undefined : `${v} in the ${G.PERIOD_LABELS[p]}`}>{future ? '' : run}</td>;
+                    return <td key={p} className="px-2 py-1 text-center" title={future ? undefined : `${v} in the ${G.periodName(g, p)}`}>{future ? '' : run}</td>;
                   })}
                   <td className="px-2 py-1 text-center font-bold">{G.score(g, s)}</td>
                 </tr>

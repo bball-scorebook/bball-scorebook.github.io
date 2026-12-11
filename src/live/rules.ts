@@ -1,8 +1,10 @@
 /**
- * COMSAC playing-time rules and the alerts the scorekeeper acts on. Pure
- * functions of the live game, so they can be tested on their own.
+ * Playing-time rules and the alerts the scorekeeper acts on. Pure functions of the
+ * live game, so they can be tested on their own. The numbers come from the game's
+ * rule profile (`src/rules/profiles.ts`); a profile without playing-time rules
+ * (high school) has no limits, and no running clock or no-press rule when it says so.
  *
- * Playing time (COMSAC rules 5d, 5e, 6b), by players on the game-day roster:
+ * COMSAC playing time (rules 5d, 5e, 6b), by players on the game-day roster:
  *   15 or more: at most 1 first-half period (periods 1-3), 3 in the game.
  *   11-14:      at most 2 first-half periods, 3 in the game; no period-1 player in period 3.
  *   8-10:       at most 2 first-half periods, 4 in the game; no period-1 player in period 3
@@ -15,22 +17,17 @@
 import type { LiveGame, Period, Side } from './game.ts';
 import * as G from './game.ts';
 import { BONUS_FOUL } from '../stats/types.ts';
+import { isOvertime, isSecondHalf, periodLabel, regulation, rulesFor, NO_LIMITS, type PlayingTime, type RuleProfile, type Tier } from '../rules/profiles.ts';
 
-export type TierKey = '15+' | '11-14' | '8-10';
-export interface Tier { key: TierKey; firstHalf: number; game: number; p1NotP3: boolean; label: string }
+export type { Tier } from '../rules/profiles.ts';
 
-export function tierFor(players: number, extenuating = false): Tier {
-  if (players >= 15) return { key: '15+', firstHalf: 1, game: 3, p1NotP3: true, label: '15+ players: 1 first-half period, 3 in the game' };
-  if (players >= 11) return { key: '11-14', firstHalf: 2, game: 3, p1NotP3: true, label: '11-14 players: 2 first-half periods, 3 in the game, no 1st-period player in the 3rd' };
-  return {
-    key: '8-10', firstHalf: 2, game: 4, p1NotP3: !extenuating,
-    label: `${players < 8 ? 'Under 8 players (8-10 limits)' : '8-10 players'}: 2 first-half periods, 4 in the game${extenuating ? ' (extenuating: 1st-period players may play the 3rd)' : ', no 1st-period player in the 3rd'}`,
-  };
+/** The playing-time tier for a number of players here today (COMSAC's limits unless others are given). */
+export function tierFor(players: number, extenuating = false, limits: PlayingTime = rulesFor().playingTime!): Tier {
+  return limits.tierFor(players, extenuating);
 }
 
-/** Overtime counts as part of the 5th period for playing time. */
-export const rulePeriod = (p: Period): number => (p === 5 ? 4 : p);
-const ORD = ['1st', '2nd', '3rd', '4th', '5th'];
+/** Overtime counts as part of the last regulation period for playing time (COMSAC: the 5th). */
+export const rulePeriod = (g: Pick<LiveGame, 'rules'>, p: Period): number => (isOvertime(G.rulesOfGame(g), p) ? regulation(G.rulesOfGame(g)) - 1 : p);
 
 const injuryPeriod = (g: LiveGame, side: Side, jersey: string): Period | null =>
   g.marks.find(m => m.kind === 'injury' && m.side === side && m.jersey === jersey)?.period ?? null;
@@ -40,8 +37,11 @@ export function rosterCount(g: LiveGame, side: Side, period: Period = g.period):
   return G.present(g, side).filter(r => { const p = injuryPeriod(g, side, r.jersey); return p === null || p >= period; }).length;
 }
 
-export const tierNow = (g: LiveGame, side: Side, period: Period = g.period) =>
-  tierFor(rosterCount(g, side, period), !!g.extenuating?.[side]);
+/** The tier now (NO_LIMITS when the game's rules have no playing-time limits). */
+export const tierNow = (g: LiveGame, side: Side, period: Period = g.period): Tier => {
+  const pt = G.rulesOfGame(g).playingTime;
+  return pt ? tierFor(rosterCount(g, side, period), !!g.extenuating?.[side], pt) : NO_LIMITS;
+};
 
 /** Fouled out (fouls + technicals reach 5) or ejected (2 technicals): when and by which mark. */
 export function disqualified(g: LiveGame, side: Side, jersey: string): { why: 'fouled out' | 'ejected'; period: Period; id: number } | null {
@@ -59,18 +59,21 @@ export function disqualified(g: LiveGame, side: Side, jersey: string): { why: 'f
 export const foulCount = (g: LiveGame, side: Side, jersey: string) =>
   g.marks.filter(m => m.side === side && 'jersey' in m && m.jersey === jersey && (m.kind === 'foul' || m.kind === 'tech')).length;
 
-/** The periods a player is marked as having played, as rule periods (OT folded into the 5th), in game order. */
+/** The periods a player is marked as having played, as rule periods (OT folded into the last regulation period), in game order. */
 function playedRulePeriods(g: LiveGame, side: Side, jersey: string): { r: number; period: Period }[] {
   const seen = new Map<number, Period>();
-  for (const m of g.marks) if (m.kind === 'played' && m.side === side && m.jersey === jersey && !seen.has(rulePeriod(m.period))) seen.set(rulePeriod(m.period), m.period);
+  for (const m of g.marks) if (m.kind === 'played' && m.side === side && m.jersey === jersey && !seen.has(rulePeriod(g, m.period))) seen.set(rulePeriod(g, m.period), m.period);
   return [...seen].map(([r, period]) => ({ r, period })).sort((a, b) => a.r - b.r);
 }
 
 /** Why playing rule period `r` would break the limits, given the periods already played. */
-function limitBreak(t: Tier, before: Set<number>, r: number): string | null {
-  const firstHalf = [...before].filter(x => x <= 2).length;
-  if (r <= 2 && firstHalf >= t.firstHalf) return `already played ${firstHalf} first-half period${firstHalf === 1 ? '' : 's'} (limit ${t.firstHalf})`;
-  if (r === 2 && t.p1NotP3 && before.has(0)) return 'played the 1st period, so may not play the 3rd';
+function limitBreak(rules: RuleProfile, t: Tier, before: Set<number>, r: number): string | null {
+  const pt = rules.playingTime;
+  if (!pt) return null;
+  const half = rules.halftimeAfter, [p1, p3] = pt.notBoth;
+  const firstHalf = [...before].filter(x => x <= half).length;
+  if (r <= half && firstHalf >= t.firstHalf) return `already played ${firstHalf} first-half period${firstHalf === 1 ? '' : 's'} (limit ${t.firstHalf})`;
+  if (r === p3 && t.p1NotP3 && before.has(p1)) return `played the ${periodLabel(rules, p1)} period, so may not play the ${periodLabel(rules, p3)}`;
   if (before.size >= t.game) return `already played ${before.size} periods (limit ${t.game})`;
   return null;
 }
@@ -81,10 +84,10 @@ export function eligibility(g: LiveGame, side: Side, jersey: string, period: Per
   if (dq) return { ok: false, reason: dq.why };
   const inj = injuryPeriod(g, side, jersey);
   if (inj !== null && inj <= period) return { ok: false, reason: 'injured (off the roster)' };
-  const r = rulePeriod(period);
+  const r = rulePeriod(g, period);
   const done = playedRulePeriods(g, side, jersey);
   if (done.some(d => d.r === r)) return { ok: true };
-  const why = limitBreak(tierNow(g, side, period), new Set(done.map(d => d.r)), r);
+  const why = limitBreak(G.rulesOfGame(g), tierNow(g, side, period), new Set(done.map(d => d.r)), r);
   return why ? { ok: false, reason: why } : { ok: true };
 }
 
@@ -98,8 +101,8 @@ export function violations(g: LiveGame, side: Side): Violation[] {
     const dq = disqualified(g, side, jersey);
     const inj = injuryPeriod(g, side, jersey);
     for (const { r, period } of playedRulePeriods(g, side, jersey)) {
-      const why = limitBreak(tierNow(g, side, period), done, r)
-        ?? (dq && period > dq.period ? `${dq.why} in the ${ORD[rulePeriod(dq.period)]} period` : null)
+      const why = limitBreak(G.rulesOfGame(g), tierNow(g, side, period), done, r)
+        ?? (dq && period > dq.period ? `${dq.why} in the ${periodLabel(G.rulesOfGame(g), rulePeriod(g, dq.period))} period` : null)
         ?? (inj !== null && period > inj ? 'injured (off the roster)' : null);
       if (why) out.push({ side, jersey, period, reason: why, key: `illegal:${side}:${jersey}:${r}` });
       done.add(r);
@@ -116,23 +119,34 @@ export interface GameAlert { key: string; level: AlertLevel; title: string; deta
 const teamName = (g: LiveGame, s: Side) => (s === 'us' ? g.usName || 'Our team' : g.themName || 'Opponent');
 const otherSide = (s: Side): Side => (s === 'us' ? 'them' : 'us');
 
-/** Running-clock changes (COMSAC 6f): each time the lead reaches 20, and each time it drops back below. */
+/**
+ * Running-clock changes, from the game's rules (COMSAC 6f: each time the lead reaches 20, and each time it drops back
+ * below; any period). Under a rule that starts only from a later period, scoring before then doesn't start it; under
+ * one that never stops (stopsBelow null), it stays on.
+ */
 export function runningClockEvents(g: LiveGame): { on: boolean; n: number }[] {
+  const rule = G.rulesOfGame(g).runningClock;
+  if (!rule) return [];
   let us = 0, them = 0, on = false, n = 0;
   const out: { on: boolean; n: number }[] = [];
   for (const m of g.marks) {
     const p = G.markPoints(m);
     if (!p) continue;
     if (m.side === 'us') us += p; else them += p;
-    const big = Math.abs(us - them) >= 20;
-    if (big !== on) { on = big; out.push({ on, n: ++n }); }
+    if (m.period < rule.fromPeriod) continue;
+    const lead = Math.abs(us - them);
+    const want: boolean = on ? (rule.stopsBelow === null || lead >= rule.stopsBelow) : lead >= rule.lead;
+    if (want !== on) { on = want; out.push({ on, n: ++n }); }
   }
   return out;
 }
 export const runningClock = (g: LiveGame) => runningClockEvents(g).at(-1)?.on ?? false;
 
-/** Second half, lead of 15 or more: no backcourt press (COMSAC 6c). */
-export const noPressLead = (g: LiveGame) => g.period >= 3 && Math.abs(G.score(g, 'us') - G.score(g, 'them')) >= 15;
+/** Second half, with the lead the rules name or more: no backcourt press (COMSAC 6c: 15). */
+export function noPressLead(g: LiveGame): boolean {
+  const r = G.rulesOfGame(g);
+  return r.noPress !== null && isSecondHalf(r, g.period) && Math.abs(G.score(g, 'us') - G.score(g, 'them')) >= r.noPress.lead;
+}
 
 /**
  * Everything the scorekeeper must act on, oldest first.
@@ -146,7 +160,7 @@ export function gameAlerts(g: LiveGame): GameAlert[] {
   for (const side of ['us', 'them'] as Side[]) {
     const team = teamName(g, side);
     for (const v of violations(g, side)) {
-      out.push({ key: v.key, level: 'officials', title: `${team} #${v.jersey} is playing illegally`, detail: `${G.PERIOD_LABELS[v.period]} period: ${v.reason}.` });
+      out.push({ key: v.key, level: 'officials', title: `${team} #${v.jersey} is playing illegally`, detail: `${G.periodName(g, v.period)} period: ${v.reason}.` });
     }
     for (const r of g.rosters[side]) {
       const dq = disqualified(g, side, r.jersey);
@@ -161,7 +175,7 @@ export function gameAlerts(g: LiveGame): GameAlert[] {
     if (G.inBonusAgainst(g, side)) {
       out.push({
         key: `bonus:${side}:${g.period}`, level: 'table', title: `${team}: ${BONUS_FOUL}th team foul`,
-        detail: `${teamName(g, otherSide(side))} shoots 2 on every foul for the rest of ${g.period === 5 ? 'overtime' : `the ${G.PERIOD_LABELS[g.period]} period`}.`,
+        detail: `${teamName(g, otherSide(side))} shoots 2 on every foul for the rest of ${G.inOvertime(g) ? 'overtime' : `the ${G.periodName(g, g.period)} period`}.`,
       });
     }
   }
@@ -169,7 +183,9 @@ export function gameAlerts(g: LiveGame): GameAlert[] {
   if (clock) out.push({
     key: `clock:${clock.n}`, level: 'table',
     title: clock.on ? 'Running clock' : 'Regular clock again',
-    detail: clock.on ? 'The lead is 20 or more: tell the timer to run the clock.' : 'The lead dropped below 20: tell the timer to stop the clock again.',
+    detail: clock.on
+      ? `The lead is ${G.rulesOfGame(g).runningClock!.lead} or more: tell the timer to run the clock.`
+      : `The lead dropped below ${G.rulesOfGame(g).runningClock!.stopsBelow}: tell the timer to stop the clock again.`,
   });
   const acked = new Set(g.acked ?? []);
   return out.filter(a => !acked.has(a.key));

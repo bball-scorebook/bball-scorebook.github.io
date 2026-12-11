@@ -12,6 +12,7 @@ import { applyHost, bookItems, hostTimeouts, trackPeriod, trackRecord } from '..
 import { deleteTrackGame, listTrackGames, loadTrackGame, saveTrackGame } from '../tracker/storage.ts';
 import { listGames } from '../live/storage.ts';
 import { shortDate } from '../components/format.ts';
+import { regulation, rulesFor } from '../rules/profiles.ts';
 
 // Basketball action tracker (/track): records passes, shots, rebounds, turnovers and defense by jersey number on a
 // tablet beside the scorebook laptop, linked to it (Ben, 2026-12-09). Prototype: claude.ai artifact
@@ -157,6 +158,8 @@ function TrackView({ id }: { id: string }) {
   const stops = useMemo(() => timeouts.flatMap(t => (t.at ? [t.at] : [])), [timeouts]);
   const stopsRef = useRef(stops); stopsRef.current = stops;
   const st = useMemo(() => (g ? replay(replayOf(g), stops) : null), [g, stops]);
+  // The scorebook game's rule profile (COMSAC until a game says otherwise).
+  const R = rulesFor(g?.rules), REG = regulation(R);
   const book = useMemo(() => bookItems(g?.host), [g?.host]);
 
   useEffect(() => {
@@ -196,7 +199,7 @@ function TrackView({ id }: { id: string }) {
     commit(next); setUi(autoUI(replay(replayOf(next), stopsRef.current)));
   }
   const startHeld = () => {
-    if (st.phase === 'pregame' && (st.period === 1 || st.period >= 6)) return setUi({ m: 'jumpWho' });
+    if (st.phase === 'pregame' && (st.period === 1 || st.period > REG)) return setUi({ m: 'jumpWho' });
     if (st.phase === 'theirs') return setUi({ m: 'held1', side: 'd' });
     if (st.phase === 'shot' || st.phase === 'dblock') return setUi({ m: 'held1', side: 'r' });
     if (OFF.includes(st.phase)) return setUi({ m: 'held2', side: 'o', by: st.handler ?? st.lastHandler });
@@ -312,7 +315,7 @@ function TrackView({ id }: { id: string }) {
     }
   } else {
     switch (st.phase) {
-      case 'pregame': txt = st.period === 1 ? 'Start of game: set the five with Sub if needed, then Jump ball.' : st.period >= 6 ? 'Overtime starts with a jump ball.' : <>Start of {pname(st.period)}: Inbound (our ball) or Their ball.{arrowSays}</>; break;
+      case 'pregame': txt = st.period === 1 ? 'Start of game: set the five with Sub if needed, then Jump ball.' : st.period > REG ? 'Overtime starts with a jump ball.' : <>Start of {pname(st.period, R)}: Inbound (our ball) or Their ball.{arrowSays}</>; break;
       case 'tip': txt = `#${st.jumper} jumping — tap who on our team got the tip, or Won the tip on their side (left).`; break;
       case 'ours': txt = st.inbounding ? <><b className="gtxt">#{st.handler}</b> inbounding — tap who catches the pass.</> : <><b className="gtxt">#{st.handler}</b> has the ball — tap a teammate (pass) or the court (shot). Their defense is on the left.</>; break;
       case 'loose': txt = 'Deflected — tap who recovered it, or Loose ball on their side if they got it.'; break;
@@ -378,7 +381,7 @@ function TrackView({ id }: { id: string }) {
     <div className="bbt">
       <header className="hdr">
         <Link to="/track" className="back">← Games</Link>
-        <span className="per">{pshort(st.period)}</span>
+        <span className="per">{pshort(st.period, R)}</span>
         <button type="button" className={`sb ${sync === null ? '' : sync ? 'ok' : 'off'}`} onClick={() => { setAdvance(false); setModal('rec'); }} title="Tracker score — tap to compare with the scorebook">
           <span className="tm"><small>{US}</small><i className={ballUs ? 'on' : ''} /><b>{usPts}</b></span>
           <span className="mid">{arrow ? <><b>{arrow === 'us' ? '◀' : '▶'}</b>POSS</> : null}</span>
@@ -396,7 +399,7 @@ function TrackView({ id }: { id: string }) {
           <button type="button" className="btn" onClick={() => setModal('stats')}>Stats</button>
           <button type="button" className="btn" onClick={() => setModal('setup')}>Setup</button>
           {full.supported && <button type="button" className="btn" onClick={full.toggle}>{full.on ? '⤡' : '⤢'}</button>}
-          <button type="button" className={`btn pri${perAhead ? ' pulse' : ''}`} onClick={() => act('end')}>End {pshort(st.period)}</button>
+          <button type="button" className={`btn pri${perAhead ? ' pulse' : ''}`} onClick={() => act('end')}>End {pshort(st.period, R)}</button>
         </nav>
       </header>
 
@@ -405,10 +408,10 @@ function TrackView({ id }: { id: string }) {
           {saveFailed && <span className="hint" role="alert">This device could not save the last tap. Don’t close this page.</span>}
           {showTo && lastTo && (
             <div className={`tob${lastTo.team === 'them' ? ' them' : ''}`}><b>TIME-OUT</b><span className="who">{lastTo.team === 'us' ? US : THEM}</span>
-              <small>{lastTo.per >= 6 ? 'overtime' : `${ord(lastTo.n)} of 4`} · {lastTo.clock ? `${lastTo.clock} left in ${pshort(lastTo.per)}` : pshort(lastTo.per)} · from the scorebook</small>
+              <small>{lastTo.per > REG ? 'overtime' : `${ord(lastTo.n)} of ${R.timeouts.regulation}`} · {lastTo.clock ? `${lastTo.clock} left in ${pshort(lastTo.per, R)}` : pshort(lastTo.per, R)} · from the scorebook</small>
               <button type="button" onClick={() => setHiddenTo(lastTo.id)}>Hide</button></div>
           )}
-          {perAhead && <div className="tob per"><b>{pshort(hostPer!)}</b><small>The scorebook has moved to {pname(hostPer!)}.</small><button type="button" onClick={() => act('end')}>End {pshort(st.period)} here</button></div>}
+          {perAhead && <div className="tob per"><b>{pshort(hostPer!, R)}</b><small>The scorebook has moved to {pname(hostPer!, R)}.</small><button type="button" onClick={() => act('end')}>End {pshort(st.period, R)} here</button></div>}
           {hint && <span className="hint">{hint}</span>}
           {txt}
         </div>
@@ -444,7 +447,7 @@ function TrackView({ id }: { id: string }) {
               </>
             )}
           </div>
-          <div className="tf">Team fouls {pshort(st.period)}: <b>{theirFoulsNow}</b>{theirFoulsNow >= 5 && <span className="bonus"> · we’re in the bonus</span>}</div>
+          <div className="tf">Team fouls {pshort(st.period, R)}: <b>{theirFoulsNow}</b>{theirFoulsNow >= 5 && <span className="bonus"> · we’re in the bonus</span>}</div>
         </div>
 
         <div className="courtw">
@@ -460,11 +463,11 @@ function TrackView({ id }: { id: string }) {
             <div className="bench">{st.bench.length ? st.bench.map(j => tile(j, 'bench')) : <span className="tf">No bench players</span>}</div>
           </div>
           <div className="ours">
-            <button type="button" className={`btn${st.phase === 'pregame' && (st.period === 1 || st.period >= 6) && !ui ? ' pri' : ''}`} disabled={!canJump} onClick={startHeld} title="Opening tip, or a held ball any time">Jump ball</button>
+            <button type="button" className={`btn${st.phase === 'pregame' && (st.period === 1 || st.period > REG) && !ui ? ' pri' : ''}`} disabled={!canJump} onClick={startHeld} title="Opening tip, or a held ball any time">Jump ball</button>
             <B a="inbound" l="Inbound" d={on(!ui && ['pregame', 'ours', 'theirs', 'needIn', 'loose'].includes(st.phase))} />
             <button type="button" className="btn" disabled={!!ui} onClick={() => setUi({ m: 'weFoul' })}>Our foul</button>
           </div>
-          <div className="tf">Our team fouls {pshort(st.period)}: <b>{ourFoulsNow}</b>{ourFoulsNow >= 5 && <span className="bonus"> · they shoot 2</span>}</div>
+          <div className="tf">Our team fouls {pshort(st.period, R)}: <b>{ourFoulsNow}</b>{ourFoulsNow >= 5 && <span className="bonus"> · they shoot 2</span>}</div>
         </div>
         <div className="col">
           {st.phase === 'theirs' || st.phase === 'dblock' ? (
@@ -480,7 +483,7 @@ function TrackView({ id }: { id: string }) {
       <div className="log">
         {[...st.log.map((l, i) => ({ ...l, i })), ...timeouts.map(t => ({ per: t.per, at: t.at, i: 1e9 + t.id, t: `Time-out — ${t.team === 'us' ? US : THEM}${t.clock ? ` (${t.clock})` : ''}` }))]
           .sort((a, b) => ((a.at ?? 0) - (b.at ?? 0)) || (a.i - b.i)).slice(-5).reverse()
-          .map(l => <span key={l.i}>{pshort(l.per)} · {l.t}</span>)}
+          .map(l => <span key={l.i}>{pshort(l.per, R)} · {l.t}</span>)}
         {!st.log.length && <span>Play-by-play shows here.</span>}
       </div>
 
@@ -501,18 +504,19 @@ function TrackView({ id }: { id: string }) {
 
 function Reconcile({ st, g, book, advance, onFix, onNext, onClose }: { st: TrackState; g: TrackGame; book: ReturnType<typeof bookItems>; advance: boolean; onFix: (d: Diff, how: 'fix' | 'keep') => void; onNext: () => void; onClose: () => void }) {
   const US = g.us || 'Us', THEM = g.them || 'Opponent';
+  const R = rulesFor(g.rules);
   if (!g.link || !g.host) return (
     <>
       <h2>Tracker vs. scorebook</h2>
       <p>{g.link ? 'Waiting for the scorebook to connect.' : 'This game isn’t linked to a scorebook, so there’s nothing to compare.'}</p>
-      <div className="row">{advance && <button type="button" className="btn pri" onClick={onNext}>Start {pshort(st.period + 1)}</button>}<button type="button" className="btn" onClick={onClose}>Close</button></div>
+      <div className="row">{advance && <button type="button" className="btn pri" onClick={onNext}>Start {pshort(st.period + 1, R)}</button>}<button type="button" className="btn" onClick={onClose}>Close</button></div>
     </>
   );
   const all = diffs(st, book), cur = all.filter(d => d.per === st.period);
   const lbl = (v: number) => (v === 1 ? 'free throw' : `${v}-pointer`);
   return (
     <>
-      <h2>{advance ? `End of ${pname(st.period)}: reconcile` : 'Tracker vs. scorebook'}</h2>
+      <h2>{advance ? `End of ${pname(st.period, R)}: reconcile` : 'Tracker vs. scorebook'}</h2>
       <p>The tracker never changes the scorebook. Fix the tracker, or keep it and tell the scorer.</p>
       {!all.length && <p className="okt">Tracker and scorebook agree ({points(st, 'us')}–{points(st, 'them')}).</p>}
       {all.map(d => {
@@ -522,18 +526,18 @@ function Reconcile({ st, g, book, advance, onFix, onNext, onClose }: { st: Track
         else if (d.type === 'shooter') { q = <>A {lbl(d.t.v)}: the tracker credits <b>#{d.t.j}</b>, the scorebook <b>#{d.b.j}</b>. Who scored it?</>; y = `#${d.b.j} · fix tracker`; n = `#${d.t.j} · scorebook needs fixing`; }
         else if (d.type === 'trackerOnly') { q = <>The tracker has <b>#{d.t.j}</b> scoring a {lbl(d.t.v)}; the scorebook doesn’t.</>; y = 'Remove from tracker'; n = 'Keep · scorebook missed it'; }
         else if (d.type === 'bookOnly') { q = <>The scorebook has <b>#{d.b.j}</b> scoring a {lbl(d.b.pts)}; the tracker doesn’t.</>; y = 'Add to tracker'; n = 'Leave it out'; }
-        else { q = <>{THEM} in {pname(d.per)}: scorebook {bookPoints(book, 'them', d.per)}, tracker {points(st, 'them', d.per)}.</>; y = 'Match the scorebook'; n = 'Leave it'; }
+        else { q = <>{THEM} in {pname(d.per, R)}: scorebook {bookPoints(book, 'them', d.per)}, tracker {points(st, 'them', d.per)}.</>; y = 'Match the scorebook'; n = 'Leave it'; }
         return (
           <div key={d.key} className="card">
             {t?.x != null && <span dangerouslySetInnerHTML={{ __html: courtSVG({ rot: 0, style: g.court, mini: true, dot: t }) }} />}
-            <div className="tx"><span className="lab">{pshort(d.per)}</span><br />{q}
+            <div className="tx"><span className="lab">{pshort(d.per, R)}</span><br />{q}
               <div className="row"><button type="button" className="btn pri" onClick={() => onFix(d, 'fix')}>{y}</button><button type="button" className="btn" onClick={() => onFix(d, 'keep')}>{n}</button></div>
             </div>
           </div>
         );
       })}
       <div className="row">
-        {advance ? <><button type="button" className="btn pri" onClick={onNext}>{cur.length ? 'Finish later · ' : ''}Start {pshort(st.period + 1)}</button><button type="button" className="btn" onClick={onClose}>Back to the game</button></>
+        {advance ? <><button type="button" className="btn pri" onClick={onNext}>{cur.length ? 'Finish later · ' : ''}Start {pshort(st.period + 1, R)}</button><button type="button" className="btn" onClick={onClose}>Back to the game</button></>
           : <button type="button" className="btn" onClick={onClose}>Close</button>}
       </div>
       <p style={{ fontSize: 12 }}>{US}: scorebook {g.host.score.us}, tracker {points(st, 'us')}. {THEM}: scorebook {g.host.score.them}, tracker {points(st, 'them')}.</p>

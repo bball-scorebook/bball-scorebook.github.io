@@ -5,9 +5,10 @@ import type { LiveGame, Side } from '../live/game.ts';
 import * as G from '../live/game.ts';
 import { eligibility } from '../live/rules.ts';
 import { jsort, type BookItem, type Team, type TrackGame, type TrackRecord } from './track.ts';
+import { DEFAULT_RULES, isOvertime, rulesFor, type RulesKey } from '../rules/profiles.ts';
 export { parseTrackRecord, type TrackRecord } from './track.ts';
 
-/** One scorebook mark, short. `p` = the scorebook's period (0-4 = 1st-5th, 5 = OT); `at` = laptop time. */
+/** One scorebook mark, short. `p` = the scorebook's period, from 0 (COMSAC: 0-4 = 1st-5th, 5 = OT); `at` = laptop time. */
 export interface HostMark { id: number; s: Team; k: 'fg' | 'ft' | 'foul' | 'tech' | 'timeout' | 'coachTech' | 'pob'; p: number; j?: string; v?: 2 | 3; made?: boolean; clock?: string; at?: number }
 /** What the tracker needs from the scorebook. */
 export interface HostState {
@@ -22,9 +23,11 @@ export interface HostState {
   out: { j: string; why: string }[];
   marks: HostMark[];
   arrow: Team | null;
-  /** Team fouls in the current period (the bonus comes from these). */
+  /** Team fouls toward the bonus in the current period (under rules where they carry into overtime, counted from the 4th quarter). */
   fouls: Record<Team, number>;
   score: Record<Team, number>;
+  /** The game's rule profile; sent only for games not kept under COMSAC (none yet), so a missing key = COMSAC. */
+  rules?: RulesKey;
 }
 export type HostMsg = HostState | { k: 'got'; n: number };
 export type TrackerMsg = { k: 'track'; v: 1; data: TrackRecord };
@@ -47,12 +50,13 @@ export function hostState(g: LiveGame, now: number): HostState {
   return {
     k: 'state', v: 1, gameId: g.id, us: g.usName || 'Our team', them: g.themName || 'Opponent', date: g.date, now, period: g.period,
     roster, out, marks, arrow: G.possessionArrow(g),
-    fouls: { us: G.teamFouls(g, 'us', g.period), them: G.teamFouls(g, 'them', g.period) },
+    fouls: { us: G.bonusFouls(g, 'us', g.period), them: G.bonusFouls(g, 'them', g.period) },
     score: { us: G.score(g, 'us'), them: G.score(g, 'them') },
+    ...(g.rules && g.rules !== DEFAULT_RULES ? { rules: g.rules } : {}),
   };
 }
 
-/** The scorebook's period as the tracker counts them (1-5, 6 = overtime). */
+/** The scorebook's period as the tracker counts them, from 1 (COMSAC: 1-5, 6 = overtime). */
 export const trackPeriod = (p: number) => p + 1;
 
 /** The scorebook's points as items the end-of-period check can pair with the tracker's baskets. */
@@ -72,8 +76,9 @@ export interface HostTimeout { id: number; team: Team; per: number; clock?: stri
 export function hostTimeouts(h: HostState | undefined, offset = 0): HostTimeout[] {
   if (!h) return [];
   const count: Record<string, number> = {};
+  const rules = rulesFor(h.rules);
   return h.marks.filter(m => m.k === 'timeout').map(m => {
-    const key = `${m.s}${m.p >= 5 ? 'ot' : ''}`;
+    const key = `${m.s}${isOvertime(rules, m.p) ? 'ot' : ''}`;
     count[key] = (count[key] ?? 0) + 1;
     return { id: m.id, team: m.s, per: trackPeriod(m.p), ...(m.clock ? { clock: m.clock } : {}), ...(m.at ? { at: m.at - offset } : {}), n: count[key] };
   });
@@ -91,7 +96,7 @@ export function linkCode(rand: () => number = Math.random): string {
  * the clock difference. Returns null when nothing changed apart from the clock.
  */
 export function applyHost(t: TrackGame, s: HostState, localNow: number): TrackGame {
-  const n: TrackGame = { ...t, host: s, offset: s.now - localNow, liveId: s.gameId };
+  const n: TrackGame = { ...t, host: s, offset: s.now - localNow, liveId: s.gameId, ...(s.rules ? { rules: s.rules } : {}) };
   if (!t.us || t.us === 'Us') n.us = s.us;
   if (!t.them || t.them === 'Opponent') n.them = s.them;
   if (!t.events.length) { n.date = s.date; n.roster = [...s.roster.us]; }

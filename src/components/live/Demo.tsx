@@ -99,7 +99,7 @@ export function DemoPanel({ g, apply }: { g: LiveGame; apply: Apply }) {
       <h2 className="text-sm font-bold uppercase tracking-wide text-red-800">Warnings demo</h2>
       <p className="mb-2 text-sm text-zinc-700">
         Each button sets off a warning the way a real game would. Undo works, and you can click around the sheet too.
-        {' '}Now ({G.PERIOD_LABELS[g.period]}): Hawks {rosterCount(g, 'us')} players ({tierNow(g, 'us').key} rules), Owls {rosterCount(g, 'them')} players ({tierNow(g, 'them').key} rules).
+        {' '}Now ({G.periodName(g, g.period)}): Hawks {rosterCount(g, 'us')} players ({tierNow(g, 'us').key} rules), Owls {rosterCount(g, 'them')} players ({tierNow(g, 'them').key} rules).
       </p>
       <div className="flex flex-wrap gap-2">
         {TRIGGERS.map(t => (

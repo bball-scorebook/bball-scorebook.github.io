@@ -1,11 +1,11 @@
 // What the coaches see from the action tracker (Ben, 2026-12-10): possessions, minutes, plus/minus, lineups, where
 // points came from, efficiency, shot zones — all worked out from the taps already recorded, no new taps.
 // Pure: no React, browser or network code. Players are jersey numbers only.
+import { rulesFor, trackPeriodMinutes, type RuleProfile } from '../rules/profiles.ts';
 import { boxScore, jsort, replay, type Phase, type Shot, type Team, type TrackRecord, type TrackState } from './track.ts';
 
-/** COMSAC period lengths in minutes: periods 1-3 4:00, 4-5 6:00, overtime 3:00 (same as src/live/game.ts). */
-const PERIOD_MIN = [4, 4, 4, 6, 6];
-export const periodMinutes = (per: number) => PERIOD_MIN[per - 1] ?? 3;
+/** Minutes in a period (1 = the first) under the game's rules (COMSAC when none are given: periods 1-3 4:00, 4-5 6:00, overtime 3:00). */
+export const periodMinutes = (per: number, rules: RuleProfile = rulesFor()) => trackPeriodMinutes(rules, per);
 
 /** A transition basket: made within this long after a live-ball gain (rebound, steal, loose ball). */
 export const TRANSITION_MS = 6000;
@@ -64,7 +64,7 @@ export interface BookScore { per: number; pts: number; j: string | null }
 
 const ballTeam = (ph: Phase): Team | null => (ph === 'ours' || ph === 'loose' || ph === 'shot' || ph === 'ft' || ph === 'needIn') ? 'us' : ph === 'theirs' ? 'them' : null;
 
-export function analyzeGame(rec: TrackRecord, bookThem: BookScore[] = []): GameAnalysis {
+export function analyzeGame(rec: TrackRecord, bookThem: BookScore[] = [], rules: RuleProfile = rulesFor()): GameAnalysis {
   const poss: Possession[] = [];
   let cur: Possession | null = null, liveGainAt: number | null = null, sawOreb = false;
   const pm: Record<string, number> = {};
@@ -76,7 +76,7 @@ export function analyzeGame(rec: TrackRecord, bookThem: BookScore[] = []): GameA
   let lastAt: number | null = null, lastPhase: Phase = 'pregame', lastActive: string[] = [], lastPer = 1;
   const end = (how: Possession['end'], at?: number) => { if (cur) { cur.end ??= how; if (at) cur.endAt = at; } cur = null; };
 
-  const st = replay({ events: rec.events, roster: rec.roster, us: rec.us, them: rec.them }, [], ({ e, before, st: s }) => {
+  const st = replay({ events: rec.events, roster: rec.roster, us: rec.us, them: rec.them, rules }, [], ({ e, before, st: s }) => {
     // Time on the floor: the stretch since the last tap goes to the five who were on then (periods with play only).
     if (e.at && lastAt && lastPhase !== 'pregame') {
       const dt = Math.min(e.at - lastAt, 60000);
@@ -155,7 +155,7 @@ export function analyzeGame(rec: TrackRecord, bookThem: BookScore[] = []): GameA
   const hasTime = Object.values(perMs).some(v => v > 0);
   const players: Record<string, PlayerAdv> = {};
   for (const j of rec.roster) {
-    const min = hasTime ? Object.entries(onPerMs[j] ?? {}).reduce((a, [p, ms]) => a + (perMs[+p] ? ms / perMs[+p] * periodMinutes(+p) : 0), 0) : null;
+    const min = hasTime ? Object.entries(onPerMs[j] ?? {}).reduce((a, [p, ms]) => a + (perMs[+p] ? ms / perMs[+p] * periodMinutes(+p, rules) : 0), 0) : null;
     players[j] = { j, min: min == null ? null : Math.round(min * 10) / 10, pm: pm[j] ?? 0, touches: st.time.touch[j] ?? 0, holdMs: st.time.hold[j] ?? 0 };
   }
   const us = poss.filter(p => p.team === 'us'), them = poss.filter(p => p.team === 'them');

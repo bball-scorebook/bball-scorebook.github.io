@@ -1,4 +1,5 @@
 import type { LiveGame } from '../../live/game.ts';
+import * as G from '../../live/game.ts';
 import type { GameAlert } from '../../live/rules.ts';
 import { gameAlerts, noPressLead, runningClock } from '../../live/rules.ts';
 
@@ -49,10 +50,11 @@ export function TableCard({ g, onAck }: { g: LiveGame; onAck: (key: string) => v
 export function StatusBadges({ g }: { g: LiveGame }) {
   const run = runningClock(g), press = noPressLead(g);
   if (!run && !press) return null;
+  const rules = G.rulesOfGame(g);
   return (
     <span className="flex flex-wrap gap-2">
-      {run && <span className="rounded-full bg-orange-500 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-white" title="Lead of 20 or more (COMSAC 6f)">⏱ Running clock</span>}
-      {press && <span className="rounded-full bg-zinc-900 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-white" title="Second half, lead of 15 or more (COMSAC 6c)">No backcourt press · 15+ lead</span>}
+      {run && <span className="rounded-full bg-orange-500 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-white" title={`Lead of ${rules.runningClock?.lead} or more (${rules.runningClock?.source})`}>⏱ Running clock</span>}
+      {press && <span className="rounded-full bg-zinc-900 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-white" title={`Second half, lead of ${rules.noPress?.lead} or more (${rules.noPress?.source})`}>{`No backcourt press · ${rules.noPress?.lead}+ lead`}</span>}
     </span>
   );
 }

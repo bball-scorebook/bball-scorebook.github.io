@@ -6,6 +6,7 @@ import { listOurTeams, loadGame, newId, saveGame } from '../live/storage.ts';
 import { scoresheetPdf, sheetFileName } from '../export/sheetPdf.ts';
 import { TEAM_FOUL_BOXES, type Kept, type TeamTotals } from '../stats/types.ts';
 import { listTeams, type TeamRecord } from '../data/editor.ts';
+import { allPeriods, isOvertime, periodLabel, regulation, type RuleProfile } from '../rules/profiles.ts';
 
 /**
  * Past game: recreate a paper scoresheet after the fact. Player marks go in by
@@ -14,8 +15,8 @@ import { listTeams, type TeamRecord } from '../data/editor.ts';
  * every click, then submitted through the usual review screen.
  */
 
-const PERIODS: Period[] = [0, 1, 2, 3, 4, 5];
-const LABEL = ['1st', '2nd', '3rd', '4th', '5th', 'OT'];
+/** The sheet's period columns and their labels, from the game's rule profile (COMSAC: 1st-5th and OT). */
+const columns = (rules: RuleProfile) => ({ PERIODS: allPeriods(rules), LABEL: rules.labels });
 const RUNNING_MAX = 90;
 
 type Cell = { row: number; period: Period };
@@ -62,6 +63,8 @@ function PastEditor({ g, update, saveError, onSubmit }: {
   g: LiveGame; update: (fn: (x: LiveGame) => LiveGame) => void; saveError: boolean; onSubmit: () => void;
 }) {
   const past = g.past!;
+  const rules = G.rulesOfGame(g);
+  const { PERIODS, LABEL } = columns(rules);
   const roster = g.rosters.us;
   const lines = roster.map(r => G.lineFor(g, 'us', r.jersey));
   const total = G.score(g, 'us');
@@ -136,7 +139,7 @@ function PastEditor({ g, update, saveError, onSubmit }: {
       <section className="mt-5 rounded-xl border border-zinc-200 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-bold">{g.usName || 'Our team'}: players</h2>
-          <MarkToolbar cell={cell} jersey={jerseyAt(cell)} onAdd={add} onRemove={removeLast} />
+          <MarkToolbar cell={cell} jersey={jerseyAt(cell)} onAdd={add} onRemove={removeLast} rules={rules} />
         </div>
         {roster.length === 0 ? (
           <p className="mt-3 text-sm text-zinc-500">Add the roster above (jersey numbers) to start.</p>
@@ -170,8 +173,8 @@ function PastEditor({ g, update, saveError, onSubmit }: {
                             return (
                               <button key={p} type="button" aria-pressed={on} title={`#${r.jersey} played the ${LABEL[p]}`}
                                 onClick={() => update(x => G.togglePlayedIn(x, 'us', r.jersey, p))}
-                                className={`h-7 w-7 rounded border text-xs font-semibold ${on ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 text-zinc-500 hover:bg-zinc-100'} ${p === 5 ? 'ml-1' : ''}`}>
-                                {p === 5 ? 'OT' : p + 1}
+                                className={`h-7 w-7 rounded border text-xs font-semibold ${on ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 text-zinc-500 hover:bg-zinc-100'} ${isOvertime(rules, p) ? 'ml-1' : ''}`}>
+                                {isOvertime(rules, p) ? LABEL[p] : p + 1}
                               </button>
                             );
                           })}
@@ -201,7 +204,7 @@ function PastEditor({ g, update, saveError, onSubmit }: {
                 })}
                 <tr className="border-t-2 border-zinc-300 font-semibold">
                   <th scope="row" className="px-1 py-1 text-left" colSpan={4}>Points by period</th>
-                  {PERIODS.map(p => <td key={p} className="px-1 text-center">{pts[p] || (p === 5 ? '' : 0)}</td>)}
+                  {PERIODS.map(p => <td key={p} className="px-1 text-center">{pts[p] || (isOvertime(rules, p) ? '' : 0)}</td>)}
                   <td className="px-1 text-center">{lines.reduce((s, l) => s + l.fg2, 0)}</td>
                   <td className="px-1 text-center">{lines.reduce((s, l) => s + l.fg3, 0)}</td>
                   <td className="px-1 text-center">{lines.reduce((s, l) => s + l.fta, 0)}</td>
@@ -210,13 +213,13 @@ function PastEditor({ g, update, saveError, onSubmit }: {
                 </tr>
               </tbody>
             </table>
-            <ScoreBoxes pts={pts} />
+            <ScoreBoxes pts={pts} rules={rules} />
           </div>
         )}
       </section>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-2">
-        <TeamFouls fouls={past.teamFouls} onSet={(p, n) => update(x => G.setPastTeamFouls(x, p, n))}
+        <TeamFouls rules={rules} fouls={past.teamFouls} onSet={(p, n) => update(x => G.setPastTeamFouls(x, p, n))}
           coachTechs={g.marks.filter(m => m.side === 'us' && m.kind === 'coachTech').length}
           onCoachTechs={n => update(x => G.setCoachTechCount(x, 'us', n))} />
         <Opponent g={g} update={update} />
@@ -372,14 +375,14 @@ function MarksView({ marks }: { marks: G.Mark[] }) {
   );
 }
 
-function MarkToolbar({ cell, jersey, onAdd, onRemove }: {
-  cell: Cell | null; jersey?: string; onAdd: (w: 2 | 3 | 'made' | 'missed') => void; onRemove: () => void;
+function MarkToolbar({ cell, jersey, onAdd, onRemove, rules }: {
+  cell: Cell | null; jersey?: string; onAdd: (w: 2 | 3 | 'made' | 'missed') => void; onRemove: () => void; rules: RuleProfile;
 }) {
   const off = !cell || !jersey;
   const btn = 'rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm font-semibold hover:bg-zinc-100 disabled:opacity-40';
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span className="min-w-32 text-zinc-600">{off ? 'Click a period box' : <><b>#{jersey}</b>, {LABEL[cell!.period]} period</>}</span>
+      <span className="min-w-32 text-zinc-600">{off ? 'Click a period box' : <><b>#{jersey}</b>, {periodLabel(rules, cell!.period)} period</>}</span>
       <button type="button" disabled={off} onClick={() => onAdd(2)} className={btn} title="Key: 2">+2</button>
       <button type="button" disabled={off} onClick={() => onAdd(3)} className={btn} title="Key: 3">+3</button>
       <button type="button" disabled={off} onClick={() => onAdd('made')} className={btn} title="Key: 1">⊗ FT made</button>
@@ -407,10 +410,17 @@ function CountBoxes({ n, max, onSet, label, prefix, warnAt }: { n: number; max: 
   );
 }
 
-/** The sheet's period score boxes: after the 1st, 2nd, halftime (3rd), 4th, and final. */
-function ScoreBoxes({ pts }: { pts: number[] }) {
+/**
+ * The sheet's period score boxes: after each regulation period but the last, the one ending the first half marked
+ * as halftime, then the final (COMSAC: after the 1st, 2nd, halftime (3rd), 4th, and final).
+ */
+function ScoreBoxes({ pts, rules }: { pts: number[]; rules: RuleProfile }) {
   const cum = pts.reduce<number[]>((a, v) => [...a, (a.at(-1) ?? 0) + v], []);
-  const boxes: [string, number][] = [['After 1st', cum[0]], ['After 2nd', cum[1]], ['Halftime (3rd)', cum[2]], ['After 4th', cum[3]], ['Final', cum[5]]];
+  const boxes: [string, number][] = [
+    ...Array.from({ length: regulation(rules) - 1 }, (_, i): [string, number] =>
+      [i === rules.halftimeAfter ? `Halftime (${rules.labels[i]})` : `After ${rules.labels[i]}`, cum[i]]),
+    ['Final', cum[cum.length - 1]],
+  ];
   return (
     <div className="mt-3 flex flex-wrap gap-2 text-sm">
       {boxes.map(([label, v]) => (
@@ -422,9 +432,10 @@ function ScoreBoxes({ pts }: { pts: number[] }) {
   );
 }
 
-function TeamFouls({ fouls, onSet, coachTechs, onCoachTechs }: {
-  fouls: number[]; onSet: (p: Period, n: number) => void; coachTechs: number; onCoachTechs: (n: number) => void;
+function TeamFouls({ fouls, onSet, coachTechs, onCoachTechs, rules }: {
+  fouls: number[]; onSet: (p: Period, n: number) => void; coachTechs: number; onCoachTechs: (n: number) => void; rules: RuleProfile;
 }) {
+  const { PERIODS, LABEL } = columns(rules);
   return (
     <section className="rounded-xl border border-zinc-200 bg-white p-4">
       <h2 className="font-bold">Team fouls <span className="text-sm font-normal text-zinc-500">as kept on paper, by period</span></h2>

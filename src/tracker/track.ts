@@ -2,6 +2,8 @@
 // Every tap is an event; the game state, the stats and the time with the ball are worked out by replaying the
 // events, so Undo just drops the last one. Pure: no React, browser or network code. Players are jersey numbers only.
 
+import { regulation, rulesFor, trackPeriodName, trackPeriodShort, type RuleProfile, type RulesKey } from '../rules/profiles.ts';
+
 export type Team = 'us' | 'them';
 type B = { id: number; at?: number };
 export type TEvent = B & (
@@ -42,8 +44,10 @@ export const SPOTS = [
 export const spotName = (k: string) => SPOTS.find(s => s.k === k)?.name ?? 'out of bounds';
 /** NFHS 3-point line: 19'9" from the centre of the basket (5'3" from the baseline). */
 export const shotValue = (x: number, y: number): 2 | 3 => y <= 52.5 ? (x < 52.5 || x > 447.5 ? 3 : 2) : (Math.hypot(x - 250, y - 52.5) > 197.5 ? 3 : 2);
-export const pname = (p: number) => p <= 5 ? `period ${p}` : p === 6 ? 'overtime' : `OT ${p - 5}`;
-export const pshort = (p: number) => p <= 5 ? `P${p}` : p === 6 ? 'OT' : `OT${p - 5}`;
+/** A period (1 = the first) in sentences, under the rules (COMSAC when none are given): "period 2", "overtime", "OT 2". */
+export const pname = (p: number, rules: RuleProfile = rulesFor()) => trackPeriodName(rules, p);
+/** A period, short: "P2", "OT", "OT2". */
+export const pshort = (p: number, rules: RuleProfile = rulesFor()) => trackPeriodShort(rules, p);
 export const ord = (n: number) => ['1st', '2nd', '3rd'][n - 1] ?? `${n}th`;
 export const jsort = (a: string, b: string) => (parseInt(a, 10) - parseInt(b, 10)) || (a.length - b.length);
 
@@ -63,7 +67,8 @@ export interface TrackState {
   log: LogLine[]; tf: Record<Team, Record<number, number>>; m: Record<string, PlayerCounts>; keeps: Set<string>;
   toKinds: Record<string, number>; oppTO: Record<string, number>; defl: number; time: TimeTotals; curHold: number;
 }
-export interface Replay { events: TEvent[]; roster: string[]; us: string; them: string }
+/** `rules`: the game's rule profile (COMSAC when left out). */
+export interface Replay { events: TEvent[]; roster: string[]; us: string; them: string; rules?: RuleProfile }
 
 const blank = (): PlayerCounts => ({ oreb: 0, dreb: 0, stl: 0, to: 0, pass: 0, fd: 0, pf: 0, jump: 0, loose: 0, defl: 0, blk: 0, chg: 0, hbF: 0, hbL: 0, hbR: 0 });
 
@@ -87,7 +92,9 @@ export function replay(g: Replay, stops: number[] = [], observe?: (s: Step) => v
   const foul = (side: Team) => { st.tf[side][st.period] = (st.tf[side][st.period] ?? 0) + 1; };
   const nextFT = () => { const p = st.pending as PendingFT; if (p.n < p.total) p.n++; else toTheirs(); };
   const find = (id: number) => st.shots.find(s => s.id === id) ?? st.fts.find(s => s.id === id);
-  const startArrow = (to: Team) => { if (st.phase === 'pregame' && st.period > 1 && st.period <= 5) st.arrow = to === 'us' ? 'them' : 'us'; };
+  const R = g.rules ?? rulesFor();
+  // Periods after the first start with the arrow team's throw-in; overtimes start with a jump ball.
+  const startArrow = (to: Team) => { if (st.phase === 'pregame' && st.period > 1 && st.period <= regulation(R)) st.arrow = to === 'us' ? 'them' : 'us'; };
   const holder = () => st.phase === 'ours' && st.handler != null && !st.inbounding ? st.handler : null;
   const T = st.time;
   let lastAt: number | null = null;
@@ -198,12 +205,12 @@ export function replay(g: Replay, stops: number[] = [], observe?: (s: Step) => v
         L(`Sub — #${e.in} in for #${e.out}`); break;
       }
       case 'weFoul': foul('us'); P(e.j).pf++; L(`Foul on #${e.j}`); break;
-      case 'end': L(`End of ${pname(per)}`); st.period++; st.phase = 'pregame'; st.handler = st.inbounding = st.jumper = st.needSpot = null; st.pending = null; st.lastPass = null; break;
+      case 'end': L(`End of ${pname(per, R)}`); st.period++; st.phase = 'pregame'; st.handler = st.inbounding = st.jumper = st.needSpot = null; st.pending = null; st.lastPass = null; break;
       case 'fixValue': { const s = find(e.sid); if (s) { L(`Fixed: #${s.j}'s basket was a ${e.v}, not a ${s.v}`); s.v = e.v; s.fixed = true; } break; }
       case 'fixShooter': { const s = find(e.sid); if (s) { L(`Fixed: basket goes to #${e.j}, not #${s.j}`); s.j = e.j; s.fixed = true; } break; }
-      case 'addBasket': (e.v === 1 ? st.fts : st.shots).push({ id: e.id, per: e.per, j: e.j, v: e.v, made: true, added: true }); L(`Added from the scorebook: #${e.j} ${e.v === 1 ? 'free throw' : `${e.v}-pointer`} (${pshort(e.per)})`); break;
+      case 'addBasket': (e.v === 1 ? st.fts : st.shots).push({ id: e.id, per: e.per, j: e.j, v: e.v, made: true, added: true }); L(`Added from the scorebook: #${e.j} ${e.v === 1 ? 'free throw' : `${e.v}-pointer`} (${pshort(e.per, R)})`); break;
       case 'void': { const s = find(e.sid); if (s) { s.void = true; L(`Removed #${s.j}'s ${s.v === 1 ? 'free throw' : `${s.v}-pointer`} from the tracker`); } break; }
-      case 'oppAdj': st.opp.push({ id: e.id, per: e.per, pts: e.pts, adj: true }); L(`${THEM} ${e.pts > 0 ? '+' : ''}${e.pts} to match the scorebook (${pshort(e.per)})`); break;
+      case 'oppAdj': st.opp.push({ id: e.id, per: e.per, pts: e.pts, adj: true }); L(`${THEM} ${e.pts > 0 ? '+' : ''}${e.pts} to match the scorebook (${pshort(e.per, R)})`); break;
       case 'keep': st.keeps.add(e.key); break;
     }
     const h1 = holder();
@@ -307,10 +314,12 @@ export interface TrackGame {
   rot: number; shots: 'period' | 'game' | 'off'; court: 'gym' | 'lines';
   link?: string; liveId?: string; practice?: boolean;
   host?: import('./link.ts').HostState;
+  /** The scorebook game's rule profile, from its messages (none = COMSAC). */
+  rules?: RulesKey;
   /** The scorebook's clock minus this device's clock (ms), measured on every message. */
   offset?: number;
 }
-export const replayOf = (g: TrackGame) => ({ events: g.events, roster: g.roster, us: g.us, them: g.them });
+export const replayOf = (g: TrackGame): Replay => ({ events: g.events, roster: g.roster, us: g.us, them: g.them, rules: rulesFor(g.rules) });
 
 /** Adds an event with the next id and the time. Returns a new game. */
 export function addEvent(g: TrackGame, e: NewEvent, now: number): TrackGame {
