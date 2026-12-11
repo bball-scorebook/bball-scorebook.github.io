@@ -224,6 +224,15 @@ The TEAM box gets our full team name (the website team's name, or the laptop's s
 else school + mascot); the opponent's page gets their school + mascot. DATE reads like
 "Fri, Nov 20, 2026 · Away at Eastview", and the footer adds the final score.
 
+A live-scored game's PDF has a third page, **running score with scorers** (Ben, 2026-12-11):
+each team's running-score grid with the scorer's jersey number under every total reached and a
+bar after the last total of each period, as some official books keep it. Jersey numbers only, so
+the website's copy has it too. Past games from paper don't get it (their running score has no
+scorers).
+
+T1 and T2 in each player's fouls sit at the left of their boxes (printed book and PDF), so the
+period of a technical can be written beside it; the PDF writes it (e.g. "3P", "4Q").
+
 ## Printable scorebook
 
 `print/` holds the Python scripts that draw the paper scorebook and the finished

@@ -51,6 +51,7 @@ function layoutFor(rules: RuleProfile): Layout {
   return { hs, cols, cx, periodCols: mid.map(([n]) => n), runRows: runningMax(rules) / 30 };
 }
 const LW = LEFT.slice(0, 4).reduce((s, [, w]) => s + w, 0);
+const T_INSET = 1.2, T_LABEL = 8.6; // T1/T2: label at the left, the period written at the right
 const RH = 16, GX = X0 + LW, PR = 18, HH = 26, FH = 32, N = 15, QW = 78, HS_TO_LABEL = 42;
 const Y5 = TOP - 5 * RH, Y6 = Y5 - 2 * PR, YH = Y6 - HH, ROW = (YH - BOT - FH) / N;
 
@@ -83,6 +84,7 @@ function painter(doc: JsPDF) {
     // Filled-in marks (pen colour)
     pen(lw = 0.9) { doc.setDrawColor(...INK); doc.setTextColor(...INK); doc.setLineWidth(lw); },
     unpen() { doc.setDrawColor(0, 0, 0); doc.setTextColor(0, 0, 0); },
+    penLine(x1: number, y1: number, x2: number, y2: number, lw = 0.9) { p.pen(lw); doc.line(x1, PH - y1, x2, PH - y2); p.unpen(); },
     slash(x: number, y: number, w: number, h: number) { p.pen(1); doc.line(x + w * 0.2, PH - y - h * 0.15, x + w * 0.8, PH - y - h * 0.85); p.unpen(); },
     write(x: number, y: number, s: string, size = 8, bold = true, align: 'left' | 'center' | 'right' = 'left') {
       p.pen(); font(bold, size); doc.text(s, x, PH - y, { align }); p.unpen();
@@ -201,7 +203,9 @@ function drawTemplate(p: P, L: Layout, blank = true) {
     for (let k = 1; k < 3; k++) p.line(bx + k * w / 3, ry + half, bx + k * w / 3, ry + ROW, 0.3);
     for (let k = 1; k < 4; k++) p.line(bx + k * w / 4, ry, bx + k * w / 4, ry + half, 0.3);
     ['P1', 'P2', 'P3'].forEach((l, k) => p.ctext(bx + k * w / 3, ry + half, w / 3, half, l, 8, true, NUM));
-    ['P4', 'P5', 'T1', 'T2'].forEach((l, k) => p.ctext(bx + k * w / 4, ry, w / 4, half, l, 8, true, NUM));
+    ['P4', 'P5'].forEach((l, k) => p.ctext(bx + k * w / 4, ry, w / 4, half, l, 8, true, NUM));
+    // T1 and T2 sit at the left of their boxes, leaving room to write the period of the technical (Ben, 2026-12-11)
+    ['T1', 'T2'].forEach((l, k) => p.text(bx + (k + 2) * w / 4 + T_INSET, ry + half / 2 - 6.5 * 0.35, l, 6.5, true, NUM));
     for (const n of PERIOD_COLS) { const [qx, qw] = cx[n]; p.line(qx + 3, ry + half, qx + qw - 3, ry + half, 0.35, [2, 2]); }
   }
 
@@ -369,8 +373,13 @@ function fillTeam(p: P, L: Layout, g: LiveGame, side: Side, opts: SheetOptions) 
     const [fx, fw] = cx.FOULS;
     const cells: [number, number, number][] = [[fx, ry + half, fw / 3], [fx + fw / 3, ry + half, fw / 3], [fx + 2 * fw / 3, ry + half, fw / 3], [fx, ry, fw / 4], [fx + fw / 4, ry, fw / 4]];
     cells.slice(0, line.fouls).forEach(([bx, by, bw2]) => p.slash(bx, by, bw2, half));
+    // Technicals: slash the T label and write the period it came in (live games; a past game's are counts only).
     const tcells: [number, number][] = [[fx + 2 * fw / 4, ry], [fx + 3 * fw / 4, ry]];
-    tcells.slice(0, line.techs).forEach(([bx, by]) => p.slash(bx, by, fw / 4, half));
+    const techs = g.past ? [] : marks.filter(m => m.kind === 'tech');
+    tcells.slice(0, line.techs).forEach(([bx, by], k) => {
+      p.slash(bx + T_INSET - 0.8, by, T_LABEL, half);
+      if (techs[k]) p.write(bx + fw / 4 - T_INSET, by + half / 2 - 2.2, periodTag(techs[k].period, rules), 6, true, 'right');
+    });
 
     // Period columns: 2s and 3s above the line, free throws below. Every overtime shares the OT column.
     for (let col = 0; col < PERIOD_COLS.length; col++) {
@@ -447,6 +456,47 @@ function fillTeam(p: P, L: Layout, g: LiveGame, side: Side, opts: SheetOptions) 
 }
 
 
+/**
+ * The extra page (Ben, 2026-12-11, "some coaches may be looking for" it): each team's running score with the
+ * scorer's jersey number under every total reached, as some official books keep it. Live-scored games only (a past
+ * game's running score has no scorers). A thick bar after a box marks the last total of a period, with its tag.
+ */
+function drawScorers(p: P, L: Layout, g: LiveGame, opts: SheetOptions) {
+  const rules = G.rulesOfGame(g), max = 30 * L.runRows, labw = 40, gw = (XR - GX + LW - labw) / 30, bh = 26;
+  p.text(X0, TOP - 12, 'RUNNING SCORE WITH SCORERS', 12);
+  p.text(X0, TOP - 26, 'The scorer\'s jersey number is written under each total the team reached. A bar after a box ends a ' + rules.periodWord + '.', 7.5, false, LBL);
+  let y = TOP - 44;
+  for (const side of ['us', 'them'] as Side[]) {
+    const run = G.runningScore(g, side);
+    p.writeFit(X0, y - 12, `${teamLine(g, side, opts) || (side === 'us' ? 'Our team' : 'Opponent')} · ${G.score(g, side)}`, W / 2, 11);
+    p.text(XR, y - 12, dateLine(g, side), 8, false, LBL, 'right');
+    y -= 18;
+    p.rect(X0, y - L.runRows * bh, labw, L.runRows * bh, SHADE);
+    p.text(X0 + labw / 2, y - L.runRows / 2 * bh + 2, 'RUNNING', 6.5, true, 0, 'center');
+    p.text(X0 + labw / 2, y - L.runRows / 2 * bh - 6, 'SCORE', 6.5, true, 0, 'center');
+    const at = new Map(run.map(r => [r.total, r]));
+    const ends = new Set(rules.labels.map((_, per) => run.filter(r => r.period === per).at(-1)?.total).filter((n): n is number => n !== undefined));
+    for (let n = 1; n <= max; n++) {
+      const r0 = Math.floor((n - 1) / 30), k = (n - 1) % 30, bx = X0 + labw + k * gw, by = y - (r0 + 1) * bh;
+      p.rect(bx, by, gw, bh);
+      p.line(bx + 2, by + bh / 2, bx + gw - 2, by + bh / 2, 0.3, [1.5, 1.5], 0.6);
+      p.ctext(bx, by + bh / 2, gw, bh / 2, String(n), n < 100 ? 8 : 7);
+      const hit = at.get(n);
+      if (!hit) continue;
+      p.slash(bx, by + bh / 2, gw, bh / 2);
+      p.write(bx + gw / 2, by + 3.5, hit.jersey, 9, true, 'center');
+      if (ends.has(n)) {
+        p.penLine(bx + gw, by - 1, bx + gw, by + bh + 1, 2.2);
+        p.write(bx + gw - 1.5, by + bh / 2 + 1.5, isOvertime(rules, hit.period) ? G.periodName(g, hit.period) : periodTag(hit.period, rules), 4.8, true, 'right');
+      }
+    }
+    const over = run.filter(r => r.total > max).length;
+    if (over) p.text(XR, y - L.runRows * bh - 9, `${over} more totals past ${max} not shown.`, 6, false, LBL, 'right');
+    y -= L.runRows * bh + 30;
+  }
+  p.text(X0, 14, 'Filled in from live scoring · jersey numbers only', 6, false, LBL);
+}
+
 /** "1P" ... "5P" (periods) or "1Q" ... "4Q" (quarters), or "OT" (an overtime under the rules; COMSAC when none are given). */
 export const periodTag = (p: Period, rules: RuleProfile = rulesFor()) =>
   (isOvertime(rules, p) ? 'OT' : `${p + 1}${rules.periodWord === 'quarter' ? 'Q' : 'P'}`);
@@ -477,6 +527,8 @@ export async function scoresheetPdf(g: LiveGame, opts: SheetOptions): Promise<Js
     drawTemplate(p, L, false);
     fillTeam(p, L, g, side, opts);
   });
+  // A live game also gets the running score with each total's scorer.
+  if (!g.past) { doc.addPage('letter', 'landscape'); drawScorers(p, L, g, opts); }
   return doc;
 }
 
