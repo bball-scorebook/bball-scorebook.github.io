@@ -49,7 +49,7 @@ test('COMSAC profile: 4 time-outs + 1 for overtime, fouls reset for overtime, ru
 test('a missing or unknown rules key reads as COMSAC', () => {
   assert.equal(rulesFor(), COMSAC);
   assert.equal(rulesFor(null), COMSAC);
-  assert.equal(rulesFor('mhsaa-26-27'), COMSAC, 'not built yet');
+  assert.equal(rulesFor('mhsaa-26-27').key, 'mhsaa-26-27', 'prototype profile');
   assert.equal(rulesFor('toString'), COMSAC, 'object keys are not profiles');
   assert.equal(rulesFor('comsac-26-27'), COMSAC);
   assert.equal(rulesOf({}), COMSAC);

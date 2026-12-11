@@ -29,8 +29,9 @@ export const COACH_TECHS = 3;
 
 /** The game's rule profile: its `rules` key, or COMSAC for a game without one. */
 export const rulesOfGame = (g: Pick<LiveGame, 'rules'>): RuleProfile => rulesOf(g);
-/** Short label of a period ("1st", "OT") under the game's rules. */
-export const periodName = (g: Pick<LiveGame, 'rules'>, p: Period) => periodLabel(rulesOf(g), p);
+/** Short label of a period ("1st", "OT") under the game's rules; "OT" while only one overtime of several is shown. */
+export const periodName = (g: LiveGame, p: Period) =>
+  (rulesOf(g).overtime.slots > 1 && isOvertime(rulesOf(g), p) && overtimesShown(g) === 1 ? 'OT' : periodLabel(rulesOf(g), p));
 /** True for an overtime period under the game's rules. */
 export const inOvertime = (g: Pick<LiveGame, 'rules'>, p: Period = (g as LiveGame).period) => isOvertime(rulesOf(g), p);
 /** Regulation periods under the game's rules (COMSAC: 5). */
@@ -52,7 +53,8 @@ export type Mark =
   | (Base & { kind: 'foul'; jersey: string })
   | (Base & { kind: 'tech'; jersey: string })
   | (Base & { kind: 'played'; jersey: string })
-  | (Base & { kind: 'timeout'; clock?: string })
+  /** `len`: 60 or 30 seconds, under rules that split time-outs (high school); absent otherwise. */
+  | (Base & { kind: 'timeout'; clock?: string; len?: 60 | 30 })
   | (Base & { kind: 'coachTech' })
   /** Injured during the game: off the roster from the next period on (COMSAC: injuries relax the limits). */
   | (Base & { kind: 'injury'; jersey: string })
@@ -70,6 +72,8 @@ export interface LiveGame {
   id: string;
   /** The rule profile this game is kept under (`src/rules/profiles.ts`); none = COMSAC. */
   rules?: RulesKey;
+  /** Overtime columns opened with "+" (rules with several overtimes; at least 1 shown). */
+  overtimes?: number;
   createdAt: string;
   date: string;
   site: 'home' | 'away';
@@ -461,11 +465,63 @@ export function canTakeTimeout(g: LiveGame, side: Side): boolean {
   return b.slice(0, usable).some(x => !x);
 }
 
-/** Record a time-out with the time left on the clock when it was called (e.g. "2:41"). */
-export function addTimeout(g: LiveGame, side: Side, clock?: string): LiveGame {
-  if (!canTakeTimeout(g, side)) return g;
+/** Record a time-out with the time left on the clock when it was called (e.g. "2:41"); `len` under split rules. */
+export function addTimeout(g: LiveGame, side: Side, clock?: string, len?: 60 | 30): LiveGame {
+  const split = !!rulesOf(g).timeouts.lengths;
+  if (split ? !len || !canTakeTimeoutLen(g, side, len) : !canTakeTimeout(g, side)) return g;
   const ok = clock !== undefined && validClock(g.period, clock, rulesOf(g));
-  return push(g, ok ? { kind: 'timeout', side, clock } : { kind: 'timeout', side });
+  const base = ok ? { kind: 'timeout' as const, side, clock } : { kind: 'timeout' as const, side };
+  return push(g, split ? { ...base, len } : base);
+}
+
+/** One time-out box under split rules: its length, whether it is an overtime box (and for which overtime), and the time-out in it. */
+export interface LenBox { len: 60 | 30; ot: number | null; mark: TimeoutMark | null }
+
+/** Overtime columns to show: those opened with "+", the current one, and any with marks (at least 1). */
+export function overtimesShown(g: LiveGame): number {
+  const r = rulesOf(g), reg = regulation(r);
+  const used = Math.max(0, g.period - reg + 1, ...g.marks.map(m => m.period - reg + 1));
+  return Math.min(r.overtime.slots, Math.max(1, g.overtimes ?? 1, used));
+}
+
+/** Open the next overtime column and move to it ("+"). */
+export function addOvertime(g: LiveGame): LiveGame {
+  const r = rulesOf(g), n = overtimesShown(g);
+  if (n >= r.overtime.slots) return g;
+  return { ...g, overtimes: n + 1, period: regulation(r) + n };
+}
+
+/**
+ * Split time-outs as boxes (high school): the 60-second boxes, the 30-second boxes, then one 60-second box for each
+ * overtime shown. A time-out fills a box of its own length; in overtime its own overtime box first, then an earlier
+ * overtime's, then an unused regulation box of that length (unused time-outs carry over).
+ */
+export function lenTimeoutBoxes(g: LiveGame, side: Side): LenBox[] {
+  const r = rulesOf(g), L = r.timeouts.lengths, reg = regulation(r);
+  if (!L) return [];
+  const boxes: LenBox[] = [
+    ...Array.from({ length: L.long }, (): LenBox => ({ len: 60, ot: null, mark: null })),
+    ...Array.from({ length: L.short }, (): LenBox => ({ len: 30, ot: null, mark: null })),
+    ...Array.from({ length: overtimesShown(g) * r.timeouts.perOvertime }, (_, k): LenBox => ({ len: 60, ot: Math.floor(k / r.timeouts.perOvertime), mark: null })),
+  ];
+  const ts = g.marks.filter((m): m is TimeoutMark => m.kind === 'timeout' && m.side === side);
+  for (const m of ts) {
+    const len = m.len ?? 60, otNow = m.period >= reg ? m.period - reg : null;
+    const order = [
+      ...boxes.filter(b => otNow !== null && b.ot === otNow && b.len === len),
+      ...boxes.filter(b => otNow !== null && b.ot !== null && b.ot < otNow && b.len === len),
+      ...boxes.filter(b => b.ot === null && b.len === len),
+    ];
+    const free = order.find(b => !b.mark);
+    if (free) free.mark = m;
+  }
+  return boxes;
+}
+
+/** Under split rules: can the team take a time-out of this length now? */
+export function canTakeTimeoutLen(g: LiveGame, side: Side, len: 60 | 30): boolean {
+  const reg = regulationOf(g), otNow = g.period >= reg ? g.period - reg : null;
+  return lenTimeoutBoxes(g, side).some(b => !b.mark && b.len === len && (b.ot === null || (otNow !== null && b.ot <= otNow)));
 }
 
 /** A clock reading that fits the period (0:00 up to the full period) under the rules (COMSAC when none are given). */
