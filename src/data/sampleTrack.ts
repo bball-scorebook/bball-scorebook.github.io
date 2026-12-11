@@ -1,7 +1,7 @@
 // Invented action-tracker records for the sample teams' games, so the sample coach page can show the tracker's
 // stats (sample data, labeled as such on the page). Deterministic: the same game gives the same taps every time.
 // Our baskets and free throws match each game's player lines, and their points match each period's score.
-import { addEvent, type NewEvent, type TrackGame, type TrackRecord } from '../tracker/track.ts';
+import { addEvent, replay, type NewEvent, type TEvent, type TrackGame, type TrackRecord } from '../tracker/track.ts';
 import { trackRecord } from '../tracker/link.ts';
 import type { Game } from '../stats/types.ts';
 
@@ -9,7 +9,11 @@ type Item = { j: string; kind: 'fg'; v: 2 | 3; and1?: boolean; and1Made?: boolea
 const SPOT_2 = [[250, 110], [215, 150], [290, 80], [240, 170], [120, 210], [380, 220], [170, 260], [330, 280], [90, 120], [410, 110]];
 const SPOT_3 = [[30, 40], [470, 60], [250, 300], [120, 280], [380, 270], [60, 200], [440, 210]];
 
-export function sampleTrack(game: Game, us: string): TrackRecord {
+/**
+ * `slips` (a game that has a filled-in sample scoresheet): our scoring follows the sheet period by period, and a few
+ * typical tracking mistakes are made on purpose, so the sample coach page shows the automatic corrections at work.
+ */
+export function sampleTrack(game: Game, us: string, slips = false): TrackRecord {
   let seed = [...game.id + game.date].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 2147483647, 7) || 7;
   const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const pick = <T,>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)];
@@ -39,8 +43,27 @@ export function sampleTrack(game: Game, us: string): TrackRecord {
   }
   // Our scoring, each item placed in a period its player is on the floor.
   const items: Item[][] = [[], [], [], [], []];
+  const marks = slips ? (game.sheet?.marks ?? []).filter(m => m.side === 'us' && m.period < 5) : [];
+  if (marks.length) {
+    // Period by period from the scoresheet: the scorers of a period are on the floor in it.
+    for (const m of marks) {
+      const k = m.period, j = 'jersey' in m ? m.jersey : '';
+      if (m.kind === 'fg') items[k].push({ j, kind: 'fg', v: m.value === 3 ? 3 : 2 });
+      else if (m.kind === 'ft') {
+        const last = items[k].at(-1);
+        if (last?.kind === 'ft' && last.j === j && last.made.length < 2) last.made.push(!!m.made); else items[k].push({ j, kind: 'ft', made: [!!m.made] });
+      }
+    }
+    items.forEach((its, k) => {
+      for (const j of new Set(its.map(i => i.j))) {
+        if (fives[k].includes(j)) continue;
+        const i = fives[k].findIndex(x => !its.some(it => it.j === x));
+        if (i >= 0) fives[k][i] = j;
+      }
+    });
+  }
   const place = (it: Item) => { const ks = fives.map((f, k) => (f.includes(it.j) ? k : -1)).filter(k => k >= 0); items[ks.length ? pick(ks) : 0].push(it); };
-  for (const p of lines) {
+  for (const p of marks.length ? [] : lines) {
     for (let i = 0; i < p.fg2; i++) place({ j: p.jersey, kind: 'fg', v: 2 });
     for (let i = 0; i < p.fg3; i++) place({ j: p.jersey, kind: 'fg', v: 3 });
     const fts = Array.from({ length: p.fta }, (_, i) => i < p.ftm);
@@ -49,6 +72,9 @@ export function sampleTrack(game: Game, us: string): TrackRecord {
     if (fts.length) place({ j: p.jersey, kind: 'ft', made: fts.splice(0, 1) });
   }
   const oppPer = game.oppPeriods?.points.slice(0, 5) ?? [0, 0, 0, 0, game.oppScore];
+  // With a scoresheet: their baskets in the sheet's order, so their jerseys line up.
+  const oppSeq: number[][] = [[], [], [], [], []];
+  if (marks.length) for (const m of game.sheet?.marks ?? []) if (m.side === 'them' && m.period < 5) { const v = m.kind === 'fg' ? m.value : m.kind === 'ft' && m.made ? 1 : 0; if (v) oppSeq[m.period].push(v); }
 
   let g: TrackGame = { id: `sample-${game.id}`, created: 0, date: game.date, us, them: game.opponent, roster: [...fives[0], ...lines.map(p => p.jersey).filter(j => !fives[0].includes(j))], events: [], seq: 1, rot: 0, shots: 'period', court: 'gym' };
   let t = Date.parse(`${game.date}T18:00:00`);
@@ -107,8 +133,9 @@ export function sampleTrack(game: Game, us: string): TrackRecord {
         // Their possession: they score (what's left of this period's points), miss, or turn it over.
         const wantScore = theirPts > 0 && (r() < 0.45 || poss > minPoss);
         if (wantScore) {
-          const v = theirPts >= 3 && r() < 0.2 ? 3 : theirPts >= 2 && r() < 0.8 ? 2 : 1;
-          if (v === 1) { go({ t: 'weFoul', j: pick(active) }, 6); go({ t: 'opp', pts: 1 }, 8); theirPts -= 1; if (theirPts > 0 && r() < 0.6) { go({ t: 'opp', pts: 1 }, 8); theirPts -= 1; } const ib = pick(active); go({ t: 'inbound', j: ib, spot: 'end' }, 3); const to = pick(active.filter(j => j !== ib)); go({ t: 'pass', j: to }); next = to; ball = 'us'; after = 'none'; continue; }
+          const seq = oppSeq[k];
+          const v = seq.length ? seq.shift()! : theirPts >= 3 && r() < 0.2 ? 3 : theirPts >= 2 && r() < 0.8 ? 2 : 1;
+          if (v === 1) { go({ t: 'weFoul', j: pick(active) }, 6); go({ t: 'opp', pts: 1 }, 8); theirPts -= 1; if (theirPts > 0 && (marks.length ? seq[0] === 1 && !!seq.shift() : r() < 0.6)) { go({ t: 'opp', pts: 1 }, 8); theirPts -= 1; } const ib = pick(active); go({ t: 'inbound', j: ib, spot: 'end' }, 3); const to = pick(active.filter(j => j !== ib)); go({ t: 'pass', j: to }); next = to; ball = 'us'; after = 'none'; continue; }
           go({ t: 'opp', pts: v }, 6 + r() * 8); theirPts -= v; ball = 'us'; after = 'score';
         } else if (r() < 0.25) {
           if (r() < 0.1) { go({ t: 'def', j: pick(active), k: 'charge' }, 6); ball = 'us'; after = 'to'; }
@@ -125,5 +152,30 @@ export function sampleTrack(game: Game, us: string): TrackRecord {
     }
     go({ t: 'end' }, 3);
   }
-  return trackRecord(g);
+  return slips ? makeSlips(trackRecord(g), r) : trackRecord(g);
+}
+
+/**
+ * Typical tracking mistakes, made on purpose (sample data only): a quick catch tapped on the wrong player, a pass
+ * nobody tapped, and a 3 tapped inside the line.
+ */
+function makeSlips(rec: TrackRecord, r: () => number): TrackRecord {
+  const ev = [...rec.events];
+  const made = ev.flatMap((e, i) => (e.t === 'shot' && ev[i + 1]?.t === 'make' && ev[i - 1]?.t === 'pass' ? [i] : []));
+  const pickShot = () => made.splice(Math.floor(r() * made.length), 1)[0];
+  // 1. Wrong number on a quick catch: the pass goes to another player on the floor.
+  const a = pickShot();
+  if (a != null) {
+    const pass = ev[a - 1] as Extract<TEvent, { t: 'pass' }>;
+    const st = replay({ ...rec, events: ev.slice(0, a - 1) });
+    const other = st.active.find(j => j !== pass.j && j !== st.handler);
+    if (other) ev[a - 1] = { ...pass, j: other };
+  }
+  // 2. A pass that wasn't tapped: the passer "shoots".
+  const b = pickShot();
+  if (b != null) ev[b - 1] = { ...ev[b - 1], t: 'keep', key: 'sample-slip' } as TEvent;
+  // 3. A 3 tapped as a 2.
+  const c = ev.findIndex((e, i) => e.t === 'shot' && e.v === 3 && ev[i + 1]?.t === 'make' && r() < 0.5);
+  if (c >= 0) ev[c] = { ...ev[c], x: 250, y: 200, v: 2 } as TEvent;
+  return { ...rec, events: ev.filter(e => !(e.t === 'keep' && e.key === 'sample-slip')) };
 }

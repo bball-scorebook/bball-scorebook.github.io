@@ -78,3 +78,26 @@ Games carry the record as `Game.track` (from the saved sheet's `track`, `src/dat
   same value in the same period (item 7), and by how their possession started.
 - Sample team: games 1–9 carry invented tracker records (`src/data/sampleTrack.ts`) that match each game's player
   lines and period scores exactly.
+
+## Corrections after the game (Ben, 2026-12-10)
+
+The scoresheet is the book of record. Before the Tracker tab shows a game, `correctRecord` (`src/tracker/corrections.ts`,
+pure, tests in `tests/bbcorrections.test.ts`) makes the tracker's scoring agree with the submitted sheet and lists
+each change as a note ("Matched to the scoresheet: N corrections"; the season view shows the count per game).
+Nothing is asked or saved: the tracker's taps stay as they were, and the corrections are worked out again every time,
+so a better rule fixes old games too. Games without scoresheet marks aren't checked.
+
+- Fixes and keeps made at the end-of-period check during the game are set aside and worked out again against the
+  final sheet (a "keep" never keeps points or the shooter).
+- Different value → the sheet's value. A basket only the tracker has → removed. Only the sheet → added (no location,
+  no +/-). Their points per period → the sheet's.
+- **Different shooter** (field goals): find how the tracker's shooter got the ball (the latest pass, rebound, steal,
+  loose ball, tip). Held it `QUICK_MS` (3 s) or less → the wrong number was tapped then: that event is renamed to the
+  sheet's scorer, who gets the touch; the passer keeps the assist (a quick "pass" from the scorer himself is dropped).
+  Held it longer, or no times → a pass to the scorer wasn't tapped: one is added halfway (time split) and **the
+  assist counts** (Ben). If the scorer wasn't on the floor in the tracker, the note says a sub was probably missed.
+- A basket with both the shooter and the value wrong (each side has it alone in the period) is treated as the same
+  basket, moved and revalued.
+- Many corrections in a game means the tracking was hard to keep up with: trust the passing numbers less.
+- Sample data: the sample game with a filled-in sheet follows it period by period and has three deliberate slips
+  (`sampleTrack(…, slips)`), so the sample coach page shows corrections.
