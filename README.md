@@ -147,6 +147,17 @@ foul sends the other team to the line for two shots.
   and a QR code for the visiting coach; the live game list and the Team tab link
   to it too. `public/404.html` turns the short `/game/<id>` link into the app route.
 
+- **Backups (Ben, 2026-12-11):** while a game is going, the laptop sends a copy to the website every 2 minutes
+  and at once after a period change or a time-out (`src/live/backup.ts`, `src/components/live/Backup.tsx`,
+  `src/data/backup.ts`), so a broken laptop doesn't lose the game. Numbers only, like a submitted game (the sheet
+  record plus the game's state: period, possession step, warnings dealt with, absent players by number, POB letter
+  choice, our team's name and colors); player names stay on the laptop. Needs internet and the Scorekeeper sign-in
+  on that laptop (the badge beside "Online" says so); offline it catches up when the connection returns. Practice
+  games, the warnings demo and past games aren't backed up. The `/live` list shows "Backed up on the website" to open
+  a copy on this laptop (our names come back from this laptop's saved team, by number) or delete it; submitting a
+  game deletes its backup. Database: `scorebook.live_backups` (editors only, never public; checked by
+  `sheet_has_no_names` and `backup_state_ok`).
+
 The rules live in `src/live/game.ts` (tested in `tests/live.test.ts`).
 **Practice game (sample rosters)** on the `/live` page starts a game with two invented
 teams of ten (`src/live/samples.ts`) for trying it out.

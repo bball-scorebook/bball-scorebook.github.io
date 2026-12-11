@@ -12,6 +12,7 @@ import { OfficialsBar, StatusBadges, TableCard } from '../components/live/Alerts
 import { tierFor } from '../live/rules.ts';
 import type { RuleProfile } from '../rules/profiles.ts';
 import { DemoPanel, demoGame } from '../components/live/Demo.tsx';
+import { BackupBadge, BackupList, useBackup } from '../components/live/Backup.tsx';
 import { scoresheetPdf, sheetFileName, warmUpPdf } from '../export/sheetPdf.ts';
 import { shortDate } from '../components/format.ts';
 import { hostState, linkCode } from '../tracker/link.ts';
@@ -104,6 +105,7 @@ function GameList() {
           </li>
         ))}
       </ul>
+      <BackupList onOpened={() => setGames(listGames())} />
     </main>
   );
 }
@@ -434,6 +436,7 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
   const online = useOnline();
   const navigate = useNavigate();
   const full = useFullscreen();
+  const backup = useBackup(g, online);
   const act: PanelActions = {
     addFieldGoal: (s, j) => apply(x => G.addFieldGoal(x, s, j)),
     cycleFieldGoal: id => apply(x => G.cycleFieldGoal(x, id)),
@@ -487,7 +490,8 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
           <ExportButton g={g} />
           <TrackerButton g={g} quiet={quiet} />
           <StatusBadges g={g} />
-          <span className={`ml-auto rounded-full px-2.5 py-1 text-xs font-semibold ${online ? 'bg-emerald-100 text-emerald-900' : 'bg-zinc-200 text-zinc-700'}`}>
+          <span className="ml-auto"><BackupBadge status={backup} /></span>
+          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${online ? 'bg-emerald-100 text-emerald-900' : 'bg-zinc-200 text-zinc-700'}`}>
             {online ? 'Online' : 'Offline · saving on this laptop'}
           </span>
           <button type="button" disabled={!online} title={online ? undefined : 'Connect to the internet to submit'}
