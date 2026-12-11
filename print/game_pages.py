@@ -225,8 +225,11 @@ def draw_page(MIRROR):
             line(bx + k * bw / 4, ry, bx + k * bw / 4, ry + half, 0.3)
         for k, lab in enumerate(["P1", "P2", "P3"]):
             ctext(bx + k * bw / 3, ry + half, bw / 3, half, lab, 8, B, NUM)
-        for k, lab in enumerate(["P4", "P5", "T1", "T2"]):
+        for k, lab in enumerate(["P4", "P5"]):
             ctext(bx + k * bw / 4, ry, bw / 4, half, lab, 8, B, NUM)
+        # T1/T2 at the left of their boxes: room to write the period of the technical beside it
+        for k, lab in enumerate(["T1", "T2"]):
+            text(bx + (k + 2) * bw / 4 + 1.2, ry + half / 2 - 6.5 * 0.35, lab, 6.5, B, NUM)
         # dashed mid-lines in quarter / OT cells
         for nm in ["Q1", "Q2", "Q3", "Q4", "Q5", "OT"]:
             bx, bw = cx[nm]

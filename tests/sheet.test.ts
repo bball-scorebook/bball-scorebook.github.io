@@ -105,3 +105,20 @@ test('PDF header: full team name, date with the matchup, from each page side', a
   assert.equal(dateLine(g, 'us'), 'Fri, Nov 20, 2026 · Away at Eastview');
   assert.equal(dateLine(g, 'them'), 'Fri, Nov 20, 2026 · Home vs. Norup');
 });
+
+test('PDF: a live game gets a third page, the running score with each total\'s scorer; technicals show their period', async () => {
+  const { scoresheetPdf } = await import('../src/export/sheetPdf.ts');
+  let g = practiceGame('t', new Date('2027-01-08T18:00:00'));
+  g = G.addFieldGoal(g, 'us', '12');
+  g = G.setPeriod(g, 2);
+  g = G.addFieldGoal(g, 'us', '3'); g = G.cycleFieldGoal(g, last(g));
+  g = G.addTech(g, 'us', '3');
+  const doc = await scoresheetPdf(g, { includeNames: false });
+  assert.equal(doc.getNumberOfPages(), 3);
+  const text = doc.output();
+  assert.ok(text.includes('RUNNING SCORE WITH SCORERS'));
+  assert.ok(text.includes('(3P) Tj') || /\(3P\)/.test(text), 'the technical\'s period is written beside T1');
+
+  const past = await scoresheetPdf(G.newPastGame('p', new Date('2027-01-08T18:00:00')), { includeNames: false });
+  assert.equal(past.getNumberOfPages(), 1, 'a past game has no scorers to show');
+});
