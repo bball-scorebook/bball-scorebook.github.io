@@ -45,7 +45,6 @@ function ExportButton({ g, compact }: { g: LiveGame; compact?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [names, setNames] = useState(true);
   const [error, setError] = useState('');
-  if (G.rulesOfGame(g).book !== 'middle-school') return <span className="text-xs text-zinc-500" title="The high-school scoresheet PDF comes in the next update">High-school PDF: coming next</span>;
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <button type="button" disabled={busy} onClick={async () => {

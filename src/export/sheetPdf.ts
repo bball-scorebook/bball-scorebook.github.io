@@ -1,7 +1,8 @@
 import type { jsPDF as JsPDF } from 'jspdf';
 import type { LiveGame, Mark, Period, Side } from '../live/game.ts';
 import * as G from '../live/game.ts';
-import { isOvertime, regulation, rulesFor, type RuleProfile } from '../rules/profiles.ts';
+import { isOvertime, regulation, rulesFor, runningMax, type RuleProfile } from '../rules/profiles.ts';
+import type { TimeoutMark } from '../live/game.ts';
 
 /**
  * Filled-in scoresheets as a PDF: one page per team, drawn in the same layout
@@ -11,23 +12,46 @@ import { isOvertime, regulation, rulesFor, type RuleProfile } from '../rules/pro
  * Coordinates follow the print script (points, origin bottom-left) and are
  * flipped for jsPDF (origin top-left) by the helpers below.
  *
- * This is the middle-school book's layout (rule profile `book: 'middle-school'`,
- * COMSAC): five period columns plus OT, periods played 1-3 above 4-5. Which period
- * is overtime and where halftime falls come from the game's rule profile; a
- * profile with another book (high school, planned) needs its own layout first.
+ * Two layouts, picked by the rule profile's `book`:
+ * - middle school (COMSAC): five period columns plus OT, periods played 1-3 above
+ *   4-5, running score 1-90, period score boxes beside DATE, five time-out boxes.
+ * - high school (MHSAA varsity; Ben, 2026-12-11, "just adjusting the sheet we've
+ *   already put together"): four wider quarter columns plus one OT column that every
+ *   overtime shares, quarters played 1 2 above 3 4, running score 1-120 in four rows,
+ *   quarter score boxes beside SCORER/TIMER, time-out boxes printed 60 60 60 30 30
+ *   then a shaded OT 60 (Ben picked this "B" layout for paper), team fouls by quarter
+ *   with overtime continuing the 4th.
  */
 
 const PW = 792, PH = 612, M = 27, W = PW - 2 * M, X0 = M, TOP = PH - M, BOT = M, XR = X0 + W;
 const SHADE = 0.9, LBL = 0.3, NUM = 0.25;
 const INK: [number, number, number] = [20, 40, 140]; // filled-in marks in dark blue, like pen on a printed sheet
 
-const COLS: [string, number][] = [['POS', 24], ['QTRS', 44], ['PLAYER', 130], ['NO', 26], ['FOULS', 76],
-  ['Q1', 56], ['Q2', 56], ['Q3', 56], ['Q4', 56], ['Q5', 56], ['OT', 40],
-  ['2s', 24], ['3s', 24], ['FTA', 22], ['FTM', 22], ['TP', 26]];
-const cx: Record<string, [number, number]> = {};
-{ let x = X0; for (const [n, w] of COLS) { cx[n] = [x, w]; x += w; } }
-const PERIOD_COLS = ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'OT'];
-const RH = 16, LW = cx.NO[0] + cx.NO[1] - X0, GX = X0 + LW, PR = 18, HH = 26, FH = 32, N = 15;
+const LEFT: [string, number][] = [['POS', 24], ['QTRS', 44], ['PLAYER', 130], ['NO', 26], ['FOULS', 76]];
+const RIGHT: [string, number][] = [['2s', 24], ['3s', 24], ['FTA', 22], ['FTM', 22], ['TP', 26]];
+
+/** Column geometry for a book: the period columns differ, everything around them is the same. */
+interface Layout {
+  hs: boolean;
+  cols: [string, number][];
+  cx: Record<string, [number, number]>;
+  /** Regulation period columns, then the OT column. */
+  periodCols: string[];
+  /** Running-score rows of 30 (3 → 1-90, 4 → 1-120). */
+  runRows: number;
+}
+function layoutFor(rules: RuleProfile): Layout {
+  const hs = rules.book === 'high-school';
+  const mid: [string, number][] = hs
+    ? [['Q1', 70], ['Q2', 70], ['Q3', 70], ['Q4', 70], ['OT', 40]]
+    : [['Q1', 56], ['Q2', 56], ['Q3', 56], ['Q4', 56], ['Q5', 56], ['OT', 40]];
+  const cols = [...LEFT, ...mid, ...RIGHT];
+  const cx: Record<string, [number, number]> = {};
+  { let x = X0; for (const [n, w] of cols) { cx[n] = [x, w]; x += w; } }
+  return { hs, cols, cx, periodCols: mid.map(([n]) => n), runRows: runningMax(rules) / 30 };
+}
+const LW = LEFT.slice(0, 4).reduce((s, [, w]) => s + w, 0);
+const RH = 16, GX = X0 + LW, PR = 18, HH = 26, FH = 32, N = 15, QW = 78, HS_TO_LABEL = 42;
 const Y5 = TOP - 5 * RH, Y6 = Y5 - 2 * PR, YH = Y6 - HH, ROW = (YH - BOT - FH) / N;
 
 function painter(doc: JsPDF) {
@@ -88,8 +112,8 @@ function painter(doc: JsPDF) {
 type P = ReturnType<typeof painter>;
 
 /** The blank sheet, exactly as printed. */
-function drawTemplate(p: P, blank = true) {
-  const y = TOP;
+function drawTemplate(p: P, L: Layout, blank = true) {
+  const y = TOP, { cx, cols: COLS, periodCols: PERIOD_COLS, hs, runRows } = L;
   p.rect(X0, y - RH, LW, RH); p.text(X0 + 4, y - RH + 5, 'TEAM', 8);
   p.rect(X0, y - 3 * RH, LW, 2 * RH); p.text(X0 + 4, y - 2 * RH - 3, 'COACH', 8);
   const tw = 16, tx = X0 + LW - 2 * tw;
@@ -98,21 +122,28 @@ function drawTemplate(p: P, blank = true) {
   p.rect(X0, y - 4 * RH, LW, RH); p.text(X0 + 4, y - 4 * RH + 5, 'DATE', 8);
 
   const labw = 40;
-  p.rect(GX, y - 3 * RH, labw, 3 * RH, SHADE);
-  p.text(GX + labw / 2, y - 1.5 * RH + 2, 'RUNNING', 6.5, true, 0, 'center');
-  p.text(GX + labw / 2, y - 1.5 * RH - 6, 'SCORE', 6.5, true, 0, 'center');
+  p.rect(GX, y - runRows * RH, labw, runRows * RH, SHADE);
+  p.text(GX + labw / 2, y - runRows / 2 * RH + 2, 'RUNNING', 6.5, true, 0, 'center');
+  p.text(GX + labw / 2, y - runRows / 2 * RH - 6, 'SCORE', 6.5, true, 0, 'center');
   const gw = (XR - GX - labw) / 30;
-  for (let r = 0, n = 1; r < 3; r++) for (let k = 0; k < 30; k++, n++) {
+  for (let r = 0, n = 1; r < runRows; r++) for (let k = 0; k < 30; k++, n++) {
     const bx = GX + labw + k * gw, ry = y - (r + 1) * RH;
-    p.rect(bx, ry, gw, RH); p.ctext(bx, ry, gw, RH, String(n), 8.5);
+    p.rect(bx, ry, gw, RH); p.ctext(bx, ry, gw, RH, String(n), n < 100 ? 8.5 : 7.5);
   }
-  const sw = (XR - GX) / 5;
-  ['1ST PER. SCORE', '2ND PER. SCORE', 'HALFTIME SCORE', '4TH PER. SCORE', 'FINAL SCORE'].forEach((lab, i) => {
-    p.rect(GX + i * sw, y - 4 * RH, sw, RH); p.text(GX + i * sw + 3, y - 4 * RH + 5.5, lab, 5.5);
-  });
+  if (!hs) {
+    const sw = (XR - GX) / 5;
+    ['1ST PER. SCORE', '2ND PER. SCORE', 'HALFTIME SCORE', '4TH PER. SCORE', 'FINAL SCORE'].forEach((lab, i) => {
+      p.rect(GX + i * sw, y - 4 * RH, sw, RH); p.text(GX + i * sw + 3, y - 4 * RH + 5.5, lab, 5.5);
+    });
+  }
   p.rect(X0, Y5, 112, RH); p.text(X0 + 4, Y5 + 5, 'SCORER', 8);
   p.rect(X0 + 112, Y5, 112, RH); p.text(X0 + 116, Y5 + 5, 'TIMER', 8);
-  p.rect(GX, Y5, XR - GX, RH); p.text(GX + 4, Y5 + 5, 'TURNOVERS', 8);
+  if (hs) {
+    ['1ST QTR SCORE', 'HALFTIME SCORE', '3RD QTR SCORE', 'FINAL SCORE'].forEach((lab, i) => {
+      p.rect(GX + i * QW, Y5, QW, RH); p.text(GX + i * QW + 3, Y5 + 5.5, lab, 5.5);
+    });
+    p.rect(GX + 4 * QW, Y5, XR - GX - 4 * QW, RH); p.text(GX + 4 * QW + 4, Y5 + 5, 'TURNOVERS', 8);
+  } else { p.rect(GX, Y5, XR - GX, RH); p.text(GX + 4, Y5 + 5, 'TURNOVERS', 8); }
 
   const pl = 30, bw = (XR - X0 - pl) / 10, lw = 18;
   p.rect(X0, Y6, pl, 2 * PR, SHADE);
@@ -133,9 +164,12 @@ function drawTemplate(p: P, blank = true) {
     if (two) { p.text(bx + w / 2, YH + HH / 2 + 1.5, two[0], size, true, 0, 'center'); p.text(bx + w / 2, YH + HH / 2 - size - 0.5, two[1], size, true, 0, 'center'); }
     else p.ctext(bx, YH, w, HH, label, size);
   };
-  hbox('POS', 'POS', 6); hbox('QTRS', '', 5.5, ['PERIODS', 'PLAYED']); hbox('PLAYER', 'PLAYER', 9); hbox('NO', 'NO.', 7);
+  hbox('POS', 'POS', 6); hbox('QTRS', '', 5.5, [hs ? 'QUARTERS' : 'PERIODS', 'PLAYED']); hbox('PLAYER', 'PLAYER', 9); hbox('NO', 'NO.', 7);
   hbox('FOULS', '', 6.5, ['PERSONAL', 'FOULS']); hbox('OT', '', 5.5, ['OVER-', 'TIME']);
-  for (const [names, big, labs] of [[['Q1', 'Q2', 'Q3'], 'FIRST HALF', ['1ST PER.', '2ND PER.', '3RD PER.']], [['Q4', 'Q5'], 'SECOND HALF', ['4TH PER.', '5TH PER.']]] as const) {
+  const halves: [string[], string, string[]][] = hs
+    ? [[['Q1', 'Q2'], 'FIRST HALF', ['1ST QTR', '2ND QTR']], [['Q3', 'Q4'], 'SECOND HALF', ['3RD QTR', '4TH QTR']]]
+    : [[['Q1', 'Q2', 'Q3'], 'FIRST HALF', ['1ST PER.', '2ND PER.', '3RD PER.']], [['Q4', 'Q5'], 'SECOND HALF', ['4TH PER.', '5TH PER.']]];
+  for (const [names, big, labs] of halves) {
     const ax = cx[names[0]][0], tot = names.reduce((s, n) => s + cx[n][1], 0);
     p.rect(ax, YH + HH / 2, tot, HH / 2, SHADE); p.ctext(ax, YH + HH / 2, tot, HH / 2, big, 8.5);
     names.forEach((n, i) => { const [bx, w] = cx[n]; p.rect(bx, YH, w, HH / 2, SHADE); p.ctext(bx, YH, w, HH / 2, labs[i], 6.5); });
@@ -152,10 +186,16 @@ function drawTemplate(p: P, blank = true) {
     for (const [n] of COLS) { const [bx, w] = cx[n]; p.rect(bx, ry, w, ROW); }
     let [bx, w] = cx.QTRS;
     p.line(bx, ry + half, bx + w, ry + half, 0.3);
-    for (let k = 1; k < 3; k++) p.line(bx + k * w / 3, ry + half, bx + k * w / 3, ry + ROW, 0.3);
-    p.line(bx + w / 2, ry, bx + w / 2, ry + half, 0.3);
-    ['1', '2', '3'].forEach((l, k) => p.ctext(bx + k * w / 3, ry + half, w / 3, half, l, 8.5, true, NUM));
-    ['4', '5'].forEach((l, k) => p.ctext(bx + k * w / 2, ry, w / 2, half, l, 8.5, true, NUM));
+    if (hs) {
+      p.line(bx + w / 2, ry, bx + w / 2, ry + ROW, 0.3);
+      ['1', '2'].forEach((l, k) => p.ctext(bx + k * w / 2, ry + half, w / 2, half, l, 8.5, true, NUM));
+      ['3', '4'].forEach((l, k) => p.ctext(bx + k * w / 2, ry, w / 2, half, l, 8.5, true, NUM));
+    } else {
+      for (let k = 1; k < 3; k++) p.line(bx + k * w / 3, ry + half, bx + k * w / 3, ry + ROW, 0.3);
+      p.line(bx + w / 2, ry, bx + w / 2, ry + half, 0.3);
+      ['1', '2', '3'].forEach((l, k) => p.ctext(bx + k * w / 3, ry + half, w / 3, half, l, 8.5, true, NUM));
+      ['4', '5'].forEach((l, k) => p.ctext(bx + k * w / 2, ry, w / 2, half, l, 8.5, true, NUM));
+    }
     [bx, w] = cx.FOULS;
     p.line(bx, ry + half, bx + w, ry + half, 0.3);
     for (let k = 1; k < 3; k++) p.line(bx + k * w / 3, ry + half, bx + k * w / 3, ry + ROW, 0.3);
@@ -166,19 +206,40 @@ function drawTemplate(p: P, blank = true) {
   }
 
   const fy = BOT, fh2 = FH / 2, tox = cx.PLAYER[0];
-  p.rect(X0, fy, tox - X0, FH, SHADE);
-  p.text(X0 + (tox - X0) / 2, fy + FH / 2 + 1.5, 'TIME', 7, true, 0, 'center');
-  p.text(X0 + (tox - X0) / 2, fy + FH / 2 - 7, 'OUTS', 7, true, 0, 'center');
-  const tow = (X0 + LW - tox) / 5;
-  ['1ST', '2ND', '3RD', '4TH', '5TH (OT)'].forEach((lab, i) => {
-    if (i === 4) { p.rect(tox + i * tow, fy, tow, FH, 0.85); p.rect(tox + i * tow + 0.9, fy + 0.9, tow - 1.8, FH - 1.8, null, 1.8); p.text(tox + i * tow + tow / 2, fy + FH - 8, lab, 5.5, true, 0, 'center'); }
-    else { p.rect(tox + i * tow, fy, tow, FH); p.text(tox + i * tow + tow / 2, fy + FH - 7, lab, 5.5, true, 0, 'center'); }
-  });
+  if (hs) {
+    // Time-outs, one row of boxes printed 60 60 60 30 30, then a shaded OT 60 (Ben's "B")
+    p.rect(X0, fy, HS_TO_LABEL, FH, SHADE);
+    p.text(X0 + HS_TO_LABEL / 2, fy + FH / 2 + 1.5, 'TIME', 6.5, true, 0, 'center');
+    p.text(X0 + HS_TO_LABEL / 2, fy + FH / 2 - 6.5, 'OUTS', 6.5, true, 0, 'center');
+    const start = X0 + HS_TO_LABEL, bw = (X0 + LW - start) / 6;
+    ['60', '60', '60', '30', '30', 'OT 60'].forEach((lab, i) => {
+      const ot = i === 5;
+      p.rect(start + i * bw, fy, bw, FH, ot ? 0.85 : null);
+      p.text(start + i * bw + 2.5, fy + FH - 7.5, lab, ot ? 5.5 : 6.5, true, LBL);
+    });
+    p.line(start + 3 * bw, fy, start + 3 * bw, fy + FH, 1.3);
+    p.line(start + 5 * bw, fy, start + 5 * bw, fy + FH, 1.3);
+  } else {
+    p.rect(X0, fy, tox - X0, FH, SHADE);
+    p.text(X0 + (tox - X0) / 2, fy + FH / 2 + 1.5, 'TIME', 7, true, 0, 'center');
+    p.text(X0 + (tox - X0) / 2, fy + FH / 2 - 7, 'OUTS', 7, true, 0, 'center');
+    const tow = (X0 + LW - tox) / 5;
+    ['1ST', '2ND', '3RD', '4TH', '5TH (OT)'].forEach((lab, i) => {
+      if (i === 4) { p.rect(tox + i * tow, fy, tow, FH, 0.85); p.rect(tox + i * tow + 0.9, fy + 0.9, tow - 1.8, FH - 1.8, null, 1.8); p.text(tox + i * tow + tow / 2, fy + FH - 8, lab, 5.5, true, 0, 'center'); }
+      else { p.rect(tox + i * tow, fy, tow, FH); p.text(tox + i * tow + tow / 2, fy + FH - 7, lab, 5.5, true, 0, 'center'); }
+    });
+  }
   const fx = X0 + LW, otx = cx.OT[0], ty = fy + fh2;
   p.rect(fx, fy, 76, FH, SHADE);
-  p.text(fx + 38, fy + FH / 2 + 1.5, 'TEAM FOULS', 6, true, 0, 'center');
-  p.text(fx + 38, fy + FH / 2 - 6.5, '1-5, then 6-10', 4.8, false, 0, 'center');
-  for (const n of ['Q1', 'Q2', 'Q3', 'Q4', 'Q5']) {
+  if (hs) {
+    p.text(fx + 38, fy + FH / 2 + 3.5, 'TEAM FOULS', 6, true, 0, 'center');
+    p.text(fx + 38, fy + FH / 2 - 3.5, 'by quarter, 1-5 then 6-10', 4.4, false, 0, 'center');
+    p.text(fx + 38, fy + FH / 2 - 9.5, 'OT continues the 4th', 4.4, false, 0, 'center');
+  } else {
+    p.text(fx + 38, fy + FH / 2 + 1.5, 'TEAM FOULS', 6, true, 0, 'center');
+    p.text(fx + 38, fy + FH / 2 - 6.5, '1-5, then 6-10', 4.8, false, 0, 'center');
+  }
+  for (const n of PERIOD_COLS.slice(0, -1)) {
     const [bx, w] = cx[n];
     for (const [yy, start] of [[ty, 1], [fy, 6]] as const) for (let k = 0; k < 5; k++) {
       const v = start + k;
@@ -230,8 +291,8 @@ export function dateLine(g: LiveGame, side: Side): string {
 }
 
 /** One team's page filled in. */
-function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
-  const y = TOP;
+function fillTeam(p: P, L: Layout, g: LiveGame, side: Side, opts: SheetOptions) {
+  const y = TOP, { cx, periodCols: PERIOD_COLS, hs, runRows } = L;
   const team = side === 'us' ? g.usName : g.themName;
   const rules = G.rulesOfGame(g), reg = regulation(rules);
   const coach = g.coaches?.[side] ?? '';
@@ -255,7 +316,7 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   const labw = 40, gw = (XR - GX - labw) / 30;
   const total = G.score(g, side);
   for (const n of runningTotals(g, side)) {
-    if (n < 1 || n > 90) continue;
+    if (n < 1 || n > 30 * runRows) continue;
     const r = Math.floor((n - 1) / 30), k = (n - 1) % 30;
     p.slash(GX + labw + k * gw, y - (r + 1) * RH, gw, RH);
   }
@@ -264,10 +325,11 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   // 3rd = halftime, 4th), then the final
   const pts = G.periodPoints(g, side);
   const cum = pts.reduce<number[]>((a, v) => [...a, (a.at(-1) ?? 0) + v], []);
-  const sw = (XR - GX) / 5;
+  // Middle school: five boxes beside DATE. High school: four quarter boxes beside SCORER/TIMER.
+  const sw = hs ? QW : (XR - GX) / 5, sy = hs ? Y5 + 4.5 : y - 4 * RH + 4.5;
   const played = (p0: number) => g.marks.some(m => m.period >= p0);
-  Array.from({ length: reg - 1 }, (_, i) => i).forEach((pi, i) => { if (!totalsOnly && played(pi)) p.write(GX + (i + 1) * sw - 6, y - 4 * RH + 4.5, String(cum[pi]), 9, true, 'right'); });
-  p.write(GX + 5 * sw - 6, y - 4 * RH + 4.5, String(total), 9, true, 'right');
+  Array.from({ length: reg - 1 }, (_, i) => i).forEach((pi, i) => { if (!totalsOnly && played(pi)) p.write(GX + (i + 1) * sw - 6, sy, String(cum[pi]), 9, true, 'right'); });
+  p.write(GX + reg * sw - 6, sy, String(total), 9, true, 'right');
 
   // POB strip: one strip for the game. Entries 1-20 go on the home team's sheet;
   // the visitors' sheet holds only the spillover, entries 21-40. Each box reads
@@ -310,10 +372,10 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
     const tcells: [number, number][] = [[fx + 2 * fw / 4, ry], [fx + 3 * fw / 4, ry]];
     tcells.slice(0, line.techs).forEach(([bx, by]) => p.slash(bx, by, fw / 4, half));
 
-    // Period columns: 2s and 3s above the line, free throws below
-    for (let per = 0; per < 6; per++) {
-      const [px, pw] = cx[PERIOD_COLS[per]];
-      const here = marks.filter(m => m.period === per);
+    // Period columns: 2s and 3s above the line, free throws below. Every overtime shares the OT column.
+    for (let col = 0; col < PERIOD_COLS.length; col++) {
+      const [px, pw] = cx[PERIOD_COLS[col]];
+      const here = marks.filter(m => Math.min(m.period, reg) === col);
       const fgs = here.filter((m): m is Extract<Mark, { kind: 'fg' }> => m.kind === 'fg').map(m => String(m.value));
       if (fgs.length) {
         const size = fgs.length > 6 ? 6 : 8;
@@ -332,20 +394,36 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   });
 
   // Footer: time-outs (period of each), team fouls, team totals, FT percent
-  const fy = BOT, fh2 = FH / 2, tox = cx.PLAYER[0], tow = (X0 + LW - tox) / 5;
+  const fy = BOT, fh2 = FH / 2, tox = cx.PLAYER[0];
   // Time-outs: the period on the first line ("1P") and the time left on the second ("2:41").
   // Overtime time-outs show only the time. Older games without a time show just the period.
-  G.timeoutBoxes(g, side).forEach((m, i) => {
-    if (!m) return;
-    const cxm = tox + i * tow + tow / 2;
-    if (isOvertime(rules, m.period)) p.write(cxm, fy + 8, m.clock ?? 'OT', 9, true, 'center');
-    else if (m.clock) { p.write(cxm, fy + 13, periodTag(m.period, rules), 8.5, true, 'center'); p.write(cxm, fy + 3.5, m.clock, 8.5, true, 'center'); }
-    else p.write(cxm, fy + 8, periodTag(m.period, rules), 9, true, 'center');
-  });
+  const writeTimeout = (m: TimeoutMark, cxm: number, nudge = 0) => {
+    if (isOvertime(rules, m.period)) p.write(cxm, fy + (hs ? 6 : 8), m.clock ?? 'OT', hs ? 8.5 : 9, true, 'center');
+    else if (m.clock) { p.write(cxm + nudge, fy + 13, periodTag(m.period, rules), 8.5, true, 'center'); p.write(cxm, fy + 3.5, m.clock, 8.5, true, 'center'); }
+    else p.write(cxm + nudge, fy + 8, periodTag(m.period, rules), 9, true, 'center');
+  };
+  let extraOtTimeouts = 0;
+  if (hs) {
+    // Boxes 60 60 60 30 30, then the one OT box; later overtimes' time-outs are noted at the bottom.
+    const start = X0 + HS_TO_LABEL, bw = (X0 + LW - start) / 6;
+    G.lenTimeoutBoxes(g, side).forEach((b, i) => {
+      if (!b.mark) return;
+      if (i > 5) { extraOtTimeouts++; return; }
+      writeTimeout(b.mark, start + i * bw + bw / 2, 4); // nudged right of the printed 60/30
+    });
+  } else {
+    const tow = (X0 + LW - tox) / 5;
+    G.timeoutBoxes(g, side).forEach((m, i) => { if (m) writeTimeout(m, tox + i * tow + tow / 2); });
+  }
+  // Team fouls by period. Overtime fouls reset under COMSAC (6e) and are noted below; under rules where they
+  // carry over (MHSAA), they keep counting in the last regulation column.
+  const lastPeriod = Math.max(reg - 1, ...g.marks.map(m => m.period));
+  const carry = rules.overtime.foulsCarryOver;
   for (let per = 0; per < reg; per++) {
     const [bx, w] = cx[PERIOD_COLS[per]];
-    // Each period's team fouls in its own column; overtime fouls reset (COMSAC 6e) and are noted below.
-    const n = Math.min(10, G.teamFouls(g, side, per));
+    let fouls = G.teamFouls(g, side, per);
+    if (carry && per === reg - 1) for (let o = reg; o <= lastPeriod; o++) fouls += G.teamFouls(g, side, o);
+    const n = Math.min(10, fouls);
     for (let k = 0; k < n; k++) p.slash(bx + (k % 5) * w / 5, k < 5 ? fy + fh2 : fy, w / 5, fh2);
   }
   const ty = fy + fh2;
@@ -356,8 +434,9 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
 
   if (here.length > N) p.text(XR, 14, `${here.length - N} more players not shown (the sheet has ${N} rows).`, 6, false, LBL, 'right');
   // Overtime team fouls (they start over at 0) go in the TEAM FOULS label box.
-  const otFouls = G.teamFouls(g, side, reg);
+  const otFouls = carry ? 0 : G.teamFouls(g, side, reg);
   if (otFouls) p.write(X0 + LW + 38, fy + 3, `OT: ${otFouls}`, 7.5, true, 'center');
+  if (extraOtTimeouts) p.text(XR, 6, `${extraOtTimeouts} more overtime time-out${extraOtTimeouts > 1 ? 's' : ''} not shown (the sheet has one OT box).`, 6, false, LBL, 'right');
   const how = totalsOnly ? `Entered from a paper scoresheet with player totals only (${[kept.shooting ? '' : 'no shooting', kept.fouls ? '' : 'no fouls', 'nothing by period'].filter(Boolean).join(', ')})`
     : g.past ? 'Entered from the paper scoresheet' : 'Filled in from live scoring';
   const other = side === 'us' ? g.themName : g.usName;
@@ -368,8 +447,9 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
 }
 
 
-/** "1P" ... "5P", or "OT" (an overtime under the rules; COMSAC when none are given). */
-export const periodTag = (p: Period, rules: RuleProfile = rulesFor()) => (isOvertime(rules, p) ? 'OT' : `${p + 1}P`);
+/** "1P" ... "5P" (periods) or "1Q" ... "4Q" (quarters), or "OT" (an overtime under the rules; COMSAC when none are given). */
+export const periodTag = (p: Period, rules: RuleProfile = rulesFor()) =>
+  (isOvertime(rules, p) ? 'OT' : `${p + 1}${rules.periodWord === 'quarter' ? 'Q' : 'P'}`);
 
 /** The home team's sheet carries the first 20 POB entries. */
 export const homeSide = (g: Pick<LiveGame, 'site'>): Side => (g.site === 'home' ? 'us' : 'them');
@@ -386,8 +466,7 @@ export const runningTotals = (g: LiveGame, side: Side): number[] =>
 
 /** Build the two-page PDF (our team, then the opponent). */
 export async function scoresheetPdf(g: LiveGame, opts: SheetOptions): Promise<JsPDF> {
-  const book = G.rulesOfGame(g).book;
-  if (book !== 'middle-school') throw new Error(`No scoresheet layout for the ${book} book yet.`);
+  const L = layoutFor(G.rulesOfGame(g));
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
   doc.setProperties({ title: `Scoresheets ${g.date} ${g.usName} vs ${g.themName}` });
@@ -395,8 +474,8 @@ export async function scoresheetPdf(g: LiveGame, opts: SheetOptions): Promise<Js
   // A past game has only our page: the opponent was entered as team totals.
   (g.past ? ['us'] as Side[] : ['us', 'them'] as Side[]).forEach((side, i) => {
     if (i > 0) doc.addPage('letter', 'landscape');
-    drawTemplate(p, false);
-    fillTeam(p, g, side, opts);
+    drawTemplate(p, L, false);
+    fillTeam(p, L, g, side, opts);
   });
   return doc;
 }

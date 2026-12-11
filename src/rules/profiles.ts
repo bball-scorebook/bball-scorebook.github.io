@@ -182,6 +182,8 @@ export const periodLabel = (r: RuleProfile, period: number) => r.labels[Math.min
 export const periodSlot = (r: RuleProfile, period: number) => Math.min(period, maxPeriods(r) - 1);
 /** Total time-out boxes on the sheet: regulation plus the overtime ones. */
 export const timeoutBoxCount = (r: RuleProfile) => r.timeouts.regulation + r.timeouts.perOvertime * r.overtime.slots;
+/** The running score's last number on the book's sheet: 1-90 in the middle-school book, 1-120 in the high-school one. */
+export const runningMax = (r: RuleProfile) => (r.book === 'high-school' ? 120 : 90);
 
 // ------------------------------------------------------------------ the tracker counts periods from 1
 
