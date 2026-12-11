@@ -13,6 +13,7 @@ import { shortDate } from '../components/format.ts';
 import { linkOurTeam, loadGame, loadOurTeam, saveGame as saveLive } from '../live/storage.ts';
 import { SharePanel } from '../components/SharePanel.tsx';
 import { gamePageUrl } from '../data/games.ts';
+import { deleteBackup } from '../data/backup.ts';
 import { vbPageUrl } from '../data/vb.ts';
 import { toDraft } from '../live/game.ts';
 
@@ -121,6 +122,8 @@ function Dashboard({ liveId }: { liveId?: string }) {
           const saved = await saveGame(view.seasonId, draftToGame(d), view.gameId);
           if (live && !view.gameId) {
             saveLive({ ...live, submittedAt: new Date().toISOString(), submittedGameId: saved.id });
+            // The game is on the website now; its in-progress backup isn't needed any more.
+            deleteBackup(live.id).catch(() => undefined);
             if (live.ourTeam) linkOurTeam(live.ourTeam.id, { teamId, seasonId: view.seasonId });
             setShared({ url: gamePageUrl(saved.id), label: `${d.site === 'away' ? '@' : 'vs.'} ${d.opponent.trim()}, ${d.ourScore}–${d.oppScore}` });
             navigate('/scorekeeper', { replace: true });

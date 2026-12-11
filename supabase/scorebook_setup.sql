@@ -293,6 +293,74 @@ drop trigger if exists games_touch_updated_at on scorebook.games;
 create trigger games_touch_updated_at before update on scorebook.games
   for each row execute function scorebook.touch_updated_at();
 
+-- ------------------------------------------------------------------ live-game backups
+
+-- Live games in progress, copied from the scorekeeper's laptop every 2 minutes and at each period change and
+-- time-out (Ben, 2026-12-11), so a broken laptop doesn't lose the game. Editors only (not public). Numbers only,
+-- like a submitted game: the sheet passes sheet_has_no_names, and the state allows only the keys below (no player
+-- names; adults and team names only as in the sheet).
+create or replace function scorebook.backup_state_ok(s jsonb)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select jsonb_typeof(s) = 'object'
+    and not exists (select 1 from jsonb_object_keys(s) k where k not in (
+      'v', 'date', 'site', 'createdAt', 'period', 'jumpPending', 'acked', 'teamWords', 'teamIdBy', 'extenuating', 'absent', 'ourTeam', 'ourColors'))
+    and s->'v' = '1'::jsonb
+    and jsonb_typeof(s->'date') = 'string' and (s->>'date') ~ '^([0-9]{4}-[0-9]{2}-[0-9]{2})?$'
+    and s->>'site' in ('home', 'away')
+    and jsonb_typeof(s->'createdAt') = 'string' and length(s->>'createdAt') <= 40
+    and jsonb_typeof(s->'period') = 'number' and (s->>'period')::numeric between 0 and 19
+    and (s->'jumpPending' is null or jsonb_typeof(s->'jumpPending') = 'boolean')
+    and (s->'acked' is null or (
+      jsonb_typeof(s->'acked') = 'array' and jsonb_array_length(s->'acked') <= 300
+      and not exists (select 1 from jsonb_array_elements(s->'acked') a(e)
+                      where jsonb_typeof(a.e) <> 'string' or (a.e #>> '{}') !~ '^[a-z]+(:[a-z0-9]+){0,4}$')))
+    and (s->'teamWords' is null or (
+      jsonb_typeof(s->'teamWords') = 'object'
+      and not exists (select 1 from jsonb_object_keys(s->'teamWords') k where k not in ('mascot', 'color'))
+      and not exists (
+        select 1 from jsonb_each(s->'teamWords') w(key, val)
+        where jsonb_typeof(w.val) <> 'object'
+           or exists (select 1 from jsonb_object_keys(w.val) k where k not in ('us', 'them'))
+           or exists (select 1 from jsonb_each(w.val) x(key, v) where jsonb_typeof(x.v) <> 'string' or length(x.v #>> '{}') > 40))))
+    and (s->'teamIdBy' is null or s->>'teamIdBy' in ('school', 'mascot', 'color', 'homeVisitor'))
+    and (s->'extenuating' is null or (
+      jsonb_typeof(s->'extenuating') = 'object'
+      and not exists (select 1 from jsonb_each(s->'extenuating') e(key, val) where e.key not in ('us', 'them') or jsonb_typeof(e.val) <> 'boolean')))
+    and (s->'absent' is null or (
+      jsonb_typeof(s->'absent') = 'object'
+      and not exists (select 1 from jsonb_object_keys(s->'absent') k where k not in ('us', 'them'))
+      and not exists (
+        select 1 from jsonb_each(s->'absent') side(key, val)
+        cross join lateral jsonb_array_elements(case when jsonb_typeof(side.val) = 'array' then side.val else '["bad"]'::jsonb end) j(e)
+        where jsonb_typeof(j.e) <> 'string' or (j.e #>> '{}') !~ '^[0-9]{1,2}$')))
+    and (s->'ourTeam' is null or (
+      jsonb_typeof(s->'ourTeam') = 'object'
+      and not exists (select 1 from jsonb_object_keys(s->'ourTeam') k where k not in ('id', 'name', 'season', 'program', 'level'))
+      and not exists (select 1 from jsonb_each(s->'ourTeam') t(key, val) where jsonb_typeof(t.val) <> 'string' or length(t.val #>> '{}') > 100)
+      and (s->'ourTeam'->'program' is null or s->'ourTeam'->>'program' in ('Boys', 'Girls'))
+      and (s->'ourTeam'->'level' is null or s->'ourTeam'->>'level' in ('7', '8'))))
+    and (s->'ourColors' is null or (
+      jsonb_typeof(s->'ourColors') = 'object'
+      and not exists (select 1 from jsonb_each(s->'ourColors') c(key, val)
+                      where c.key not in ('home', 'away') or jsonb_typeof(c.val) <> 'string' or length(c.val #>> '{}') > 40)));
+$$;
+
+create table if not exists scorebook.live_backups (
+  id text primary key check (id ~ '^[A-Za-z0-9-]{1,64}$'),
+  sheet jsonb not null check (scorebook.sheet_has_no_names(sheet) and jsonb_typeof(sheet) = 'object'),
+  state jsonb not null check (scorebook.backup_state_ok(state)),
+  saved_by uuid default auth.uid() references auth.users (id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
+drop trigger if exists live_backups_touch_updated_at on scorebook.live_backups;
+create trigger live_backups_touch_updated_at before update on scorebook.live_backups
+  for each row execute function scorebook.touch_updated_at();
+
 -- ------------------------------------------------------------------ access
 
 alter table scorebook.editors enable row level security;
@@ -300,6 +368,7 @@ alter table scorebook.teams enable row level security;
 alter table scorebook.player_links enable row level security;
 alter table scorebook.seasons enable row level security;
 alter table scorebook.games enable row level security;
+alter table scorebook.live_backups enable row level security;
 
 revoke all on all tables in schema scorebook from anon, authenticated;
 revoke all on all functions in schema scorebook from public, anon, authenticated;
@@ -311,6 +380,9 @@ grant execute on function scorebook.is_editor() to authenticated;
 grant execute on function scorebook.players_have_no_names(jsonb) to anon, authenticated;
 grant execute on function scorebook.sheet_has_no_names(jsonb) to anon, authenticated;
 grant execute on function scorebook.bb_track_event_ok(jsonb), scorebook.bb_track_ok(jsonb) to anon, authenticated;
+-- Live-game backups: signed-in editors only, never public.
+grant select, insert, update, delete on scorebook.live_backups to authenticated;
+grant execute on function scorebook.backup_state_ok(jsonb) to authenticated;
 -- scorebook.editors: no grants. Add editors in the SQL editor only.
 
 do $$
@@ -325,3 +397,7 @@ begin
       'create policy "editors write" on scorebook.%I for all to authenticated using (scorebook.is_editor()) with check (scorebook.is_editor())', t);
   end loop;
 end $$;
+
+drop policy if exists "editors only" on scorebook.live_backups;
+create policy "editors only" on scorebook.live_backups for all to authenticated
+  using (scorebook.is_editor()) with check (scorebook.is_editor());

@@ -219,3 +219,47 @@ test('"track" is reserved for the action tracker page', async () => {
   await db.exec(await setupSql());
   await assert.rejects(db.query("insert into scorebook.teams (slug, name) values ('track', 'T')"));
 });
+
+// ---------------------------------------------------------------- live-game backups (Ben, 2026-12-11)
+
+const backupState = { v: 1, date: '2027-01-08', site: 'home', createdAt: '2027-01-08T18:00:00.000Z', period: 2, acked: ['bonus:us:1', 'illegal:them:12:2'],
+  teamWords: { mascot: { us: 'Hawks', them: 'Owls' } }, teamIdBy: 'mascot', absent: { us: ['4'], them: [] },
+  ourTeam: { id: 't1', name: 'Norup Hawks 8th Grade Boys BBall 26-27', season: '26-27', program: 'Boys', level: '8' }, ourColors: { home: 'White', away: 'Navy' } };
+const backupSheet = { version: 1, usName: 'Norup', themName: 'Eastview', rosters: { us: [{ jersey: '12' }, { jersey: '4' }], them: [{ jersey: '10' }] },
+  marks: [{ id: 1, side: 'us', period: 0, kind: 'fg', jersey: '12', value: 2, at: 1700000000000 }], letters: { us: 'H', them: 'O' }, staff: { scorer: 'Pat Scorer' } };
+const backupInsert = 'insert into scorebook.live_backups (id, sheet, state) values ($1, $2, $3)';
+
+test('live backups: editors only (never public), numbers only', async () => {
+  const db = await supabaseLike();
+  await db.exec(await setupSql());
+  await db.exec(`insert into scorebook.editors (user_id) values ('${EDITOR}')`);
+  const params = (id: string, sheet: unknown = backupSheet, state: unknown = backupState) => [id, JSON.stringify(sheet), JSON.stringify(state)];
+
+  await assert.rejects(as(db, 'anon', null, backupInsert, params('g-1')), /permission denied/);
+  await assert.rejects(as(db, 'authenticated', STRANGER, backupInsert, params('g-1')), /row-level security/);
+  await as(db, 'authenticated', EDITOR, backupInsert, params('g-1'));
+  await as(db, 'authenticated', EDITOR,
+    'insert into scorebook.live_backups (id, sheet, state) values ($1, $2, $3) on conflict (id) do update set sheet = excluded.sheet, state = excluded.state',
+    params('g-1', backupSheet, { ...backupState, period: 3 }));
+
+  await assert.rejects(as(db, 'anon', null, 'select * from scorebook.live_backups'), /permission denied/);
+  const stranger = await as(db, 'authenticated', STRANGER, 'select id from scorebook.live_backups');
+  assert.equal(stranger.rows.length, 0, 'a signed-in non-editor sees no backups');
+  const mine = await as(db, 'authenticated', EDITOR, 'select id, state, saved_by from scorebook.live_backups');
+  assert.deepEqual(mine.rows.map(r => (r as { state: { period: number } }).state.period), [3], 'upsert replaced the copy');
+  assert.equal((mine.rows[0] as { saved_by: string }).saved_by, EDITOR);
+
+  // No player names, anywhere.
+  const named = { ...backupSheet, rosters: { us: [{ jersey: '12', name: 'Maya' }], them: [] } };
+  await assert.rejects(as(db, 'authenticated', EDITOR, backupInsert, params('g-2', named)), /check constraint/);
+  await assert.rejects(as(db, 'authenticated', EDITOR, backupInsert, params('g-3', backupSheet, { ...backupState, rosters: { us: [{ jersey: '12', name: 'Maya' }] } })), /check constraint/);
+  await assert.rejects(as(db, 'authenticated', EDITOR, backupInsert, params('g-4', backupSheet, { ...backupState, absent: { us: ['Maya'], them: [] } })), /check constraint/);
+  await assert.rejects(as(db, 'authenticated', EDITOR, backupInsert, params('g-5', backupSheet, { ...backupState, acked: ['Maya is out'] })), /check constraint/);
+  await assert.rejects(as(db, 'authenticated', EDITOR, backupInsert, params('g-6', backupSheet, { ...backupState, ourTeam: { id: 't', name: 'x', captain: 'Maya' } })), /check constraint/);
+  await assert.rejects(as(db, 'authenticated', EDITOR, backupInsert, params('bad id!')), /check constraint/);
+
+  const gone = await as(db, 'authenticated', STRANGER, 'delete from scorebook.live_backups');
+  assert.equal(gone.affectedRows, 0, 'a non-editor deletes nothing');
+  const del = await as(db, 'authenticated', EDITOR, "delete from scorebook.live_backups where id = 'g-1'");
+  assert.equal(del.affectedRows, 1);
+});
