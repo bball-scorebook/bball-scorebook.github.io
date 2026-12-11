@@ -103,7 +103,7 @@ export const SAMPLE_TEAMS: readonly Team[] = [
     playerLinks: [],
     sample: true,
     // Games 1-9 come with invented action-tracker records (the points-only game 10 has none, like a real paper game).
-    seasons: [{ id: '2026-27', label: '2026–27', games: [...[...makeGames(2027, SINGLE, SINGLE), sampleLiveGame('g9', '2027-02-18', SINGLE, 'Pine Ridge')].map(g => ({ ...g, track: sampleTrack(g, 'Sample Team') })), samplePointsOnlyGame('g10', '2027-02-23', SINGLE, 'Oak Park')] }],
+    seasons: [{ id: '2026-27', label: '2026–27', games: [...[...makeGames(2027, SINGLE, SINGLE), sampleLiveGame('g9', '2027-02-18', SINGLE, 'Pine Ridge')].map(g => ({ ...g, track: sampleTrack(g, 'Sample Team', !!g.sheet) })), samplePointsOnlyGame('g10', '2027-02-23', SINGLE, 'Oak Park')] }],
   },
   {
     slug: 'sample-home-away',

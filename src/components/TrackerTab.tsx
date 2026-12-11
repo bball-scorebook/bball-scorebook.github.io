@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import type { Game, Team } from '../stats/types.ts';
 import { analyzeGame, bookThemScoring, efg, pct as ratio, seasonTracker, ts, zoneOf, ZONES, type GameAnalysis, type LineupRow, type SeasonPlayer, type TeamAdv } from '../tracker/analysis.ts';
+import { bookScoring, correctRecord, type Note } from '../tracker/corrections.ts';
 import { courtSVG } from '../tracker/court.ts';
 import { jsort, pshort } from '../tracker/track.ts';
 import { pct } from './format.ts';
@@ -8,7 +9,17 @@ import { pct } from './format.ts';
 // The action tracker's numbers for the coaches (Ben, 2026-12-10): possessions, minutes, plus/minus, lineups, where
 // points came from, efficiency and shot charts. Post-game only; never on the official scoresheet PDFs.
 
-export const analyze = (g: Game): GameAnalysis | null => (g.track ? analyzeGame(g.track, bookThemScoring(g.sheet?.marks ?? [])) : null);
+/**
+ * One game's numbers after the automatic corrections: wherever the tracker disagrees with the scoresheet, the
+ * scoresheet wins. `notes` is null when the game has no scoresheet marks to check against.
+ */
+export function analyze(g: Game): (GameAnalysis & { notes: Note[] | null }) | null {
+  if (!g.track) return null;
+  const marks = g.sheet?.marks ?? [];
+  if (!marks.length) return { ...analyzeGame(g.track), notes: null };
+  const { rec, notes } = correctRecord(g.track, bookScoring(marks));
+  return { ...analyzeGame(rec, bookThemScoring(marks)), notes };
+}
 const one = (v: number | null) => (v == null ? '—' : v.toFixed(1));
 const two = (v: number | null) => (v == null ? '—' : v.toFixed(2));
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
@@ -34,13 +45,14 @@ export function TrackerTab({ team, games }: { team: Team; games: readonly Game[]
       <label className="block text-sm"><span className="mr-2 font-semibold">Show</span>
         <select value={pick} onChange={e => setPick(e.target.value)} className="rounded-md border border-zinc-300 bg-white px-2 py-1.5">
           <option value="season">Whole season</option>
-          {tracked.map(({ id, g }) => <option key={id} value={id}>{g.date} · {g.site === 'home' ? 'vs.' : 'at'} {g.opponent} · {g.ourScore}–{g.oppScore}</option>)}
+          {tracked.map(({ id, g, a }) => <option key={id} value={id}>{g.date} · {g.site === 'home' ? 'vs.' : 'at'} {g.opponent} · {g.ourScore}–{g.oppScore}{a.notes ? ` · ${a.notes.length} ${a.notes.length === 1 ? 'correction' : 'corrections'}` : ''}</option>)}
         </select>
       </label>
       {chosen ? <TrackerGame key={chosen.id} game={chosen.g} /> : (
         <>
           <TeamNumbers t={season.team} games={season.games} />
           <PlayersTable rows={season.players} perGame />
+          <CorrectionsSeason games={tracked.map(({ id, g, a }) => ({ id, label: `${g.date.slice(5).replace('-', '/')} ${g.opponent}`, n: a.notes?.length ?? null }))} />
           <Lineups rows={season.lineups} totalMs={season.lineups.reduce((a, l) => a + l.ms, 0)} minutes={season.players.reduce((a, p) => a + p.min, 0) / 5} />
           <ShotChart shots={season.shots} games={tracked.map(({ id, g }) => ({ id, label: `${g.date.slice(5).replace('-', '/')} ${g.opponent}` }))} />
         </>
@@ -68,6 +80,7 @@ function TrackerGame({ game }: { game: Game }) {
       <PlayersTable rows={season.players} />
       <Lineups rows={season.lineups} totalMs={season.lineups.reduce((x, l) => x + l.ms, 0)} minutes={season.players.reduce((x, p) => x + p.min, 0) / 5} />
       <ShotChart shots={season.shots} />
+      {a.notes && <Corrections notes={a.notes} />}
       {a.theirScoring.length > 0 && (
         <div>
           <h3 className="mb-2 font-semibold">Their scoring</h3>
@@ -80,6 +93,41 @@ function TrackerGame({ game }: { game: Game }) {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * The corrections made to match the scoresheet (Ben, 2026-12-10). Many in one game means the tracking was hard to
+ * keep up with: trust the passing numbers less.
+ */
+function Corrections({ notes }: { notes: Note[] }) {
+  return (
+    <div>
+      <h3 className="mb-1 font-semibold">Matched to the scoresheet: {notes.length} {notes.length === 1 ? 'correction' : 'corrections'}</h3>
+      {notes.length === 0 ? <p className="text-sm text-zinc-600">The tracker's scoring agreed with the scoresheet everywhere.</p> : (
+        <>
+          <p className="mb-2 text-sm text-zinc-600">The scoresheet is the book of record, so where the tracker disagreed, the numbers above use the scoresheet. The tracker's own taps are kept as they were.</p>
+          <ul className="space-y-1 text-sm text-zinc-700">
+            {notes.map((n, i) => <li key={i} className="rounded-md bg-zinc-100 px-3 py-1.5">{n.text}</li>)}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+function CorrectionsSeason({ games: all }: { games: { id: string; label: string; n: number | null }[] }) {
+  const games = all.flatMap(g => (g.n == null ? [] : [{ ...g, n: g.n }]));
+  if (!games.length) return null;
+  const total = games.reduce((a, g) => a + g.n, 0);
+  return (
+    <div>
+      <h3 className="mb-1 font-semibold">Corrections to match the scoresheet</h3>
+      <p className="text-sm text-zinc-600">
+        {total === 0 ? 'None: the tracker agreed with the scoresheet in every game.' : `${total} in ${games.length} ${games.length === 1 ? 'game' : 'games'}. Pick a game above to see each one. A game with many means the passing numbers deserve less trust.`}
+      </p>
+      {total > 0 && <p className="mt-1 text-sm text-zinc-700">{games.map(g => `${g.label} ${g.n}`).join(' · ')}</p>}
+    </div>
   );
 }
 
