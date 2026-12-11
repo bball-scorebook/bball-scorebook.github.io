@@ -13,10 +13,9 @@
  * which is how every game saved before rule profiles reads. Rule changes get a new,
  * dated key, so games kept under the old rules keep reading the same way.
  *
- * Only COMSAC exists so far. The MHSAA varsity profile (four 8:00 quarters, more
- * than one overtime, 60/30-second time-outs, team fouls carrying from the 4th
- * quarter into overtime, a running clock at 40+ after halftime, no playing-time
- * rules) is planned for phase 2: see `claude/basketball-mhsaa-hs-version-plan.md`.
+ * Profiles: COMSAC (middle school) and MHSAA varsity (Berkley Bears first; plan in
+ * `claude/basketball-mhsaa-hs-version-plan.md`). A team's level picks the profile
+ * (`levelRules` in src/live/game.ts).
  */
 
 export type RulesKey = 'comsac-26-27' | 'mhsaa-26-27';
@@ -129,8 +128,8 @@ export const COMSAC: RuleProfile = {
 };
 
 /**
- * MHSAA varsity basketball, 2026-27 (PROTOTYPE, hs-prototype branch): four 8:00 quarters, 4:00 overtimes added as
- * needed (up to 4 columns here), three 60-second + two 30-second time-outs and one 60-second per overtime, team fouls
+ * MHSAA varsity basketball, 2026-27: four 8:00 quarters, 4:00 overtimes added with "+" as needed (up to 4 kept
+ * apart; paper and PDF use one OT column), three 60-second + two 30-second time-outs and one 60-second per overtime, team fouls
  * carrying from the 4th quarter into overtime, running clock from a 40-point lead after halftime (stays on; verify
  * the 2026-27 handbook), no playing-time rules, no no-press rule.
  */

@@ -198,7 +198,9 @@ set search_path = ''
 as $$
   select s is null or (
     jsonb_typeof(s) = 'object'
-    and not exists (select 1 from jsonb_object_keys(s) k where k not in ('version', 'usName', 'themName', 'rosters', 'marks', 'letters', 'past', 'staff', 'track'))
+    and not exists (select 1 from jsonb_object_keys(s) k where k not in ('version', 'usName', 'themName', 'rosters', 'marks', 'letters', 'past', 'staff', 'track', 'rules'))
+    -- The rule profile a game was kept under (2026-12-11); none = COMSAC.
+    and (s->'rules' is null or s->>'rules' in ('comsac-26-27', 'mhsaa-26-27'))
     -- The action tracker's record, numbers only (2026-12-09).
     and (s->'track' is null or scorebook.bb_track_ok(s->'track'))
     -- Adults typed in live setup (coaches, scorer, timer) may be saved; players never are.
@@ -264,7 +266,9 @@ as $$
         select 1 from jsonb_array_elements(s->'marks') as m(entry)
         where jsonb_typeof(m.entry) <> 'object'
            or exists (select 1 from jsonb_object_keys(m.entry) k
-                      where k not in ('id', 'side', 'period', 'kind', 'jersey', 'value', 'made', 'clock', 'ap', 'at'))
+                      where k not in ('id', 'side', 'period', 'kind', 'jersey', 'value', 'made', 'clock', 'ap', 'at', 'len'))
+           -- "len": a high-school time-out's length, 60 or 30 seconds (2026-12-11).
+           or (m.entry->'len' is not null and m.entry->'len' not in ('60'::jsonb, '30'::jsonb))
            -- "at": when the mark was clicked (laptop clock, ms), for lining up with the action tracker.
            or (m.entry->'at' is not null and jsonb_typeof(m.entry->'at') <> 'number'))))
   );
@@ -307,7 +311,7 @@ set search_path = ''
 as $$
   select jsonb_typeof(s) = 'object'
     and not exists (select 1 from jsonb_object_keys(s) k where k not in (
-      'v', 'date', 'site', 'createdAt', 'period', 'jumpPending', 'acked', 'teamWords', 'teamIdBy', 'extenuating', 'absent', 'ourTeam', 'ourColors'))
+      'v', 'date', 'site', 'createdAt', 'period', 'jumpPending', 'acked', 'teamWords', 'teamIdBy', 'extenuating', 'absent', 'ourTeam', 'ourColors', 'overtimes'))
     and s->'v' = '1'::jsonb
     and jsonb_typeof(s->'date') = 'string' and (s->>'date') ~ '^([0-9]{4}-[0-9]{2}-[0-9]{2})?$'
     and s->>'site' in ('home', 'away')
@@ -342,7 +346,8 @@ as $$
       and not exists (select 1 from jsonb_object_keys(s->'ourTeam') k where k not in ('id', 'name', 'season', 'program', 'level'))
       and not exists (select 1 from jsonb_each(s->'ourTeam') t(key, val) where jsonb_typeof(t.val) <> 'string' or length(t.val #>> '{}') > 100)
       and (s->'ourTeam'->'program' is null or s->'ourTeam'->>'program' in ('Boys', 'Girls'))
-      and (s->'ourTeam'->'level' is null or s->'ourTeam'->>'level' in ('7', '8'))))
+      and (s->'ourTeam'->'level' is null or s->'ourTeam'->>'level' in ('7', '8', 'V'))))
+    and (s->'overtimes' is null or (jsonb_typeof(s->'overtimes') = 'number' and (s->>'overtimes')::numeric between 1 and 9))
     and (s->'ourColors' is null or (
       jsonb_typeof(s->'ourColors') = 'object'
       and not exists (select 1 from jsonb_each(s->'ourColors') c(key, val)

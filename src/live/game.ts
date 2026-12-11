@@ -180,10 +180,21 @@ export const blankPast = (rules: RuleProfile = rulesOf(null)): PastSheet =>
  * follows Home/Away. A new season is a new team, e.g. "Norup Hawks Boys BBall 26-27".
  */
 export type Program = 'Boys' | 'Girls';
-/** Team level: grade 7 or 8 for now (shown as "7th Grade" / "8th Grade"). */
-export type Level = '7' | '8';
-export const LEVELS: { value: Level; label: string }[] = [{ value: '7', label: '7th Grade' }, { value: '8', label: '8th Grade' }];
+/**
+ * Team level: middle-school grade 7 or 8 (COMSAC) or high-school varsity (MHSAA, Ben 2026-12-11: "varsity first";
+ * freshman/JV later, their quarter lengths unknown). The level picks the game's rule profile.
+ */
+export type Level = '7' | '8' | 'V';
+export const LEVELS: { value: Level; label: string }[] = [{ value: '7', label: '7th Grade' }, { value: '8', label: '8th Grade' }, { value: 'V', label: 'Varsity' }];
 export const levelLabel = (l?: Level) => LEVELS.find(x => x.value === l)?.label ?? '';
+/** The rules a level plays under: varsity = MHSAA; grades 7 and 8 (and none) = COMSAC, which is a game without a key. */
+export const levelRules = (l?: Level): RulesKey | undefined => (l === 'V' ? 'mhsaa-26-27' : undefined);
+/** Set a game's rules (before any click is recorded; afterwards the game keeps the rules it was scored under). */
+export function setRules(g: LiveGame, rules: RulesKey | undefined): LiveGame {
+  if (g.marks.length) return g;
+  const { rules: _old, overtimes: _ot, ...rest } = g;
+  return rules && rules !== DEFAULT_RULES ? { ...rest, rules, period: 0 } : { ...rest, period: 0 };
+}
 
 export interface OurTeam {
   id: string;
@@ -241,7 +252,7 @@ const withOurColor = (g: LiveGame, color: string): LiveGame =>
 /** Fill in our side from a saved team. The POB letter choice is not carried over. */
 export function applyOurTeam(g: LiveGame, t: OurTeam): LiveGame {
   let next: LiveGame = {
-    ...g, needsTeam: undefined, ourTeam: { id: t.id, name: t.name, season: t.season, program: t.program, level: t.level }, usName: t.school, ourColors: { ...t.colors },
+    ...setRules(g, levelRules(t.level)), needsTeam: undefined, ourTeam: { id: t.id, name: t.name, season: t.season, program: t.program, level: t.level }, usName: t.school, ourColors: { ...t.colors },
     teamWords: { ...g.teamWords, mascot: { us: t.mascot, them: g.teamWords?.mascot?.them ?? '' } },
   };
   next = withOurColor(next, t.colors[g.site]);
@@ -887,7 +898,8 @@ export function parseSheetRecord(v: unknown): SheetRecord | undefined {
       case 'foul': case 'tech': case 'played': if (jersey) marks.push({ ...base, kind: m.kind, jersey }); break;
       case 'timeout': {
         const clock = typeof m.clock === 'string' && validClock(base.period, m.clock, rules) ? m.clock : null;
-        marks.push(clock ? { ...base, kind: 'timeout', clock } : { ...base, kind: 'timeout' });
+        const len = m.len === 60 || m.len === 30 ? { len: m.len as 60 | 30 } : {};
+        marks.push(clock ? { ...base, kind: 'timeout', clock, ...len } : { ...base, kind: 'timeout', ...len });
         break;
       }
       case 'coachTech': marks.push({ ...base, kind: 'coachTech' }); break;

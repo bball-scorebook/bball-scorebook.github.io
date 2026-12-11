@@ -8,7 +8,7 @@
  * choice, our team's name and colors). Player names stay on the laptop; restoring on another laptop fills them in
  * from that laptop's saved team where the number matches.
  */
-import type { LiveGame, OurTeam, RosterEntry, Side, TeamIdBy } from './game.ts';
+import type { Level, LiveGame, OurTeam, Program, RosterEntry, Side, TeamIdBy } from './game.ts';
 import { fromSheetRecord, parseSheetRecord, toSheetRecord, type SheetRecord } from './game.ts';
 import { PRACTICE_THEM, PRACTICE_US } from './samples.ts';
 
@@ -28,8 +28,10 @@ export interface BackupState {
   extenuating?: Partial<Record<Side, boolean>>;
   /** Jersey numbers marked not here today. */
   absent?: Record<Side, string[]>;
-  ourTeam?: { id: string; name: string; season?: string; program?: 'Boys' | 'Girls'; level?: '7' | '8' };
+  ourTeam?: { id: string; name: string; season?: string; program?: Program; level?: Level };
   ourColors?: { home: string; away: string };
+  /** Overtime columns opened with "+" (rules with several overtimes). */
+  overtimes?: number;
 }
 
 export interface Backup { id: string; sheet: SheetRecord; state: BackupState }
@@ -63,6 +65,7 @@ export function backupOf(g: LiveGame): Backup | null {
       ...(g.ourTeam.level ? { level: g.ourTeam.level } : {}),
     } } : {}),
     ...(g.ourColors ? { ourColors: { home: text(g.ourColors.home, 40), away: text(g.ourColors.away, 40) } } : {}),
+    ...(g.overtimes && g.overtimes > 1 ? { overtimes: Math.min(g.overtimes, 9) } : {}),
   };
   // Injury marks stay on the laptop, as for a submitted game.
   const sheet = toSheetRecord(g);
@@ -101,6 +104,7 @@ export function restoreFrom(b: { id: string; sheet: unknown; state: unknown }, t
     ...(s.extenuating ? { extenuating: s.extenuating } : {}),
     ...(s.ourTeam ? { ourTeam: s.ourTeam } : {}),
     ...(s.ourColors ? { ourColors: s.ourColors } : {}),
+    ...(Number.isInteger(s.overtimes) && (s.overtimes as number) > 1 ? { overtimes: s.overtimes } : {}),
   };
 }
 

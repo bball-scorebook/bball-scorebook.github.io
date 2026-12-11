@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { TimeoutDialog } from './Possession.tsx';
 import { disqualified, eligibility, foulCount, violations } from '../../live/rules.ts';
 import type { LiveGame, Mark, Period, Side } from '../../live/game.ts';
@@ -50,41 +50,30 @@ function Boxes({ marks, max, onAdd, onRemove, label, shadeLast, P }: {
   );
 }
 
-/** PROTOTYPE: the two time-out layouts Ben is choosing between; the choice is kept on this device. */
-type Layout = 'A' | 'B';
-const LAYOUT_KEY = 'scorebook-hs-timeout-layout';
-const readLayout = (): Layout => { try { return localStorage.getItem(LAYOUT_KEY) === 'A' ? 'A' : 'B'; } catch { return 'B'; } };
-
 /**
- * Time-outs under split rules (high school): 60-second and 30-second boxes plus one 60-second box per overtime.
- * The box clicked gives the length. Layout A: labeled groups; layout B: one row of boxes printed 60 or 30.
+ * Time-outs under split rules (high school): labeled groups of 60-second and 30-second boxes, plus one 60-second box
+ * per overtime shown (Ben, 2026-12-11: layout A in the app). The box clicked gives the length.
  */
 function LenTimeouts({ g, side, P, onAsk, onRemove }: { g: LiveGame; side: Side; P: (p: Period) => string; onAsk: (len: 60 | 30) => void; onRemove: (id: number) => void }) {
-  const [layout, setLayoutState] = useState<Layout>(readLayout);
-  const setLayout = (l: Layout) => { setLayoutState(l); try { localStorage.setItem(LAYOUT_KEY, l); } catch { /* this visit only */ } window.dispatchEvent(new Event('hs-layout')); };
-  useEffect(() => { const on = () => setLayoutState(readLayout()); window.addEventListener('hs-layout', on); return () => window.removeEventListener('hs-layout', on); }, []);
   const boxes = G.lenTimeoutBoxes(g, side);
   const reg = G.regulationOf(g), otNow = g.period >= reg ? g.period - reg : null;
   const none60 = !G.canTakeTimeoutLen(g, side, 60), none30 = !G.canTakeTimeoutLen(g, side, 30);
-  const box = (b: G.LenBox, i: number, wide: boolean) => {
+  const box = (b: G.LenBox, i: number) => {
     const usable = b.ot === null || (otNow !== null && b.ot <= otNow);
-    const label = b.ot === null ? String(b.len) : `OT${G.overtimesShown(g) > 1 ? b.ot + 1 : ''} 60`;
-    const size = wide ? 'h-9 w-10' : 'h-7 w-7';
     if (b.mark) {
       const m = b.mark;
       return (
         <button key={i} type="button" title={`${m.len ?? 60}-second time-out (${P(m.period)}${m.clock ? `, ${m.clock} left` : ''}). Click to remove.`} onClick={() => onRemove(m.id)}
-          className={`${size} flex flex-col items-center justify-center rounded border border-zinc-800 bg-zinc-800 text-[10px] font-bold leading-tight text-white hover:bg-red-700`}>
-          {wide && <span className="text-[9px] font-medium opacity-80">{m.len ?? 60}</span>}
-          <span>{P(m.period).replace(/(st|nd|rd|th)$/, '')}</span>
+          className="flex h-7 w-7 items-center justify-center rounded border border-zinc-800 bg-zinc-800 text-[10px] font-bold text-white hover:bg-red-700">
+          {P(m.period).replace(/(st|nd|rd|th)$/, '')}
         </button>
       );
     }
     return (
       <button key={i} type="button" disabled={!usable} onClick={() => onAsk(b.len)}
         title={b.ot !== null && !usable ? 'Overtime only' : `Add a ${b.len}-second time-out`}
-        className={`${size} relative rounded border text-[9px] font-semibold text-zinc-500 ${b.ot !== null ? 'border-zinc-500 bg-zinc-200' : 'border-zinc-300 bg-white'} enabled:hover:border-accent enabled:hover:bg-accent-soft disabled:opacity-60`}>
-        {wide ? <span className="absolute left-1 top-0.5">{label}</span> : b.ot !== null ? 'OT' : ''}
+        className={`h-7 w-7 rounded border text-[9px] font-semibold text-zinc-500 ${b.ot !== null ? 'border-zinc-500 bg-zinc-200' : 'border-zinc-300 bg-white'} enabled:hover:border-accent enabled:hover:bg-accent-soft disabled:opacity-60`}>
+        {b.ot !== null ? 'OT' : ''}
       </button>
     );
   };
@@ -98,24 +87,15 @@ function LenTimeouts({ g, side, P, onAsk, onRemove }: { g: LiveGame; side: Side;
       <div className="mb-0.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase text-zinc-500">Time-outs
         {none60 && none30 && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">None left</span>}
         {!(none60 && none30) && (none60 || none30) && <span className="rounded bg-amber-200 px-1.5 py-0.5 text-[10px] font-extrabold normal-case text-amber-900">No {none60 ? '60s' : '30s'} left</span>}
-        <span className="ml-1 inline-flex overflow-hidden rounded border border-dashed border-accent text-[10px] normal-case" title="Prototype: switch layouts">
-          {(['A', 'B'] as Layout[]).map(l => <button key={l} type="button" onClick={() => setLayout(l)} className={`px-1.5 ${layout === l ? 'bg-accent text-white' : 'bg-white text-accent'}`}>{l}</button>)}
-        </span>
       </div>
-      {layout === 'A' ? (
-        <div className="flex gap-2">
-          {groups.map(([lab, bs, off]) => (
-            <div key={lab}>
-              <div className="mb-0.5 text-center text-[9px] font-semibold uppercase text-zinc-500">{lab}</div>
-              <div className="flex gap-0.5">{bs.map((b, k) => box(b, off + k, false))}</div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="flex gap-0.5">
-          {groups.map(([lab, bs, off]) => <div key={lab} className="flex gap-0.5 pr-1">{bs.map((b, k) => box(b, off + k, true))}</div>)}
-        </div>
-      )}
+      <div className="flex gap-2">
+        {groups.map(([lab, bs, off]) => (
+          <div key={lab}>
+            <div className="mb-0.5 text-center text-[9px] font-semibold uppercase text-zinc-500">{lab}</div>
+            <div className="flex gap-0.5">{bs.map((b, k) => box(b, off + k))}</div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -197,7 +177,7 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
               <th className="px-1 py-1.5 text-left" title="Periods played; click to mark this period">Played</th>
               <th className="px-1 py-1.5 text-left">Fouls</th>
               <th className="px-1 py-1.5 text-left" title="Technical fouls">T</th>
-              <th className="bg-accent-soft/60 px-1 py-1.5 text-left">{P(g.period)} period</th>
+              <th className="bg-accent-soft/60 px-1 py-1.5 text-left">{P(g.period)}{G.inOvertime(g) && rules.periodWord === 'quarter' ? '' : ` ${rules.periodWord}`}</th>
               <th className="px-1 py-1.5 text-right">2s</th>
               <th className="px-1 py-1.5 text-right">3s</th>
               <th className="px-1 py-1.5 text-right">FT</th>
@@ -226,9 +206,9 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
                     {dq && <div className="mt-0.5 inline-block rounded bg-red-600 px-1 text-[10px] font-extrabold uppercase text-white">{dq.why}</div>}
                     {!dq && fouls === MAX_PERSONAL - 1 && <div className="mt-0.5 inline-block rounded bg-amber-400 px-1 text-[10px] font-extrabold uppercase text-amber-950">{fouls} fouls</div>}
                     {illegal && <div className="mt-0.5 inline-block rounded bg-red-600 px-1 text-[10px] font-extrabold uppercase text-white">Illegal</div>}
-                    <button type="button" onClick={() => { if (injured || window.confirm(`Mark #${r.jersey} injured? They leave the roster from the next period on.`)) act.toggleInjured(side, r.jersey); }}
+                    {rules.playingTime?.injuryRelief && <button type="button" onClick={() => { if (injured || window.confirm(`Mark #${r.jersey} injured? They leave the roster from the next period on.`)) act.toggleInjured(side, r.jersey); }}
                       className={`mt-0.5 block text-[10px] ${injured ? 'rounded bg-zinc-600 px-1 font-extrabold uppercase text-white' : 'text-zinc-400 underline hover:text-zinc-700'}`}
-                      title={injured ? 'Injured: off the roster from the next period. Click to undo.' : 'Mark injured'}>{injured ? 'Injured' : 'injured?'}</button>
+                      title={injured ? 'Injured: off the roster from the next period. Click to undo.' : 'Mark injured'}>{injured ? 'Injured' : 'injured?'}</button>}
                   </th>
                   <td className="px-1 py-1 align-middle">
                     <button type="button" onClick={() => act.togglePlayed(side, r.jersey)} aria-pressed={playedNow}
