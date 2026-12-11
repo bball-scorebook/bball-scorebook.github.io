@@ -120,6 +120,18 @@ const teamName = (g: LiveGame, s: Side) => (s === 'us' ? g.usName || 'Our team' 
 const otherSide = (s: Side): Side => (s === 'us' ? 'them' : 'us');
 
 /**
+ * The team foul that put a side one short of the bonus (its 4th) in the current period, if it has been recorded.
+ * Under rules where team fouls carry into overtime (MHSAA), overtime keeps counting from the last regulation period,
+ * so a 4th foul from the 4th quarter is the same foul in overtime (and its prompt isn't shown again).
+ */
+export function fourthTeamFoul(g: LiveGame, side: Side): G.Mark | null {
+  const r = G.rulesOfGame(g);
+  const from = r.overtime.foulsCarryOver && isOvertime(r, g.period) ? regulation(r) - 1 : g.period;
+  const fouls = g.marks.filter(m => m.side === side && m.period >= from && m.period <= g.period && (m.kind === 'foul' || m.kind === 'tech' || m.kind === 'coachTech'));
+  return fouls[BONUS_FOUL - 2] ?? null;
+}
+
+/**
  * Running-clock changes, from the game's rules (COMSAC 6f: each time the lead reaches 20, and each time it drops back
  * below; any period). Under a rule that starts only from a later period, scoring before then doesn't start it; under
  * one that never stops (stopsBelow null), it stays on.
@@ -175,6 +187,16 @@ export function gameAlerts(g: LiveGame): GameAlert[] {
     }
     const coach = g.marks.filter(m => m.kind === 'coachTech' && m.side === side).length;
     if (coach >= 2) out.push({ key: `coach:${side}:${coach}`, level: 'officials', title: `${team} coach: ${coach} technicals`, detail: 'Tell the officials (coach ejection rules).' });
+    // One foul short of the bonus (Ben, 2026-12-11): the NFHS scorer's sheet says the bonus display goes on once the
+    // penalty for the 4th team foul has been administered, so it is already on for the 5th.
+    const fourth = fourthTeamFoul(g, side);
+    if (fourth && !G.inBonusAgainst(g, side)) {
+      const them = teamName(g, otherSide(side));
+      out.push({
+        key: `bonuslight:${side}:${fourth.id}`, level: 'table', title: `Bonus light for ${them}`,
+        detail: `${team} has ${BONUS_FOUL - 1} team fouls. Once this foul's penalty is done (the free throws are over, or the ball is handed in for the throw-in), have the timer turn on the bonus for ${them}.`,
+      });
+    }
     if (G.inBonusAgainst(g, side)) {
       out.push({
         key: `bonus:${side}:${g.period}`, level: 'table', title: `${team}: ${BONUS_FOUL}th team foul`,

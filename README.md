@@ -141,7 +141,9 @@ foul sends the other team to the line for two shots.
   Technicals count toward 5 fouls; 2 technicals eject.
 - **Warnings:** a red bar ("Tell the officials", until "Officials told") for illegal
   play, foul-outs, ejections and 2 coach technicals; then an orange card ("Done")
-  for the 5th team foul and running clock on/off at a 20-point lead. Badges for a running clock and a 15+ second-half lead (no backcourt press);
+  for the 4th team foul (light the bonus for the other team once that foul's penalty is done:
+  NFHS has the bonus display go on after the penalty for the 4th team foul has been administered),
+  the 5th team foul, and running clock on/off at a 20-point lead. Badges for a running clock and a 15+ second-half lead (no backcourt press);
   rows turn amber at 4 fouls and red when out; ineligible players show a red ✕.
   "⚠ Try the warnings" on the live page opens a demo game with buttons for each.
 - **Team fouls** count every player foul and technical plus coach/bench technicals (NFHS 4-8-2), and reset every period, overtime included (COMSAC 6e). Time-outs fill boxes 1-4 in regulation;
@@ -230,7 +232,7 @@ bar after the last total of each period, as some official books keep it. Jersey 
 the website's copy has it too. Past games from paper don't get it (their running score has no
 scorers).
 
-T1 and T2 in each player's fouls sit at the left of their boxes (printed book and PDF), so the
+Each player's two technical boxes hold just a T at the left (printed book and PDF), so the
 period of a technical can be written beside it; the PDF writes it (e.g. "3P", "4Q").
 
 ## Printable scorebook

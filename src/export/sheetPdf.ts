@@ -51,7 +51,7 @@ function layoutFor(rules: RuleProfile): Layout {
   return { hs, cols, cx, periodCols: mid.map(([n]) => n), runRows: runningMax(rules) / 30 };
 }
 const LW = LEFT.slice(0, 4).reduce((s, [, w]) => s + w, 0);
-const T_INSET = 1.2, T_LABEL = 8.6; // T1/T2: label at the left, the period written at the right
+const T_INSET = 1.3, T_LABEL = 5.6; // technical boxes: a T at the left, the period written at the right
 const RH = 16, GX = X0 + LW, PR = 18, HH = 26, FH = 32, N = 15, QW = 78, HS_TO_LABEL = 42;
 const Y5 = TOP - 5 * RH, Y6 = Y5 - 2 * PR, YH = Y6 - HH, ROW = (YH - BOT - FH) / N;
 
@@ -204,8 +204,8 @@ function drawTemplate(p: P, L: Layout, blank = true) {
     for (let k = 1; k < 4; k++) p.line(bx + k * w / 4, ry, bx + k * w / 4, ry + half, 0.3);
     ['P1', 'P2', 'P3'].forEach((l, k) => p.ctext(bx + k * w / 3, ry + half, w / 3, half, l, 8, true, NUM));
     ['P4', 'P5'].forEach((l, k) => p.ctext(bx + k * w / 4, ry, w / 4, half, l, 8, true, NUM));
-    // T1 and T2 sit at the left of their boxes, leaving room to write the period of the technical (Ben, 2026-12-11)
-    ['T1', 'T2'].forEach((l, k) => p.text(bx + (k + 2) * w / 4 + T_INSET, ry + half / 2 - 6.5 * 0.35, l, 6.5, true, NUM));
+    // Each technical box has just a T at the left, leaving room to write the period of the technical (Ben, 2026-12-11)
+    [0, 1].forEach(k => p.text(bx + (k + 2) * w / 4 + T_INSET, ry + half / 2 - 7 * 0.35, 'T', 7, true, NUM));
     for (const n of PERIOD_COLS) { const [qx, qw] = cx[n]; p.line(qx + 3, ry + half, qx + qw - 3, ry + half, 0.35, [2, 2]); }
   }
 
@@ -369,7 +369,7 @@ function fillTeam(p: P, L: Layout, g: LiveGame, side: Side, opts: SheetOptions) 
       if (per < top) p.slash(qx + per * qw / top, ry + half, qw / top, half);
       else if (per < reg) p.slash(qx + (per - top) * qw / bottom, ry, qw / bottom, half);
     }
-    // Personal fouls P1-P5 and technicals T1-T2
+    // Personal fouls P1-P5 and the two technical (T) boxes
     const [fx, fw] = cx.FOULS;
     const cells: [number, number, number][] = [[fx, ry + half, fw / 3], [fx + fw / 3, ry + half, fw / 3], [fx + 2 * fw / 3, ry + half, fw / 3], [fx, ry, fw / 4], [fx + fw / 4, ry, fw / 4]];
     cells.slice(0, line.fouls).forEach(([bx, by, bw2]) => p.slash(bx, by, bw2, half));
@@ -378,7 +378,7 @@ function fillTeam(p: P, L: Layout, g: LiveGame, side: Side, opts: SheetOptions) 
     const techs = g.past ? [] : marks.filter(m => m.kind === 'tech');
     tcells.slice(0, line.techs).forEach(([bx, by], k) => {
       p.slash(bx + T_INSET - 0.8, by, T_LABEL, half);
-      if (techs[k]) p.write(bx + fw / 4 - T_INSET, by + half / 2 - 2.2, periodTag(techs[k].period, rules), 6, true, 'right');
+      if (techs[k]) p.write(bx + fw / 4 - T_INSET, by + half / 2 - 2.2, periodTag(techs[k].period, rules), 7.5, true, 'right');
     });
 
     // Period columns: 2s and 3s above the line, free throws below. Every overtime shares the OT column.
