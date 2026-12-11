@@ -52,8 +52,14 @@ into overtime, and the 40-point running clock from the second half on. There are
 or playing-time rules. In live scoring the team's level picks the rules (7th/8th → COMSAC,
 Varsity → MHSAA), and setup has a Rules choice that locks once the game has marks. The
 time-out boxes are split into 60-SEC / 30-SEC / OT groups, and dots under each team name in
-the score line show the time-outs left (orange = 60, black half = 30). The high-school PDF and
-past-game entry come next; until then live scoring says "High-school PDF: coming next".
+the score line show the time-outs left (orange = 60, black half = 30).
+
+The filled-in PDF has a high-school layout (`book: 'high-school'` in `src/export/sheetPdf.ts`): our
+sheet adjusted, with four quarter columns and one OT column that every overtime shares, quarters
+played 1 2 over 3 4, running score 1-120, quarter score boxes beside SCORER/TIMER, time-out boxes
+printed 60 60 60 30 30 then a shaded OT 60, and team fouls by quarter with overtime continuing the
+4th. Past games from paper take the same Rules choice (set before anything is entered), show
+1st-4th + OT with a "+" for more overtimes, and a running score to 120.
 
 ## Period numbers
 

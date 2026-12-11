@@ -193,7 +193,9 @@ export const levelRules = (l?: Level): RulesKey | undefined => (l === 'V' ? 'mhs
 export function setRules(g: LiveGame, rules: RulesKey | undefined): LiveGame {
   if (g.marks.length) return g;
   const { rules: _old, overtimes: _ot, ...rest } = g;
-  return rules && rules !== DEFAULT_RULES ? { ...rest, rules, period: 0 } : { ...rest, period: 0 };
+  const next: LiveGame = rules && rules !== DEFAULT_RULES ? { ...rest, rules, period: 0 } : { ...rest, period: 0 };
+  // A past game's team-foul boxes follow the new rules' columns.
+  return next.past ? { ...next, past: { ...next.past, teamFouls: Array.from({ length: maxPeriods(rulesOf(next)) }, (_, i) => next.past!.teamFouls[i] ?? 0) } } : next;
 }
 
 export interface OurTeam {
@@ -831,8 +833,8 @@ export interface SheetRecord {
   /** The action tracker's record for this game (numbers only), when a tracker was linked (2026-12-09). */
   track?: TrackRecord;
   /**
-   * The rule profile, written only for games not kept under COMSAC (a record without it is COMSAC). No such games
-   * exist yet: the database's sheet check must allow this key first (MHSAA phase 2).
+   * The rule profile, written only for games not kept under COMSAC (a record without it is COMSAC); the database's
+   * sheet check allows the known keys (since 2026-12-11).
    */
   rules?: RulesKey;
 }
@@ -1003,7 +1005,8 @@ export function toggleRunning(g: LiveGame, n: number): LiveGame {
 /** Set our team fouls for a period (0-10 in each period column, overtime too). */
 export function setPastTeamFouls(g: LiveGame, period: Period, n: number): LiveGame {
   const p = pastOf(g);
-  return { ...g, past: { ...p, teamFouls: p.teamFouls.map((v, i) => (i === period ? Math.max(0, Math.min(TEAM_FOUL_BOXES, n)) : v)) } };
+  const len = Math.max(p.teamFouls.length, maxPeriods(rulesOf(g)));
+  return { ...g, past: { ...p, teamFouls: Array.from({ length: len }, (_, i) => (i === period ? Math.max(0, Math.min(TEAM_FOUL_BOXES, n)) : p.teamFouls[i] ?? 0)) } };
 }
 
 export function setPastOpponent(g: LiveGame, opp: PastSheet['opp']): LiveGame {

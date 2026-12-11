@@ -131,3 +131,48 @@ test('saved and backed-up varsity games keep their rules, overtimes and level', 
   assert.equal(draft.ourPeriods?.points.length, 6, 'four quarters and two overtimes');
   assert.deepEqual(checkGame({ id: 'd', ...draftToGame(draft) }).filter(i => i.where.includes('periods')), [], 'the checks accept them');
 });
+
+test('high-school PDF: our sheet adjusted for quarters, 1-120, 60/30 time-outs, OT fouls continuing the 4th', async () => {
+  const { scoresheetPdf, periodTag } = await import('../src/export/sheetPdf.ts');
+  assert.equal(periodTag(1, MHSAA), '2Q');
+  assert.equal(periodTag(4, MHSAA), 'OT');
+  assert.equal(periodTag(1), '2P', 'COMSAC still says P');
+
+  let g = varsity();
+  g = G.addTimeout(g, 'us', '5:10', 60);
+  g = G.setPeriod(g, 3);
+  for (let i = 0; i < 3; i++) g = G.addFoul(g, 'us', '1');
+  g = G.setPeriod(g, 4);                                   // overtime
+  g = G.addFoul(g, 'us', '2'); g = G.addFoul(g, 'us', '2');
+  g = G.addTimeout(g, 'us', '2:20', 60);
+  g = G.addOvertime(g);                                    // OT2: its time-out has no box on paper
+  g = G.addTimeout(g, 'us', '0:41', 60);
+  const text = (await scoresheetPdf(g, { includeNames: false })).output();
+  for (const s of ['1ST QTR SCORE', '3RD QTR SCORE', 'QUARTERS', '4TH QTR', 'OT continues the 4th', '(120)', '(1Q)', '(5:10)', '(2:20)', '1 more overtime time-out not shown'])
+    assert.ok(text.includes(s), `has ${s}`);
+  assert.ok(!text.includes('PER. SCORE'), 'no middle-school period boxes');
+  assert.ok(!text.includes('(OT: '), 'overtime team fouls continue the 4th instead of a separate OT count');
+
+  const ms = (await scoresheetPdf({ ...g, rules: undefined, overtimes: undefined, marks: [] }, { includeNames: false })).output();
+  assert.ok(ms.includes('PER. SCORE') && !ms.includes('QUARTERS'), 'a COMSAC game keeps the middle-school sheet');
+});
+
+test('high-school past game: rules picked before entry, team-foul boxes follow, overtimes added with +', () => {
+  let g = G.newPastGame('hs-past', new Date('2026-12-11T18:00:00'));
+  assert.equal(g.past!.teamFouls.length, 6, 'COMSAC: 5 periods + OT');
+  g = G.setRules(g, 'mhsaa-26-27');
+  assert.equal(G.rulesOfGame(g).key, 'mhsaa-26-27');
+  assert.equal(g.past!.teamFouls.length, 8, 'MHSAA: 4 quarters + 4 overtime columns');
+  g = G.setRoster(g, 'us', [{ jersey: '3', name: '' }]);
+  g = G.setPastTeamFouls(g, 3, 6);
+  g = G.addPastMark(g, 'us', '3', 0, 2);
+  assert.equal(G.setRules(g, undefined), g, 'rules are fixed once anything is entered');
+  assert.equal(G.overtimesShown(g), 1);
+  g = G.addOvertime(g);
+  assert.equal(G.overtimesShown(g), 2);
+  assert.equal(G.periodName(g, 5), 'OT2');
+  // A short team-foul array (e.g. rules changed after copying a roster) still takes any column.
+  const short = { ...g, past: { ...g.past!, teamFouls: [0, 0, 0, 0, 0, 0] } };
+  assert.equal(G.setPastTeamFouls(short, 7, 2).past!.teamFouls.length, 8);
+  assert.equal(G.teamFouls(G.setPastTeamFouls(short, 7, 2), 'us', 7), 2);
+});
