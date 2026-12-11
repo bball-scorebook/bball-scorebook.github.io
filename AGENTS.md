@@ -8,4 +8,5 @@ Read README.md first. Rules for any change:
 - **Scoresheet checks flag, never fix.** `checkGame` reports problems for a person to correct; it must not change data.
 - **Secrets stay server-side.** The OpenAI key lives only in Supabase function secrets. Never put provider keys in browser code or `VITE_*` variables; those are public.
 - **Sample data stays labeled.** Invented teams carry `sample: true` and the page says so.
+- **Rules come from the rule profile.** Period counts and lengths, overtime, halftime, time-outs, the bonus/foul reset, running clock, no-press and playing-time limits are read from the game's profile (`src/rules/profiles.ts`); don't hard-code COMSAC numbers. A game without a rules key is COMSAC.
 - Before pushing: `npm test` and `npm run build` must pass.

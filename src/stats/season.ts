@@ -1,4 +1,8 @@
+import { isOvertime, maxPeriods, periodLabel, regulation, rulesFor, type RuleProfile } from '../rules/profiles.ts';
 import { BONUS_FOUL, isTotalsOnly, keptFouls, keptShooting, type Game, type JerseyMode, type PlayerLine, type PlayerLink, type Season, type Site, type TeamTotals } from './types.ts';
+
+/** A game's rule profile: its own key, else its saved sheet's, else COMSAC. */
+export const gameRules = (g: Pick<Game, 'rules' | 'sheet'>): RuleProfile => rulesFor(g.rules ?? g.sheet?.rules);
 
 /** A line's points: 2s, 3s and free throws made, or the typed total when the sheet didn't keep shooting. */
 export const linePoints = (l: Pick<PlayerLine, 'fg2' | 'fg3' | 'ftm' | 'points' | 'kept'>): number =>
@@ -149,6 +153,8 @@ export interface PeriodRow {
   /** 0-4 for periods 1-5, 5 for overtime. */
   readonly index: number;
   readonly label: string;
+  /** An overtime column (its averages are over overtime games only). */
+  readonly overtime: boolean;
   /** Games with period data for this period. */
   readonly games: number;
   readonly ourPoints: number | null;
@@ -161,22 +167,22 @@ export interface PeriodRow {
   readonly oppBonus: number;
 }
 
-const PERIOD_LABELS = ['1st', '2nd', '3rd', '4th', '5th', 'OT'];
-
 /**
  * Averages for each period over the games that recorded both teams' period
  * numbers. Overtime is included only if a game went to overtime, and its
- * averages are over overtime games only.
+ * averages are over overtime games only. Periods and labels follow the season's
+ * rule profile (a season is kept under one set of rules; COMSAC when none is saved).
  */
 export function periodSummary(season: Season): { rows: PeriodRow[]; games: number } {
   const withData = season.games.filter(g => g.ourPeriods && g.oppPeriods);
+  const rules = gameRules(withData[0] ?? season.games[0] ?? {});
   const rows: PeriodRow[] = [];
-  for (let i = 0; i < PERIOD_LABELS.length; i++) {
+  for (let i = 0; i < maxPeriods(rules); i++) {
     const gs = withData.filter(g => g.ourPeriods!.points.length > i && g.oppPeriods!.points.length > i);
-    if (i >= 5 && gs.length === 0) continue;
+    if (i >= regulation(rules) && gs.length === 0) continue;
     const avg = (f: (g: Game) => number) => (gs.length ? gs.reduce((s, g) => s + f(g), 0) / gs.length : null);
     rows.push({
-      index: i, label: PERIOD_LABELS[i], games: gs.length,
+      index: i, label: periodLabel(rules, i), overtime: isOvertime(rules, i), games: gs.length,
       ourPoints: avg(g => g.ourPeriods!.points[i]),
       oppPoints: avg(g => g.oppPeriods!.points[i]),
       ourFouls: avg(g => g.ourPeriods!.teamFouls[i] ?? 0),

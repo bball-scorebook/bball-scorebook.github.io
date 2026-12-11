@@ -1,5 +1,6 @@
 import { TEAM_FOUL_BOXES, type Game, type PeriodLine } from './types.ts';
-import { linePoints } from './season.ts';
+import { gameRules, linePoints } from './season.ts';
+import { maxPeriods, regulation, type RuleProfile } from '../rules/profiles.ts';
 
 /**
  * Checks built into the paper scoresheet. The scan review screen uses these to
@@ -11,11 +12,13 @@ export interface Issue {
   readonly message: string;
 }
 
-const MAX_PERIODS = 5;
 const MAX_FOULS = 5;
 
 export function checkGame(game: Game): Issue[] {
   const issues: Issue[] = [];
+  const rules = gameRules(game);
+  // Periods played counts regulation periods only (the sheet's boxes; COMSAC: 5).
+  const MAX_PERIODS = regulation(rules);
   const seen = new Set<string>();
   for (const l of game.players) {
     const where = `#${l.jersey}`;
@@ -42,14 +45,18 @@ export function checkGame(game: Game): Issue[] {
     }
   }
   // Technicals count as team fouls (NFHS), so they count here too.
-  checkPeriods(issues, 'Team periods', game.ourPeriods, game.ourScore, game.players.reduce((s, l) => s + l.fouls + l.techs, 0));
-  checkPeriods(issues, 'Opponent periods', game.oppPeriods, game.oppScore, game.opponentTotals ? game.opponentTotals.fouls + game.opponentTotals.techs : undefined);
+  checkPeriods(rules, issues, 'Team periods', game.ourPeriods, game.ourScore, game.players.reduce((s, l) => s + l.fouls + l.techs, 0));
+  checkPeriods(rules, issues, 'Opponent periods', game.oppPeriods, game.oppScore, game.opponentTotals ? game.opponentTotals.fouls + game.opponentTotals.techs : undefined);
   return issues;
 }
 
-function checkPeriods(issues: Issue[], where: string, p: PeriodLine | undefined, finalScore: number, totalFouls: number | undefined) {
+function checkPeriods(rules: RuleProfile, issues: Issue[], where: string, p: PeriodLine | undefined, finalScore: number, totalFouls: number | undefined) {
   if (!p) return;
-  if (p.points.length < 5 || p.points.length > 6) issues.push({ level: 'error', where, message: 'Period scores need 5 periods, plus one for overtime if played.' });
+  const reg = regulation(rules), ots = maxPeriods(rules) - reg;
+  if (p.points.length < reg || p.points.length > reg + ots) {
+    const ot = ots === 1 ? 'plus one for overtime if played' : `plus one for each overtime played (up to ${ots})`;
+    issues.push({ level: 'error', where, message: `Period scores need ${reg} ${rules.periodWord}s, ${ot}.` });
+  }
   if (p.points.some(v => !Number.isInteger(v) || v < 0)) issues.push({ level: 'error', where, message: 'Period points must be whole numbers of zero or more. A negative number usually means a period score box was misread.' });
   const sum = p.points.reduce((s, v) => s + v, 0);
   if (sum !== finalScore) issues.push({ level: 'error', where, message: `Period points add up to ${sum}, but the final score says ${finalScore}.` });

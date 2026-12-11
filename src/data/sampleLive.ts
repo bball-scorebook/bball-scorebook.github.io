@@ -29,7 +29,7 @@ export function sampleLiveGame(id: string, date: string, ours: string[], opponen
         else if (x < 0.63) g = G.addFoul(g, side, j);
         else if (x < 0.65 && p === 3) g = G.addTimeout(g, side, `${5 - Math.floor(i / 3)}:${String((i * 17) % 60).padStart(2, '0')}`);
       }
-      if (i === 6) { g = G.callJumpBall(g); g = G.recordJumpInbound(g, `${G.PERIOD_MINUTES[p] - 2}:${String(12 + p * 7).padStart(2, '0')}`); }
+      if (i === 6) { g = G.callJumpBall(g); g = G.recordJumpInbound(g, `${G.periodMinutes(g, p) - 2}:${String(12 + p * 7).padStart(2, '0')}`); }
     }
   }
   // Basketball games do not end tied: one more made free throw for the home team if needed.

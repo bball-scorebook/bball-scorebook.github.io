@@ -1,4 +1,5 @@
 import type { SheetRecord } from '../live/game.ts';
+import type { RulesKey } from '../rules/profiles.ts';
 
 /**
  * Data model for one coach's scorebook. Pure types: no React, no database.
@@ -79,8 +80,8 @@ export interface TeamTotals {
 }
 
 /**
- * One team's numbers period by period. Index 0-4 are periods 1-5; index 5, when
- * present, is overtime.
+ * One team's numbers period by period, one entry per period column of the game's
+ * rule profile (COMSAC: index 0-4 are periods 1-5; index 5, when present, is overtime).
  * - points: from the period score boxes (each box minus the one before it).
  * - teamFouls: the slashed team-foul boxes, 0 to 10 (two rows of five per
  *   period). The 5th foul sends the other team to the line for two shots.
@@ -90,7 +91,6 @@ export interface PeriodLine {
   readonly teamFouls: readonly number[];
 }
 
-export const REGULATION_PERIODS = 5;
 export const TEAM_FOUL_BOXES = 10;
 /** Team foul at which the other team shoots two free throws, for that foul and every one after it in the period. */
 export const BONUS_FOUL = 5;
@@ -113,6 +113,8 @@ export interface Game {
   readonly sheet?: SheetRecord;
   /** Optional: the action tracker's record for this game (numbers only), from the saved sheet. */
   readonly track?: import('../tracker/track.ts').TrackRecord;
+  /** The rule profile the game was kept under (`src/rules/profiles.ts`); none (every game so far) = COMSAC. */
+  readonly rules?: RulesKey;
 }
 
 export interface Season {

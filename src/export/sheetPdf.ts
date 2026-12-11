@@ -1,6 +1,7 @@
 import type { jsPDF as JsPDF } from 'jspdf';
 import type { LiveGame, Mark, Period, Side } from '../live/game.ts';
 import * as G from '../live/game.ts';
+import { isOvertime, regulation, rulesFor, type RuleProfile } from '../rules/profiles.ts';
 
 /**
  * Filled-in scoresheets as a PDF: one page per team, drawn in the same layout
@@ -9,6 +10,11 @@ import * as G from '../live/game.ts';
  *
  * Coordinates follow the print script (points, origin bottom-left) and are
  * flipped for jsPDF (origin top-left) by the helpers below.
+ *
+ * This is the middle-school book's layout (rule profile `book: 'middle-school'`,
+ * COMSAC): five period columns plus OT, periods played 1-3 above 4-5. Which period
+ * is overtime and where halftime falls come from the game's rule profile; a
+ * profile with another book (high school, planned) needs its own layout first.
  */
 
 const PW = 792, PH = 612, M = 27, W = PW - 2 * M, X0 = M, TOP = PH - M, BOT = M, XR = X0 + W;
@@ -227,6 +233,7 @@ export function dateLine(g: LiveGame, side: Side): string {
 function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   const y = TOP;
   const team = side === 'us' ? g.usName : g.themName;
+  const rules = G.rulesOfGame(g), reg = regulation(rules);
   const coach = g.coaches?.[side] ?? '';
   // A totals sheet (our side of a past game) kept player totals only: nothing by period.
   const totalsOnly = side === 'us' && G.isTotalsSheet(g);
@@ -253,12 +260,13 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
     p.slash(GX + labw + k * gw, y - (r + 1) * RH, gw, RH);
   }
 
-  // Period score boxes: running totals after the 1st, 2nd, 3rd (halftime), 4th, and final
+  // Period score boxes: running totals after each regulation period but the last (COMSAC: the 1st, 2nd,
+  // 3rd = halftime, 4th), then the final
   const pts = G.periodPoints(g, side);
   const cum = pts.reduce<number[]>((a, v) => [...a, (a.at(-1) ?? 0) + v], []);
   const sw = (XR - GX) / 5;
   const played = (p0: number) => g.marks.some(m => m.period >= p0);
-  [0, 1, 2, 3].forEach((pi, i) => { if (!totalsOnly && played(pi)) p.write(GX + (i + 1) * sw - 6, y - 4 * RH + 4.5, String(cum[pi]), 9, true, 'right'); });
+  Array.from({ length: reg - 1 }, (_, i) => i).forEach((pi, i) => { if (!totalsOnly && played(pi)) p.write(GX + (i + 1) * sw - 6, y - 4 * RH + 4.5, String(cum[pi]), 9, true, 'right'); });
   p.write(GX + 5 * sw - 6, y - 4 * RH + 4.5, String(total), 9, true, 'right');
 
   // POB strip: one strip for the game. Entries 1-20 go on the home team's sheet;
@@ -270,7 +278,7 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   pobForSheet(g, side).forEach((e, i) => {
     const r = Math.floor(i / 10), k = i % 10, bx = X0 + pl + k * bw, ry = Y5 - (r + 1) * PR;
     p.write(bx + lw / 2, ry + 5.5, short[e.side], 9, true, 'center');
-    p.write(bx + lw + (bw - lw) / 2, ry + 5.5, `${periodTag(e.period)} - ${e.clock}`, 8.5, true, 'center');
+    p.write(bx + lw + (bw - lw) / 2, ry + 5.5, `${periodTag(e.period, rules)} - ${e.clock}`, 8.5, true, 'center');
   });
   if (side !== homeSide(g) && entries.length > 40) {
     p.text(XR, 6, `${entries.length - 40} more possession entries not shown (the two strips hold 40).`, 6, false, LBL, 'right');
@@ -288,11 +296,12 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
     if (opts.includeNames && r.name) p.write(cx.PLAYER[0] + 4, ry + ROW / 2 - 3, p.fit(r.name, cx.PLAYER[1] - 8, 9, false), 9, false);
     p.write(cx.NO[0] + cx.NO[1] / 2, ry + ROW / 2 - 3.5, r.jersey, 10, true, 'center');
 
-    // Periods played: 1 2 3 on top, 4 5 below
+    // Periods played: the first half on top (1 2 3), the rest of regulation below (4 5)
     const [qx, qw] = cx.QTRS;
+    const top = rules.halftimeAfter + 1, bottom = reg - top;
     for (const per of line.playedIn) {
-      if (per < 3) p.slash(qx + per * qw / 3, ry + half, qw / 3, half);
-      else if (per < 5) p.slash(qx + (per - 3) * qw / 2, ry, qw / 2, half);
+      if (per < top) p.slash(qx + per * qw / top, ry + half, qw / top, half);
+      else if (per < reg) p.slash(qx + (per - top) * qw / bottom, ry, qw / bottom, half);
     }
     // Personal fouls P1-P5 and technicals T1-T2
     const [fx, fw] = cx.FOULS;
@@ -329,14 +338,14 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
   G.timeoutBoxes(g, side).forEach((m, i) => {
     if (!m) return;
     const cxm = tox + i * tow + tow / 2;
-    if (m.period === 5) p.write(cxm, fy + 8, m.clock ?? 'OT', 9, true, 'center');
-    else if (m.clock) { p.write(cxm, fy + 13, periodTag(m.period), 8.5, true, 'center'); p.write(cxm, fy + 3.5, m.clock, 8.5, true, 'center'); }
-    else p.write(cxm, fy + 8, periodTag(m.period), 9, true, 'center');
+    if (isOvertime(rules, m.period)) p.write(cxm, fy + 8, m.clock ?? 'OT', 9, true, 'center');
+    else if (m.clock) { p.write(cxm, fy + 13, periodTag(m.period, rules), 8.5, true, 'center'); p.write(cxm, fy + 3.5, m.clock, 8.5, true, 'center'); }
+    else p.write(cxm, fy + 8, periodTag(m.period, rules), 9, true, 'center');
   });
-  for (let per = 0; per < 5; per++) {
+  for (let per = 0; per < reg; per++) {
     const [bx, w] = cx[PERIOD_COLS[per]];
     // Each period's team fouls in its own column; overtime fouls reset (COMSAC 6e) and are noted below.
-    const n = Math.min(10, G.teamFouls(g, side, per as Period));
+    const n = Math.min(10, G.teamFouls(g, side, per));
     for (let k = 0; k < n; k++) p.slash(bx + (k % 5) * w / 5, k < 5 ? fy + fh2 : fy, w / 5, fh2);
   }
   const ty = fy + fh2;
@@ -347,7 +356,7 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
 
   if (here.length > N) p.text(XR, 14, `${here.length - N} more players not shown (the sheet has ${N} rows).`, 6, false, LBL, 'right');
   // Overtime team fouls (they start over at 0) go in the TEAM FOULS label box.
-  const otFouls = G.teamFouls(g, side, 5);
+  const otFouls = G.teamFouls(g, side, reg);
   if (otFouls) p.write(X0 + LW + 38, fy + 3, `OT: ${otFouls}`, 7.5, true, 'center');
   const how = totalsOnly ? `Entered from a paper scoresheet with player totals only (${[kept.shooting ? '' : 'no shooting', kept.fouls ? '' : 'no fouls', 'nothing by period'].filter(Boolean).join(', ')})`
     : g.past ? 'Entered from the paper scoresheet' : 'Filled in from live scoring';
@@ -359,8 +368,8 @@ function fillTeam(p: P, g: LiveGame, side: Side, opts: SheetOptions) {
 }
 
 
-/** "1P" ... "5P", or "OT". */
-export const periodTag = (p: Period) => (p === 5 ? 'OT' : `${p + 1}P`);
+/** "1P" ... "5P", or "OT" (an overtime under the rules; COMSAC when none are given). */
+export const periodTag = (p: Period, rules: RuleProfile = rulesFor()) => (isOvertime(rules, p) ? 'OT' : `${p + 1}P`);
 
 /** The home team's sheet carries the first 20 POB entries. */
 export const homeSide = (g: Pick<LiveGame, 'site'>): Side => (g.site === 'home' ? 'us' : 'them');
@@ -377,6 +386,8 @@ export const runningTotals = (g: LiveGame, side: Side): number[] =>
 
 /** Build the two-page PDF (our team, then the opponent). */
 export async function scoresheetPdf(g: LiveGame, opts: SheetOptions): Promise<JsPDF> {
+  const book = G.rulesOfGame(g).book;
+  if (book !== 'middle-school') throw new Error(`No scoresheet layout for the ${book} book yet.`);
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
   doc.setProperties({ title: `Scoresheets ${g.date} ${g.usName} vs ${g.themName}` });

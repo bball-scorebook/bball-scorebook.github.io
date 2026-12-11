@@ -30,6 +30,22 @@ Each team chooses one of two modes:
   list pairs each home number with its away number, so both count as one player
   (shown as `#12 / #21`). An away number with no link is shown as `#21 (away)`.
 
+## Rule profiles
+
+Everything that depends on a league's rules lives in one rule profile per rule set, in
+`src/rules/profiles.ts` (tested in `tests/profiles.test.ts`): number and length of periods,
+overtime length and how many overtime columns, where halftime falls, period labels,
+time-outs (regulation + per overtime, 60/30 split if any), whether team fouls carry into
+overtime, the running-clock and no-press rules, and the playing-time tiers (or none).
+Live scoring, the filled-in PDFs, past games, coach pages and the tracker read these from
+the game's profile instead of hard-coding them. Periods are counted from 0: regulation first,
+then the overtime columns.
+
+Each game can carry a rules key (`LiveGame.rules`, `SheetRecord.rules`, `Game.rules`); a game
+without one is COMSAC (`comsac-26-27`), which is every game so far. COMSAC games save
+exactly as before (the key isn't written for them). A Michigan high school (MHSAA varsity)
+profile is planned; adding it also needs the database's sheet check to allow the `rules` key.
+
 ## Period numbers
 
 Each game can carry `ourPeriods` and `oppPeriods`: points per period (from the

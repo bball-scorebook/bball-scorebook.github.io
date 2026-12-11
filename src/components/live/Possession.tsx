@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { LiveGame, Period, Side } from '../../live/game.ts';
+import type { LiveGame, Side } from '../../live/game.ts';
 import * as G from '../../live/game.ts';
 
 const ROW = 40;
@@ -75,7 +75,7 @@ function ClockPicker({ maxMin, m, s, setM, setS }: { maxMin: number; m: number; 
 
 /** Default wheel time: the last clock entered this period (jump ball or time-out), or just under a full period. */
 function defaultClock(g: LiveGame): { m: number; s: number } {
-  const maxMin = G.PERIOD_MINUTES[g.period] - 1;
+  const maxMin = G.periodMinutes(g, g.period) - 1;
   const last = G.lastClockThisPeriod(g);
   const secs = last ? G.clockSeconds(last) : null;
   if (secs === null || secs >= (maxMin + 1) * 60) return { m: maxMin, s: 59 };
@@ -88,7 +88,7 @@ export function PossessionPanel({ g, apply, names }: { g: LiveGame; apply: (f: (
   const key = `${g.period}-${G.possessionEntries(g).length}-${step.kind}`;
   useEffect(() => { setClock(defaultClock(g)); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const maxMin = G.PERIOD_MINUTES[g.period] - 1;
+  const maxMin = G.periodMinutes(g, g.period) - 1;
   const clockText = `${clock.m}:${String(clock.s).padStart(2, '0')}`;
   const last = G.lastClockThisPeriod(g);
   const lastSecs = last ? G.clockSeconds(last) : null;
@@ -97,10 +97,10 @@ export function PossessionPanel({ g, apply, names }: { g: LiveGame; apply: (f: (
 
   return (
     <section aria-label="Possession" className="rounded-xl border border-zinc-200 bg-white p-3">
-      <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Possession · {G.PERIOD_LABELS[g.period]}</h2>
+      <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Possession · {G.periodName(g, g.period)}</h2>
       {step.kind === 'tip' && (
         <>
-          <p className="text-2xl font-extrabold">{g.period === 5 ? 'OVERTIME JUMP BALL' : 'TIP-OFF'}</p>
+          <p className="text-2xl font-extrabold">{G.inOvertime(g) ? 'OVERTIME JUMP BALL' : 'TIP-OFF'}</p>
           <p className="mb-2 text-sm text-zinc-600">Who won it? The arrow then points to the other team.</p>
           <div className="grid grid-cols-2 gap-2">
             {(['us', 'them'] as Side[]).map(s => (
@@ -112,9 +112,9 @@ export function PossessionPanel({ g, apply, names }: { g: LiveGame; apply: (f: (
       )}
       {step.kind === 'start' && (
         <>
-          <p className="text-xl font-extrabold">Start of the {G.PERIOD_LABELS[g.period]} period</p>
+          <p className="text-xl font-extrabold">Start of the {G.periodName(g, g.period)} period</p>
           <div className="my-2 flex items-center gap-3">
-            <span className="rounded-xl bg-zinc-900 px-3 py-1 font-mono text-3xl font-bold text-orange-400">{G.fullClock(g.period as Period)}</span>
+            <span className="rounded-xl bg-zinc-900 px-3 py-1 font-mono text-3xl font-bold text-orange-400">{G.fullClock(g, g.period)}</span>
             <span className="text-sm text-zinc-600">Full period, set for you.</span>
           </div>
           <button type="button" className={`${big} bg-accent`} onClick={() => apply(x => G.recordPeriodStart(x))}>
@@ -150,7 +150,7 @@ export function PossessionPanel({ g, apply, names }: { g: LiveGame; apply: (f: (
 /** Time-out: the scorekeeper sets the time left on the same wheels, then records it. */
 export function TimeoutDialog({ g, team, onRecord, onCancel }: { g: LiveGame; team: string; onRecord: (clock: string) => void; onCancel: () => void }) {
   const [clock, setClock] = useState(() => defaultClock(g));
-  const maxMin = G.PERIOD_MINUTES[g.period] - 1;
+  const maxMin = G.periodMinutes(g, g.period) - 1;
   const clockText = `${Math.min(clock.m, maxMin)}:${String(clock.s).padStart(2, '0')}`;
   const last = G.lastClockThisPeriod(g);
   const lastSecs = last ? G.clockSeconds(last) : null;
@@ -167,7 +167,7 @@ export function TimeoutDialog({ g, team, onRecord, onCancel }: { g: LiveGame; te
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby="timeout-title" onClick={e => e.stopPropagation()}
         className="w-full max-w-sm rounded-2xl bg-white p-4 shadow-xl">
         <p id="timeout-title" className="text-2xl font-extrabold">Time-out: {team}</p>
-        <p className="text-sm text-zinc-600">{G.PERIOD_LABELS[g.period]}{g.period < 5 ? ' period' : ''} · time left when it was called (0–{maxMin} min)</p>
+        <p className="text-sm text-zinc-600">{G.periodName(g, g.period)}{G.inOvertime(g) ? '' : ' period'} · time left when it was called (0–{maxMin} min)</p>
         <div className="my-3 flex justify-center">
           <ClockPicker maxMin={maxMin} m={Math.min(clock.m, maxMin)} s={clock.s}
             setM={f => setClock(c => ({ ...c, m: f(c.m) }))} setS={f => setClock(c => ({ ...c, s: f(c.s) }))} />
@@ -195,7 +195,7 @@ export function PobStrip({ g, names, short }: { g: LiveGame; names: Record<Side,
           const e = entries[i];
           const cut = e && i > 0 && entries[i - 1].period !== e.period;
           return (
-            <div key={i} title={e ? `${G.PERIOD_LABELS[e.period]}: ${KIND[e.ap ?? 'jump']} ${names[e.side]}` : undefined}
+            <div key={i} title={e ? `${G.periodName(g, e.period)}: ${KIND[e.ap ?? 'jump']} ${names[e.side]}` : undefined}
               className={`grid h-9 grid-cols-[38%_62%] border-b border-r-[1.5px] border-b-zinc-300 border-r-zinc-800 text-sm font-bold [&:nth-child(10n)]:border-r-0 ${cut ? 'shadow-[inset_4px_0_0_#18181b]' : ''}`}>
               <span className="flex items-center justify-center border-r border-dashed border-zinc-400 bg-zinc-100">{e ? short[e.side] : ''}</span>
               <span className="num flex items-center justify-center">{e?.clock ?? ''}</span>
@@ -206,7 +206,7 @@ export function PobStrip({ g, names, short }: { g: LiveGame; names: Record<Side,
       <ol className="num mt-2 max-h-28 space-y-0.5 overflow-y-auto pl-5 text-xs text-zinc-700" aria-label="Possession log">
         {entries.length === 0 && <li className="list-none text-zinc-500">No entries yet.</li>}
         {entries.map(e => (
-          <li key={e.id}>{G.PERIOD_LABELS[e.period]} · {e.clock} · {KIND[e.ap ?? 'jump']} {names[e.side]} → arrow to {names[e.side === 'us' ? 'them' : 'us']}</li>
+          <li key={e.id}>{G.periodName(g, e.period)} · {e.clock} · {KIND[e.ap ?? 'jump']} {names[e.side]} → arrow to {names[e.side === 'us' ? 'them' : 'us']}</li>
         ))}
       </ol>
     </section>

@@ -5,6 +5,8 @@ import { bookScoring, correctRecord, type Note } from '../tracker/corrections.ts
 import { courtSVG } from '../tracker/court.ts';
 import { jsort, pshort } from '../tracker/track.ts';
 import { pct } from './format.ts';
+import { gameRules } from '../stats/season.ts';
+import { regulation, type RuleProfile } from '../rules/profiles.ts';
 
 // The action tracker's numbers for the coaches (Ben, 2026-12-10): possessions, minutes, plus/minus, lineups, where
 // points came from, efficiency and shot charts. Post-game only; never on the official scoresheet PDFs.
@@ -15,10 +17,11 @@ import { pct } from './format.ts';
  */
 export function analyze(g: Game): (GameAnalysis & { notes: Note[] | null }) | null {
   if (!g.track) return null;
+  const rules = gameRules(g);
   const marks = g.sheet?.marks ?? [];
-  if (!marks.length) return { ...analyzeGame(g.track), notes: null };
+  if (!marks.length) return { ...analyzeGame(g.track, [], rules), notes: null };
   const { rec, notes } = correctRecord(g.track, bookScoring(marks));
-  return { ...analyzeGame(rec, bookThemScoring(marks)), notes };
+  return { ...analyzeGame(rec, bookThemScoring(marks), rules), notes };
 }
 const one = (v: number | null) => (v == null ? '—' : v.toFixed(1));
 const two = (v: number | null) => (v == null ? '—' : v.toFixed(2));
@@ -54,7 +57,7 @@ export function TrackerTab({ team, games }: { team: Team; games: readonly Game[]
           <PlayersTable rows={season.players} perGame />
           <CorrectionsSeason games={tracked.map(({ id, g, a }) => ({ id, label: `${g.date.slice(5).replace('-', '/')} ${g.opponent}`, n: a.notes?.length ?? null }))} />
           <Lineups rows={season.lineups} totalMs={season.lineups.reduce((a, l) => a + l.ms, 0)} minutes={season.players.reduce((a, p) => a + p.min, 0) / 5} />
-          <ShotChart shots={season.shots} games={tracked.map(({ id, g }) => ({ id, label: `${g.date.slice(5).replace('-', '/')} ${g.opponent}` }))} />
+          <ShotChart rules={gameRules(games[0] ?? {})} shots={season.shots} games={tracked.map(({ id, g }) => ({ id, label: `${g.date.slice(5).replace('-', '/')} ${g.opponent}` }))} />
         </>
       )}
     </section>
@@ -79,7 +82,7 @@ function TrackerGame({ game }: { game: Game }) {
       <TeamNumbers t={season.team} games={1} />
       <PlayersTable rows={season.players} />
       <Lineups rows={season.lineups} totalMs={season.lineups.reduce((x, l) => x + l.ms, 0)} minutes={season.players.reduce((x, p) => x + p.min, 0) / 5} />
-      <ShotChart shots={season.shots} />
+      <ShotChart rules={gameRules(game)} shots={season.shots} />
       {a.notes && <Corrections notes={a.notes} />}
       {a.theirScoring.length > 0 && (
         <div>
@@ -246,7 +249,10 @@ function Lineups({ rows, totalMs, minutes }: { rows: LineupRow[]; totalMs: numbe
 }
 
 type ChartShot = GameAnalysis['shots'][number] & { game?: string };
-function ShotChart({ shots, games }: { shots: ChartShot[]; games?: { id: string; label: string }[] }) {
+function ShotChart({ shots, games, rules }: { shots: ChartShot[]; games?: { id: string; label: string }[]; rules: RuleProfile }) {
+  // Tracker periods count from 1: the first half is periods 1 .. halftimeAfter + 1 (COMSAC: P1-P3).
+  const half = rules.halftimeAfter + 1, reg = regulation(rules);
+  const range = (a: number, b: number) => (a === b ? pshort(a, rules) : `${pshort(a, rules)}–${pshort(b, rules)}`);
   const [who, setWho] = useState('team');
   const [per, setPer] = useState('all');
   const [game, setGame] = useState('all');
@@ -254,7 +260,7 @@ function ShotChart({ shots, games }: { shots: ChartShot[]; games?: { id: string;
   const pers = [...new Set(shots.map(s => s.per))].sort((a, b) => a - b);
   const keep = shots.filter(s => s.x != null && !(s.fouled && !s.made)
     && (who === 'team' || s.j === who)
-    && (per === 'all' || (per === 'h1' ? s.per <= 3 : per === 'h2' ? s.per >= 4 : s.per === +per))
+    && (per === 'all' || (per === 'h1' ? s.per <= half : per === 'h2' ? s.per > half : s.per === +per))
     && (game === 'all' || s.game === game));
   const z = ZONES.map(([k, label]) => { const zs = keep.filter(s => zoneOf(s) === k); return { k, label, m: zs.filter(s => s.made).length, a: zs.length }; });
   const sel = 'rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm';
@@ -264,8 +270,8 @@ function ShotChart({ shots, games }: { shots: ChartShot[]; games?: { id: string;
       <div className="mb-3 flex flex-wrap gap-2">
         <select className={sel} value={who} onChange={e => setWho(e.target.value)} aria-label="Player"><option value="team">Whole team</option>{players.map(j => <option key={j} value={j}>#{j}</option>)}</select>
         <select className={sel} value={per} onChange={e => setPer(e.target.value)} aria-label="Period">
-          <option value="all">All periods</option><option value="h1">1st half (P1–P3)</option><option value="h2">2nd half (P4–P5, OT)</option>
-          {pers.map(p => <option key={p} value={p}>{pshort(p)}</option>)}
+          <option value="all">All periods</option><option value="h1">1st half ({range(1, half)})</option><option value="h2">2nd half ({range(half + 1, reg)}, OT)</option>
+          {pers.map(p => <option key={p} value={p}>{pshort(p, rules)}</option>)}
         </select>
         {games && games.length > 1 && <select className={sel} value={game} onChange={e => setGame(e.target.value)} aria-label="Game"><option value="all">All games</option>{games.map(g => <option key={g.id} value={g.id}>{g.label}</option>)}</select>}
       </div>

@@ -4,9 +4,10 @@ import { disqualified, eligibility, foulCount, violations } from '../../live/rul
 import type { LiveGame, Mark, Period, Side } from '../../live/game.ts';
 import * as G from '../../live/game.ts';
 import {
-  COACH_TECHS, MAX_PERSONAL, MAX_TECHS, PERIOD_LABELS, bonusFouls, canTakeTimeout, inBonusAgainst, lineFor, marksFor, timeoutBoxes,
+  COACH_TECHS, MAX_PERSONAL, MAX_TECHS, bonusFouls, canTakeTimeout, inBonusAgainst, lineFor, marksFor, timeoutBoxes,
 } from '../../live/game.ts';
 import { BONUS_FOUL, TEAM_FOUL_BOXES } from '../../stats/types.ts';
+import { isOvertime, periodSlot, regulation, regulationPeriods } from '../../rules/profiles.ts';
 
 export interface PanelActions {
   addFieldGoal: (side: Side, jersey: string) => void;
@@ -22,10 +23,10 @@ export interface PanelActions {
   removeMark: (id: number) => void;
 }
 
-const P = (p: Period) => PERIOD_LABELS[p];
-
-function Boxes({ marks, max, onAdd, onRemove, label, shadeLast }: {
+function Boxes({ marks, max, onAdd, onRemove, label, shadeLast, P }: {
   marks: Mark[]; max: number; onAdd: () => void; onRemove: (id: number) => void; label: string; shadeLast?: boolean;
+  /** A period's label under the game's rules. */
+  P: (p: Period) => string;
 }) {
   return (
     <div className="flex gap-0.5">
@@ -51,6 +52,12 @@ function Boxes({ marks, max, onAdd, onRemove, label, shadeLast }: {
 
 export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: PanelActions }) {
   const name = side === 'us' ? (g.usName || 'Our team') : (g.themName || 'Opponent');
+  const rules = G.rulesOfGame(g);
+  const P = (p: Period) => G.periodName(g, p);
+  // Time-out boxes usable now: the regulation ones, plus each overtime's box(es) up to the current overtime.
+  const usableTimeouts = isOvertime(rules, g.period)
+    ? rules.timeouts.regulation + (periodSlot(rules, g.period) - regulation(rules) + 1) * rules.timeouts.perOvertime
+    : rules.timeouts.regulation;
   const tf = bonusFouls(g, side, g.period);
   const bonus = inBonusAgainst(g, side);
   const timeouts = timeoutBoxes(g, side);
@@ -81,12 +88,12 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
             {!canTimeout && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">None left</span>}</div>
           <div className="flex gap-0.5">
             {timeouts.map((m, i) => {
-              const ot = i === timeouts.length - 1;
+              const ot = i >= rules.timeouts.regulation;
               return m ? (
                 <button key={i} type="button" title={`Time-out (${P(m.period)}${m.clock ? `, ${m.clock} left` : ''}). Click to remove.`} onClick={() => act.removeMark(m.id)}
                   className="h-7 w-6 rounded border border-zinc-800 bg-zinc-800 text-[10px] font-bold text-white hover:bg-red-700">{P(m.period).replace(/(st|nd|rd|th)$/, '')}</button>
               ) : (
-                <button key={i} type="button" disabled={!canTimeout || (ot && g.period !== 5)} onClick={() => setAskClock(true)}
+                <button key={i} type="button" disabled={!canTimeout || (ot && i >= usableTimeouts)} onClick={() => setAskClock(true)}
                   title={ot ? 'Overtime only' : canTimeout ? `Add time-out ${i + 1}` : undefined}
                   className={`h-7 w-6 rounded border text-[10px] ${ot ? 'border-zinc-500 bg-zinc-200' : 'border-zinc-300 bg-white'} enabled:hover:border-accent enabled:hover:bg-accent-soft disabled:opacity-60`}>{ot ? 'OT' : ''}</button>
               );
@@ -95,7 +102,7 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
         </div>
         <div className="col-start-1 row-start-2 flex items-center gap-1.5">
           <span className="text-[11px] font-semibold uppercase text-zinc-500">Coach T</span>
-          <Boxes marks={coach} max={COACH_TECHS} label="Coach technical" onAdd={() => act.addCoachTech(side)} onRemove={act.removeMark} />
+          <Boxes marks={coach} max={COACH_TECHS} label="Coach technical" onAdd={() => act.addCoachTech(side)} onRemove={act.removeMark} P={P} />
         </div>
         {/* 4 boxes x (1rem + 0.125rem gap) = 4.5rem: the message starts under box 5. */}
         {/* Positioned out of the layout so the message can never widen the column. */}
@@ -151,8 +158,8 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
                     <button type="button" onClick={() => act.togglePlayed(side, r.jersey)} aria-pressed={playedNow}
                       title={playedNow ? `Played in the ${P(g.period)}. Click to unmark.` : `Mark as played in the ${P(g.period)}`}
                       className="flex gap-0.5 rounded p-0.5 hover:bg-zinc-100">
-                      {[0, 1, 2, 3, 4].map(p => (
-                        <span key={p} className={`flex h-5 w-4 items-center justify-center rounded-sm border text-[9px] ${line.playedIn.includes(p as Period) ? 'border-zinc-800 bg-zinc-800 text-white' : 'border-zinc-300 text-zinc-400'} ${p === g.period ? 'ring-2 ring-accent' : ''}`}>{p + 1}</span>
+                      {regulationPeriods(rules).map(p => (
+                        <span key={p} className={`flex h-5 w-4 items-center justify-center rounded-sm border text-[9px] ${line.playedIn.includes(p) ? 'border-zinc-800 bg-zinc-800 text-white' : 'border-zinc-300 text-zinc-400'} ${p === g.period ? 'ring-2 ring-accent' : ''}`}>{p + 1}</span>
                       ))}
                     </button>
                     {!playedNow && !elig.ok && (
@@ -160,10 +167,10 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
                     )}
                   </td>
                   <td className="px-1 py-1 align-middle">
-                    <Boxes marks={ms.filter(m => m.kind === 'foul')} max={MAX_PERSONAL} label="Foul" onAdd={() => act.addFoul(side, r.jersey)} onRemove={act.removeMark} />
+                    <Boxes marks={ms.filter(m => m.kind === 'foul')} max={MAX_PERSONAL} label="Foul" onAdd={() => act.addFoul(side, r.jersey)} onRemove={act.removeMark} P={P} />
                   </td>
                   <td className="px-1 py-1 align-middle">
-                    <Boxes marks={ms.filter(m => m.kind === 'tech')} max={MAX_TECHS} label="Technical" onAdd={() => act.addTech(side, r.jersey)} onRemove={act.removeMark} />
+                    <Boxes marks={ms.filter(m => m.kind === 'tech')} max={MAX_TECHS} label="Technical" onAdd={() => act.addTech(side, r.jersey)} onRemove={act.removeMark} P={P} />
                   </td>
                   <td className="bg-accent-soft/30 px-1 py-1 align-middle">
                     <div className="w-40 overflow-hidden rounded border border-zinc-300 bg-white">

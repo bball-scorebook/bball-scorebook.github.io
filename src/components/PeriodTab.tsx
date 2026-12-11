@@ -51,7 +51,7 @@ export function PeriodTab({ rows, games, totalGames }: { rows: PeriodRow[]; game
                 return (
                   <tr key={r.index}>
                     <th scope="row" className="w-2/5 px-3 py-2.5 text-left font-medium">
-                      {r.label}{r.index === 5 && <span className="text-xs font-normal text-zinc-500"> ({r.games} {r.games === 1 ? 'game' : 'games'})</span>}
+                      {r.label}{r.overtime && <span className="text-xs font-normal text-zinc-500"> ({r.games} {r.games === 1 ? 'game' : 'games'})</span>}
                       <Bars us={r.ourPoints ?? 0} them={r.oppPoints ?? 0} max={maxPts} />
                     </th>
                     <td className="px-3 py-2.5 text-right text-base font-semibold">{one(r.ourPoints)}</td>

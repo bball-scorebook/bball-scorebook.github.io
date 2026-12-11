@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { getGame, gamePageUrl, type GameView } from '../data/games.ts';
 import { fromSheetRecord, lineFor, type Side } from '../live/game.ts';
-import { linePoints, result } from '../stats/season.ts';
+import { gameRules, linePoints, result } from '../stats/season.ts';
 import { isTotalsOnly, keptFouls, keptShooting } from '../stats/types.ts';
 import { scoresheetPdf, sheetFileName } from '../export/sheetPdf.ts';
 import { SharePanel } from '../components/SharePanel.tsx';
@@ -59,8 +59,6 @@ function BoxScore({ title, lines, total }: { title: string; lines: BoxLine[]; to
   );
 }
 
-const LABELS = ['1st', '2nd', '3rd', '4th', '5th', 'OT'];
-
 export function GamePage() {
   const { id = '' } = useParams();
   const [view, setView] = useState<GameView | null | undefined>(undefined);
@@ -101,6 +99,7 @@ export function GamePage() {
       : [];
   };
   const periods = g.ourPeriods && g.oppPeriods ? Math.max(g.ourPeriods.points.length, g.oppPeriods.points.length) : 0;
+  const LABELS = gameRules(g).labels;
   const pageUrl = gamePageUrl(id);
 
   return (
