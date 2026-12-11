@@ -13,6 +13,7 @@ import { tierFor } from '../live/rules.ts';
 import type { RuleProfile } from '../rules/profiles.ts';
 import { DemoPanel, demoGame } from '../components/live/Demo.tsx';
 import { BackupBadge, BackupList, useBackup } from '../components/live/Backup.tsx';
+import { PlaceSwitch, TimeoutDots, TimeoutStrip, useRefPlace } from '../components/live/TimeoutDots.tsx';
 import { scoresheetPdf, sheetFileName, warmUpPdf } from '../export/sheetPdf.ts';
 import { shortDate } from '../components/format.ts';
 import { hostState, linkCode } from '../tracker/link.ts';
@@ -467,6 +468,9 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
   };
   const us = g.usName || 'Our team', them = g.themName || 'Opponent';
   const periods = G.periodCount(g);
+  // Prototype: time-outs left beside the score, under split (high-school) rules only.
+  const split = !!G.rulesOfGame(g).timeouts.lengths;
+  const [refPlace] = useRefPlace();
   const pp = { us: G.periodPoints(g, 'us'), them: G.periodPoints(g, 'them') };
   const names = { us, them };
   const short = G.teamLetters(g);
@@ -487,7 +491,14 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
             <span className="flex justify-end">{arrow === 'us' && arrowPill('left')}</span>
             <span>{us} <span className="text-accent">{G.score(g, 'us')}</span> – <span>{G.score(g, 'them')}</span> {them}</span>
             <span className="flex justify-start">{arrow === 'them' && arrowPill('right')}</span>
+            {split && refPlace === 'split' && (
+              <span className="col-start-2 grid grid-cols-2 gap-6 text-xs">
+                <span className="flex justify-end"><TimeoutDots g={g} side="us" /></span>
+                <span className="flex justify-start"><TimeoutDots g={g} side="them" /></span>
+              </span>
+            )}
           </div>
+          {split && <span className="flex items-center gap-2">{refPlace === 'strip' && <TimeoutStrip g={g} />}<PlaceSwitch /></span>}
           <div role="radiogroup" aria-label="Current period" className="flex overflow-hidden rounded-lg border border-zinc-300">
             {periodButtons(g).map(({ p, label }) => (
               <button key={label} type="button" role="radio" aria-checked={g.period === p} onClick={() => apply(x => G.setPeriod(x, p))}
