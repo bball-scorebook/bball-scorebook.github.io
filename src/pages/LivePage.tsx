@@ -28,10 +28,23 @@ function useOnline() {
   return online;
 }
 
+/**
+ * The period buttons: every column under rules with one overtime (COMSAC); under rules where overtimes are added
+ * with "+", the regulation periods and the overtimes shown so far ("OT" while there is only one).
+ */
+function periodButtons(g: LiveGame): { p: number; label: string }[] {
+  const r = G.rulesOfGame(g);
+  if (r.overtime.slots <= 1) return r.labels.map((label, p) => ({ p, label }));
+  const reg = G.regulationOf(g), n = G.overtimesShown(g);
+  return [...r.labels.slice(0, reg).map((label, p) => ({ p, label })),
+    ...Array.from({ length: n }, (_, k) => ({ p: reg + k, label: n === 1 ? 'OT' : r.labels[reg + k] }))];
+}
+
 function ExportButton({ g, compact }: { g: LiveGame; compact?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [names, setNames] = useState(true);
   const [error, setError] = useState('');
+  if (G.rulesOfGame(g).book !== 'middle-school') return <span className="text-xs text-zinc-500" title="The high-school scoresheet PDF comes in a later phase">PDF: not in the prototype</span>;
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <button type="button" disabled={busy} onClick={async () => {
@@ -79,6 +92,8 @@ function GameList() {
           className="rounded-lg bg-accent px-5 py-3 text-lg font-semibold text-white">+ New game</button>
         <button type="button" onClick={() => { const g = { ...practiceGame(newId(), new Date()), linkCode: linkCode() }; saveGame(g); navigate(`/live/${g.id}`); }}
           className="rounded-lg border border-zinc-300 bg-white px-4 py-3 font-semibold text-zinc-800 hover:bg-zinc-100">Practice game (sample rosters)</button>
+        <button type="button" onClick={() => { const g: LiveGame = { ...practiceGame(newId(), new Date()), rules: 'mhsaa-26-27', linkCode: linkCode() }; saveGame(g); navigate(`/live/${g.id}`); }}
+          className="rounded-lg border-2 border-dashed border-accent bg-white px-4 py-3 font-semibold text-zinc-800 hover:bg-zinc-100">Practice game (high school prototype)</button>
         <button type="button" onClick={() => { const g = demoGame(newId(), new Date()); saveGame(g); navigate(`/live/${g.id}`); }}
           className="rounded-lg border-2 border-red-600 bg-white px-4 py-3 font-semibold text-red-700 hover:bg-red-50">⚠ Try the warnings</button>
         <button type="button" onClick={() => startPastGame(navigate)}
@@ -445,7 +460,7 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
     addFoul: (s, j) => apply(x => G.addFoul(x, s, j)),
     addTech: (s, j) => apply(x => G.addTech(x, s, j)),
     togglePlayed: (s, j) => apply(x => G.togglePlayed(x, s, j)),
-    addTimeout: (s, c) => apply(x => G.addTimeout(x, s, c)),
+    addTimeout: (s, c, len) => apply(x => G.addTimeout(x, s, c, len)),
     addCoachTech: s => apply(x => G.addCoachTech(x, s)),
     toggleInjured: (s, j) => apply(x => G.toggleInjured(x, s, j)),
     removeMark: id => apply(x => G.removeMark(x, id)),
@@ -474,10 +489,14 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
             <span className="flex justify-start">{arrow === 'them' && arrowPill('right')}</span>
           </div>
           <div role="radiogroup" aria-label="Current period" className="flex overflow-hidden rounded-lg border border-zinc-300">
-            {G.rulesOfGame(g).labels.map((label, p) => (
+            {periodButtons(g).map(({ p, label }) => (
               <button key={label} type="button" role="radio" aria-checked={g.period === p} onClick={() => apply(x => G.setPeriod(x, p))}
                 className={`px-3 py-1.5 text-sm font-semibold ${g.period === p ? 'bg-zinc-900 text-white' : 'bg-white text-zinc-700 hover:bg-zinc-100'}`}>{label}</button>
             ))}
+            {G.rulesOfGame(g).overtime.slots > 1 && G.overtimesShown(g) < G.rulesOfGame(g).overtime.slots && (
+              <button type="button" title="Add another overtime" onClick={() => apply(x => G.addOvertime(x))}
+                className="border-l border-zinc-300 bg-white px-3 py-1.5 text-sm font-bold text-accent hover:bg-zinc-100">+</button>
+            )}
           </div>
           <button type="button" onClick={undo} disabled={!canUndo} className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-semibold disabled:opacity-40">↶ Undo</button>
           <button type="button" onClick={onSetup} className="text-sm font-semibold text-zinc-600 underline">Edit setup</button>

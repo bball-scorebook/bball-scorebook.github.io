@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { TimeoutDialog } from './Possession.tsx';
 import { disqualified, eligibility, foulCount, violations } from '../../live/rules.ts';
 import type { LiveGame, Mark, Period, Side } from '../../live/game.ts';
@@ -17,7 +17,7 @@ export interface PanelActions {
   addFoul: (side: Side, jersey: string) => void;
   addTech: (side: Side, jersey: string) => void;
   togglePlayed: (side: Side, jersey: string) => void;
-  addTimeout: (side: Side, clock: string) => void;
+  addTimeout: (side: Side, clock: string, len?: 60 | 30) => void;
   toggleInjured: (side: Side, jersey: string) => void;
   addCoachTech: (side: Side) => void;
   removeMark: (id: number) => void;
@@ -50,6 +50,76 @@ function Boxes({ marks, max, onAdd, onRemove, label, shadeLast, P }: {
   );
 }
 
+/** PROTOTYPE: the two time-out layouts Ben is choosing between; the choice is kept on this device. */
+type Layout = 'A' | 'B';
+const LAYOUT_KEY = 'scorebook-hs-timeout-layout';
+const readLayout = (): Layout => { try { return localStorage.getItem(LAYOUT_KEY) === 'A' ? 'A' : 'B'; } catch { return 'B'; } };
+
+/**
+ * Time-outs under split rules (high school): 60-second and 30-second boxes plus one 60-second box per overtime.
+ * The box clicked gives the length. Layout A: labeled groups; layout B: one row of boxes printed 60 or 30.
+ */
+function LenTimeouts({ g, side, P, onAsk, onRemove }: { g: LiveGame; side: Side; P: (p: Period) => string; onAsk: (len: 60 | 30) => void; onRemove: (id: number) => void }) {
+  const [layout, setLayoutState] = useState<Layout>(readLayout);
+  const setLayout = (l: Layout) => { setLayoutState(l); try { localStorage.setItem(LAYOUT_KEY, l); } catch { /* this visit only */ } window.dispatchEvent(new Event('hs-layout')); };
+  useEffect(() => { const on = () => setLayoutState(readLayout()); window.addEventListener('hs-layout', on); return () => window.removeEventListener('hs-layout', on); }, []);
+  const boxes = G.lenTimeoutBoxes(g, side);
+  const reg = G.regulationOf(g), otNow = g.period >= reg ? g.period - reg : null;
+  const none60 = !G.canTakeTimeoutLen(g, side, 60), none30 = !G.canTakeTimeoutLen(g, side, 30);
+  const box = (b: G.LenBox, i: number, wide: boolean) => {
+    const usable = b.ot === null || (otNow !== null && b.ot <= otNow);
+    const label = b.ot === null ? String(b.len) : `OT${G.overtimesShown(g) > 1 ? b.ot + 1 : ''} 60`;
+    const size = wide ? 'h-9 w-10' : 'h-7 w-7';
+    if (b.mark) {
+      const m = b.mark;
+      return (
+        <button key={i} type="button" title={`${m.len ?? 60}-second time-out (${P(m.period)}${m.clock ? `, ${m.clock} left` : ''}). Click to remove.`} onClick={() => onRemove(m.id)}
+          className={`${size} flex flex-col items-center justify-center rounded border border-zinc-800 bg-zinc-800 text-[10px] font-bold leading-tight text-white hover:bg-red-700`}>
+          {wide && <span className="text-[9px] font-medium opacity-80">{m.len ?? 60}</span>}
+          <span>{P(m.period).replace(/(st|nd|rd|th)$/, '')}</span>
+        </button>
+      );
+    }
+    return (
+      <button key={i} type="button" disabled={!usable} onClick={() => onAsk(b.len)}
+        title={b.ot !== null && !usable ? 'Overtime only' : `Add a ${b.len}-second time-out`}
+        className={`${size} relative rounded border text-[9px] font-semibold text-zinc-500 ${b.ot !== null ? 'border-zinc-500 bg-zinc-200' : 'border-zinc-300 bg-white'} enabled:hover:border-accent enabled:hover:bg-accent-soft disabled:opacity-60`}>
+        {wide ? <span className="absolute left-1 top-0.5">{label}</span> : b.ot !== null ? 'OT' : ''}
+      </button>
+    );
+  };
+  const groups: [string, G.LenBox[], number][] = [
+    ['60-sec', boxes.filter(b => b.ot === null && b.len === 60), 0],
+    ['30-sec', boxes.filter(b => b.ot === null && b.len === 30), 10],
+    ['OT', boxes.filter(b => b.ot !== null), 20],
+  ];
+  return (
+    <div>
+      <div className="mb-0.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase text-zinc-500">Time-outs
+        {none60 && none30 && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">None left</span>}
+        {!(none60 && none30) && (none60 || none30) && <span className="rounded bg-amber-200 px-1.5 py-0.5 text-[10px] font-extrabold normal-case text-amber-900">No {none60 ? '60s' : '30s'} left</span>}
+        <span className="ml-1 inline-flex overflow-hidden rounded border border-dashed border-accent text-[10px] normal-case" title="Prototype: switch layouts">
+          {(['A', 'B'] as Layout[]).map(l => <button key={l} type="button" onClick={() => setLayout(l)} className={`px-1.5 ${layout === l ? 'bg-accent text-white' : 'bg-white text-accent'}`}>{l}</button>)}
+        </span>
+      </div>
+      {layout === 'A' ? (
+        <div className="flex gap-2">
+          {groups.map(([lab, bs, off]) => (
+            <div key={lab}>
+              <div className="mb-0.5 text-center text-[9px] font-semibold uppercase text-zinc-500">{lab}</div>
+              <div className="flex gap-0.5">{bs.map((b, k) => box(b, off + k, false))}</div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="flex gap-0.5">
+          {groups.map(([lab, bs, off]) => <div key={lab} className="flex gap-0.5 pr-1">{bs.map((b, k) => box(b, off + k, true))}</div>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: PanelActions }) {
   const name = side === 'us' ? (g.usName || 'Our team') : (g.themName || 'Opponent');
   const rules = G.rulesOfGame(g);
@@ -65,11 +135,13 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
   const coach = g.marks.filter(m => m.kind === 'coachTech' && m.side === side);
   const illegalSet = new Set(violations(g, side).map(v => v.jersey));
   const [askClock, setAskClock] = useState(false);
+  const [askLen, setAskLen] = useState<60 | 30 | undefined>(undefined);
   const closeClock = useCallback(() => setAskClock(false), []);
 
   return (
     <section aria-label={name} className="rounded-xl border border-zinc-200 bg-white">
-      {askClock && <TimeoutDialog g={g} team={name} onCancel={closeClock} onRecord={clock => { act.addTimeout(side, clock); setAskClock(false); }} />}
+      {askClock && <TimeoutDialog g={g} team={askLen ? `${name} (${askLen}-second)` : name} onCancel={() => { setAskLen(undefined); closeClock(); }}
+        onRecord={clock => { act.addTimeout(side, clock, askLen); setAskClock(false); setAskLen(undefined); }} />}
       {/* Fixed grid: every item keeps its place for both teams, and the bonus
           message has its own reserved slot under the 5th team-foul box, so
           nothing shifts when it appears. */}
@@ -83,7 +155,11 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
             ))}
           </div>
         </div>
-        <div className="col-start-3 row-start-1">
+        {rules.timeouts.lengths ? (
+          <div className="col-start-3 row-start-1">
+            <LenTimeouts g={g} side={side} P={P} onAsk={len => { setAskLen(len); setAskClock(true); }} onRemove={act.removeMark} />
+          </div>
+        ) : <div className="col-start-3 row-start-1">
           <div className="mb-0.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase text-zinc-500">Time-outs
             {!canTimeout && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">None left</span>}</div>
           <div className="flex gap-0.5">
@@ -99,7 +175,7 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
               );
             })}
           </div>
-        </div>
+        </div>}
         <div className="col-start-1 row-start-2 flex items-center gap-1.5">
           <span className="text-[11px] font-semibold uppercase text-zinc-500">Coach T</span>
           <Boxes marks={coach} max={COACH_TECHS} label="Coach technical" onAdd={() => act.addCoachTech(side)} onRemove={act.removeMark} P={P} />

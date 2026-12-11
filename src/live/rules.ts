@@ -175,7 +175,7 @@ export function gameAlerts(g: LiveGame): GameAlert[] {
     if (G.inBonusAgainst(g, side)) {
       out.push({
         key: `bonus:${side}:${g.period}`, level: 'table', title: `${team}: ${BONUS_FOUL}th team foul`,
-        detail: `${teamName(g, otherSide(side))} shoots 2 on every foul for the rest of ${G.inOvertime(g) ? 'overtime' : `the ${G.periodName(g, g.period)} period`}.`,
+        detail: `${teamName(g, otherSide(side))} shoots 2 on every foul for the rest of ${G.inOvertime(g) ? 'overtime' : `the ${G.periodName(g, g.period)} ${G.rulesOfGame(g).periodWord}`}.`,
       });
     }
   }
