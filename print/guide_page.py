@@ -27,7 +27,7 @@ items = [
     (3, "Running score", "Every time the team scores, slash numbers up to the new total: two numbers for a basket, three for a three-pointer, one for a free throw (the grid runs 1 to 90). The last slashed number is always the team's score. Check it against the scoreboard at every stoppage."),
     (4, "Period columns", "Find the shooter's row and the current period. Write <b>2</b> for a basket and <b>3</b> for a three-pointer above the dashed line. Below the line, draw an O for each free throw attempted and put an X inside it if it is made."),
     (5, "Periods played", "Slash the period number (1 to 5) the first time a player enters the game in that period. This shows at a glance who has and hasn't played."),
-    (6, "Personal fouls", "Slash P1, P2, P3... in order as fouls are called on the player. Tell the officials at once when a player reaches the fifth foul. Slash T1 or T2 for a technical foul on that player and write the period beside it (3P)."),
+    (6, "Personal fouls", "Slash P1, P2, P3... in order as fouls are called on the player. Tell the officials at once when a player reaches the fifth foul. Slash a T for a technical foul on that player and write the period beside it (3P)."),
     (7, "Team fouls", "Every foul on any player also slashes the next team-foul box under the current period: 1 to 5 on the top row, then 6 to 10 below. The bold <b>5</b> is the reminder: on the fifth team foul of a period, and every foul after it, the fouled team shoots two free throws (offensive fouls excepted). Tell the officials. Start over at 1 in the next period."),
     (8, "Coach technicals", "Slash T1, T2, T3 for each technical foul charged to the coach or the bench."),
     (9, "Fouls after the fifth", "Keep slashing on the second row (6 to 10) so the period's full foul count is on the sheet. Each of these fouls still sends the other team to the line for two."),
@@ -134,7 +134,7 @@ for k, s in enumerate(["P1", "P2", "P3"]):
     lab(x + (k + .5) * w / 3, ry + 1.5 * half, s, slash=(k < 2))
 for k, s in enumerate(["P4", "P5"]):
     lab(x + (k + .5) * w / 4, ry + .5 * half, s)
-for k, s in enumerate(["T1", "T2"]):  # at the left, with room for the period
+for k, s in enumerate(["T", "T"]):  # at the left, with room for the period
     c.setFont("Helvetica", 6.5); c.setFillGray(0.3); c.drawString(x + (k + 2) * w / 4 + 1.2, ry + .5 * half - 2.3, s); c.setFillGray(0)
 # period cells
 for name, marks, fts in [("1ST PER.", "2  2  3", [1, 0]), ("2ND PER.", "2", [1, 1])]:

@@ -230,7 +230,7 @@ bar after the last total of each period, as some official books keep it. Jersey 
 the website's copy has it too. Past games from paper don't get it (their running score has no
 scorers).
 
-T1 and T2 in each player's fouls sit at the left of their boxes (printed book and PDF), so the
+Each player's two technical boxes hold just a T at the left (printed book and PDF), so the
 period of a technical can be written beside it; the PDF writes it (e.g. "3P", "4Q").
 
 ## Printable scorebook
