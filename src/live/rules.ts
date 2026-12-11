@@ -132,12 +132,15 @@ export function runningClockEvents(g: LiveGame): { on: boolean; n: number }[] {
   for (const m of g.marks) {
     const p = G.markPoints(m);
     if (!p) continue;
+    if (m.period >= rule.fromPeriod && !on && Math.abs(us - them) >= rule.lead) { on = true; out.push({ on, n: ++n }); }
     if (m.side === 'us') us += p; else them += p;
     if (m.period < rule.fromPeriod) continue;
     const lead = Math.abs(us - them);
     const want: boolean = on ? (rule.stopsBelow === null || lead >= rule.stopsBelow) : lead >= rule.lead;
     if (want !== on) { on = want; out.push({ on, n: ++n }); }
   }
+  // A lead already big enough when the clock rule starts (MHSAA: at halftime) turns it on at the start of that period.
+  if (!on && g.period >= rule.fromPeriod && Math.abs(us - them) >= rule.lead) out.push({ on: true, n: ++n });
   return out;
 }
 export const runningClock = (g: LiveGame) => runningClockEvents(g).at(-1)?.on ?? false;
@@ -175,7 +178,7 @@ export function gameAlerts(g: LiveGame): GameAlert[] {
     if (G.inBonusAgainst(g, side)) {
       out.push({
         key: `bonus:${side}:${g.period}`, level: 'table', title: `${team}: ${BONUS_FOUL}th team foul`,
-        detail: `${teamName(g, otherSide(side))} shoots 2 on every foul for the rest of ${G.inOvertime(g) ? 'overtime' : `the ${G.periodName(g, g.period)} period`}.`,
+        detail: `${teamName(g, otherSide(side))} shoots 2 on every foul for the rest of ${G.inOvertime(g) ? 'overtime' : `the ${G.periodName(g, g.period)} ${G.rulesOfGame(g).periodWord}`}.`,
       });
     }
   }

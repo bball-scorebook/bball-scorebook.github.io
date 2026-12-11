@@ -43,8 +43,17 @@ then the overtime columns.
 
 Each game can carry a rules key (`LiveGame.rules`, `SheetRecord.rules`, `Game.rules`); a game
 without one is COMSAC (`comsac-26-27`), which is every game so far. COMSAC games save
-exactly as before (the key isn't written for them). A Michigan high school (MHSAA varsity)
-profile is planned; adding it also needs the database's sheet check to allow the `rules` key.
+exactly as before (the key isn't written for them).
+
+The second profile is Michigan high school varsity (`mhsaa-26-27`, tested in `tests/hs.test.ts`):
+four 8-minute quarters, 4-minute overtimes (one OT column shown, a "+" adds OT2 and up to OT4),
+five time-outs (three 60-second, two 30-second) plus one 60 per overtime, team fouls carrying
+into overtime, and the 40-point running clock from the second half on. There are no no-press
+or playing-time rules. In live scoring the team's level picks the rules (7th/8th → COMSAC,
+Varsity → MHSAA), and setup has a Rules choice that locks once the game has marks. The
+time-out boxes are split into 60-SEC / 30-SEC / OT groups, and dots under each team name in
+the score line show the time-outs left (orange = 60, black half = 30). The high-school PDF and
+past-game entry come next; until then live scoring says "High-school PDF: coming next".
 
 ## Period numbers
 

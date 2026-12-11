@@ -112,7 +112,7 @@ export function PossessionPanel({ g, apply, names }: { g: LiveGame; apply: (f: (
       )}
       {step.kind === 'start' && (
         <>
-          <p className="text-xl font-extrabold">Start of the {G.periodName(g, g.period)} period</p>
+          <p className="text-xl font-extrabold">Start of the {G.periodName(g, g.period)} {G.rulesOfGame(g).periodWord}</p>
           <div className="my-2 flex items-center gap-3">
             <span className="rounded-xl bg-zinc-900 px-3 py-1 font-mono text-3xl font-bold text-orange-400">{G.fullClock(g, g.period)}</span>
             <span className="text-sm text-zinc-600">Full period, set for you.</span>
@@ -167,7 +167,7 @@ export function TimeoutDialog({ g, team, onRecord, onCancel }: { g: LiveGame; te
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby="timeout-title" onClick={e => e.stopPropagation()}
         className="w-full max-w-sm rounded-2xl bg-white p-4 shadow-xl">
         <p id="timeout-title" className="text-2xl font-extrabold">Time-out: {team}</p>
-        <p className="text-sm text-zinc-600">{G.periodName(g, g.period)}{G.inOvertime(g) ? '' : ' period'} · time left when it was called (0–{maxMin} min)</p>
+        <p className="text-sm text-zinc-600">{G.periodName(g, g.period)}{G.inOvertime(g) ? '' : ` ${G.rulesOfGame(g).periodWord}`} · time left when it was called (0–{maxMin} min)</p>
         <div className="my-3 flex justify-center">
           <ClockPicker maxMin={maxMin} m={Math.min(clock.m, maxMin)} s={clock.s}
             setM={f => setClock(c => ({ ...c, m: f(c.m) }))} setS={f => setClock(c => ({ ...c, s: f(c.s) }))} />

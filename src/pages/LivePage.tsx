@@ -13,6 +13,7 @@ import { tierFor } from '../live/rules.ts';
 import type { RuleProfile } from '../rules/profiles.ts';
 import { DemoPanel, demoGame } from '../components/live/Demo.tsx';
 import { BackupBadge, BackupList, useBackup } from '../components/live/Backup.tsx';
+import { TimeoutDots } from '../components/live/TimeoutDots.tsx';
 import { scoresheetPdf, sheetFileName, warmUpPdf } from '../export/sheetPdf.ts';
 import { shortDate } from '../components/format.ts';
 import { hostState, linkCode } from '../tracker/link.ts';
@@ -28,10 +29,23 @@ function useOnline() {
   return online;
 }
 
+/**
+ * The period buttons: every column under rules with one overtime (COMSAC); under rules where overtimes are added
+ * with "+", the regulation periods and the overtimes shown so far ("OT" while there is only one).
+ */
+function periodButtons(g: LiveGame): { p: number; label: string }[] {
+  const r = G.rulesOfGame(g);
+  if (r.overtime.slots <= 1) return r.labels.map((label, p) => ({ p, label }));
+  const reg = G.regulationOf(g), n = G.overtimesShown(g);
+  return [...r.labels.slice(0, reg).map((label, p) => ({ p, label })),
+    ...Array.from({ length: n }, (_, k) => ({ p: reg + k, label: n === 1 ? 'OT' : r.labels[reg + k] }))];
+}
+
 function ExportButton({ g, compact }: { g: LiveGame; compact?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [names, setNames] = useState(true);
   const [error, setError] = useState('');
+  if (G.rulesOfGame(g).book !== 'middle-school') return <span className="text-xs text-zinc-500" title="The high-school scoresheet PDF comes in the next update">High-school PDF: coming next</span>;
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <button type="button" disabled={busy} onClick={async () => {
@@ -79,6 +93,8 @@ function GameList() {
           className="rounded-lg bg-accent px-5 py-3 text-lg font-semibold text-white">+ New game</button>
         <button type="button" onClick={() => { const g = { ...practiceGame(newId(), new Date()), linkCode: linkCode() }; saveGame(g); navigate(`/live/${g.id}`); }}
           className="rounded-lg border border-zinc-300 bg-white px-4 py-3 font-semibold text-zinc-800 hover:bg-zinc-100">Practice game (sample rosters)</button>
+        <button type="button" onClick={() => { const g: LiveGame = { ...practiceGame(newId(), new Date()), rules: 'mhsaa-26-27', linkCode: linkCode() }; saveGame(g); navigate(`/live/${g.id}`); }}
+          className="rounded-lg border border-zinc-300 bg-white px-4 py-3 font-semibold text-zinc-800 hover:bg-zinc-100">Practice game (high school varsity)</button>
         <button type="button" onClick={() => { const g = demoGame(newId(), new Date()); saveGame(g); navigate(`/live/${g.id}`); }}
           className="rounded-lg border-2 border-red-600 bg-white px-4 py-3 font-semibold text-red-700 hover:bg-red-50">⚠ Try the warnings</button>
         <button type="button" onClick={() => startPastGame(navigate)}
@@ -208,6 +224,19 @@ function Setup({ g, onDone, onChange }: { g: LiveGame; onDone: () => void; onCha
             ))}
           </div>
         </fieldset>
+        <fieldset className="text-sm sm:col-span-2"><legend className="mb-1 text-zinc-600">Rules</legend>
+          <div className="flex gap-2">
+            {([[undefined, 'COMSAC (middle school)'], ['mhsaa-26-27', 'MHSAA varsity']] as const).map(([key, label]) => {
+              const on = (g.rules ?? undefined) === key;
+              return (
+                <label key={label} className={`flex-1 rounded-md border px-3 py-1.5 text-center font-medium ${on ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300'} ${g.marks.length ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+                  title={g.marks.length ? 'The rules are fixed once scoring has started' : 'Set by our team\'s level; change it for a single game here (e.g. a scrimmage)'}>
+                  <input type="radio" name="rules" className="sr-only" checked={on} disabled={!!g.marks.length} onChange={() => onChange(G.setRules(g, key))} />{label}
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
       </div>
       <Teams g={g} onChange={onChange} onPick={pick} />
       <TeamLetters g={g} onChange={onChange} />
@@ -268,7 +297,12 @@ function Teams({ g, onChange, onPick }: { g: LiveGame; onChange: (g: LiveGame) =
     || (!!g.ourTeam && (!g.ourTeam.season || !g.ourTeam.program || !g.ourTeam.level));
   // Season: the two labels for the game's date, plus the team's own if it's from another year.
   const seasons = [...G.seasonChoices(g.date), ...(g.ourTeam?.season && !G.seasonChoices(g.date).includes(g.ourTeam.season) ? [g.ourTeam.season] : [])];
-  const setPart = (part: { season?: string; program?: G.Program; level?: G.Level }) => g.ourTeam && onChange({ ...g, ourTeam: { ...g.ourTeam, ...part } });
+  const setPart = (part: { season?: string; program?: G.Program; level?: G.Level }) => {
+    if (!g.ourTeam) return;
+    const next = { ...g, ourTeam: { ...g.ourTeam, ...part } };
+    // The level picks the rules (varsity = MHSAA), while no click has been recorded yet.
+    onChange(part.level !== undefined ? G.setRules(next, G.levelRules(part.level)) : next);
+  };
   const draftName = g.ourTeam?.season && g.usName.trim()
     ? G.ourTeamName({ school: g.usName, mascot: mascot.us, level: g.ourTeam.level, program: g.ourTeam.program, season: g.ourTeam.season }) : '';
   const toggle = (label: string, on: boolean, click: () => void) => (
@@ -311,7 +345,7 @@ function Teams({ g, onChange, onPick }: { g: LiveGame; onChange: (g: LiveGame) =
           <label className="text-sm"><span className={lab}>Mascot</span>
             <input value={mascot.us} maxLength={30} placeholder="e.g. Knights" onChange={e => setWord('mascot', 'us', e.target.value)} className={field} /></label>
           {g.ourTeam && <>
-            <div className="text-sm"><span className={lab}>Grade</span>
+            <div className="text-sm"><span className={lab}>Level</span>
               <div className="flex gap-2">{G.LEVELS.map(l => toggle(l.label, g.ourTeam!.level === l.value, () => setPart({ level: l.value })))}</div></div>
             <div className="text-sm"><span className={lab}>Team</span>
               <div className="flex gap-2">{(['Boys', 'Girls'] as const).map(p => toggle(p, g.ourTeam!.program === p, () => setPart({ program: p })))}</div></div>
@@ -445,13 +479,15 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
     addFoul: (s, j) => apply(x => G.addFoul(x, s, j)),
     addTech: (s, j) => apply(x => G.addTech(x, s, j)),
     togglePlayed: (s, j) => apply(x => G.togglePlayed(x, s, j)),
-    addTimeout: (s, c) => apply(x => G.addTimeout(x, s, c)),
+    addTimeout: (s, c, len) => apply(x => G.addTimeout(x, s, c, len)),
     addCoachTech: s => apply(x => G.addCoachTech(x, s)),
     toggleInjured: (s, j) => apply(x => G.toggleInjured(x, s, j)),
     removeMark: id => apply(x => G.removeMark(x, id)),
   };
   const us = g.usName || 'Our team', them = g.themName || 'Opponent';
   const periods = G.periodCount(g);
+  // Time-outs left under each team's name, under split (high-school) rules only (Ben, 2026-12-11).
+  const split = !!G.rulesOfGame(g).timeouts.lengths;
   const pp = { us: G.periodPoints(g, 'us'), them: G.periodPoints(g, 'them') };
   const names = { us, them };
   const short = G.teamLetters(g);
@@ -470,14 +506,28 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
           {/* Fixed-width arrow slots on both sides, so the score never moves when the arrow flips. */}
           <div className="num grid grid-cols-[5.5rem_auto_5.5rem] items-center gap-2 text-2xl font-bold tracking-tight" aria-live="polite">
             <span className="flex justify-end">{arrow === 'us' && arrowPill('left')}</span>
-            <span>{us} <span className="text-accent">{G.score(g, 'us')}</span> – <span>{G.score(g, 'them')}</span> {them}</span>
+            {split ? (
+              // Each team's time-outs left right under its name, lined up with the name's inner edge.
+              <span className="grid grid-cols-[auto_auto_auto_auto_auto] items-baseline gap-x-2">
+                <span className="text-right">{us}</span><span className="text-accent">{G.score(g, 'us')}</span><span>–</span>
+                <span>{G.score(g, 'them')}</span><span>{them}</span>
+                <span className="flex justify-end text-xs font-normal leading-none"><TimeoutDots g={g} side="us" /></span>
+                <span /><span /><span />
+                <span className="flex justify-start text-xs font-normal leading-none"><TimeoutDots g={g} side="them" /></span>
+              </span>
+            ) : <span>{us} <span className="text-accent">{G.score(g, 'us')}</span> – <span>{G.score(g, 'them')}</span> {them}</span>}
             <span className="flex justify-start">{arrow === 'them' && arrowPill('right')}</span>
           </div>
+
           <div role="radiogroup" aria-label="Current period" className="flex overflow-hidden rounded-lg border border-zinc-300">
-            {G.rulesOfGame(g).labels.map((label, p) => (
+            {periodButtons(g).map(({ p, label }) => (
               <button key={label} type="button" role="radio" aria-checked={g.period === p} onClick={() => apply(x => G.setPeriod(x, p))}
                 className={`px-3 py-1.5 text-sm font-semibold ${g.period === p ? 'bg-zinc-900 text-white' : 'bg-white text-zinc-700 hover:bg-zinc-100'}`}>{label}</button>
             ))}
+            {G.rulesOfGame(g).overtime.slots > 1 && G.overtimesShown(g) < G.rulesOfGame(g).overtime.slots && (
+              <button type="button" title="Add another overtime" onClick={() => apply(x => G.addOvertime(x))}
+                className="border-l border-zinc-300 bg-white px-3 py-1.5 text-sm font-bold text-accent hover:bg-zinc-100">+</button>
+            )}
           </div>
           <button type="button" onClick={undo} disabled={!canUndo} className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-semibold disabled:opacity-40">↶ Undo</button>
           <button type="button" onClick={onSetup} className="text-sm font-semibold text-zinc-600 underline">Edit setup</button>
@@ -507,7 +557,7 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
       <div className="mt-3 flex flex-wrap items-start gap-4">
         <table className="num rounded-xl border border-zinc-200 bg-white text-sm">
           <thead className="text-xs text-zinc-500">
-            <tr><th className="px-2 py-1 text-left font-medium">Period scores</th>
+            <tr><th className="px-2 py-1 text-left font-medium">{G.rulesOfGame(g).periodWord === 'quarter' ? 'Quarter scores' : 'Period scores'}</th>
               {Array.from({ length: periods }, (_, p) => <th key={p} className={`px-2 py-1 font-medium ${p === g.period ? 'text-accent' : ''}`}>{G.periodName(g, p)}</th>)}
               <th className="px-2 py-1 font-semibold">Final</th></tr>
           </thead>

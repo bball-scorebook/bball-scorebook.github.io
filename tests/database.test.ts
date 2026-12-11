@@ -263,3 +263,19 @@ test('live backups: editors only (never public), numbers only', async () => {
   const del = await as(db, 'authenticated', EDITOR, "delete from scorebook.live_backups where id = 'g-1'");
   assert.equal(del.affectedRows, 1);
 });
+
+test('varsity games: the rules key and 60/30 time-out lengths are allowed, nothing else', async () => {
+  const db = await supabaseLike();
+  await db.exec(await setupSql());
+  const ok = (s: unknown) => db.query('select scorebook.sheet_has_no_names($1) as ok', [JSON.stringify(s)]).then(r => (r.rows[0] as { ok: boolean }).ok);
+  const sheet = { version: 1, usName: 'Berkley', themName: 'Royal Oak', rosters: { us: [{ jersey: '1' }], them: [] }, rules: 'mhsaa-26-27',
+    marks: [{ id: 1, side: 'us', period: 4, kind: 'timeout', clock: '3:00', len: 60 }, { id: 2, side: 'us', period: 1, kind: 'timeout', len: 30 }] };
+  assert.equal(await ok(sheet), true);
+  assert.equal(await ok({ ...sheet, rules: 'nba' }), false, 'unknown rules refused');
+  assert.equal(await ok({ ...sheet, marks: [{ id: 1, side: 'us', period: 0, kind: 'timeout', len: 45 }] }), false, 'only 60 or 30');
+  const st = (s: unknown) => db.query('select scorebook.backup_state_ok($1) as ok', [JSON.stringify(s)]).then(r => (r.rows[0] as { ok: boolean }).ok);
+  const state = { v: 1, date: '2026-12-18', site: 'home', createdAt: 'x', period: 5, overtimes: 2, ourTeam: { id: 't', name: 'Berkley Bears Varsity Boys BBall 26-27', level: 'V' } };
+  assert.equal(await st(state), true);
+  assert.equal(await st({ ...state, overtimes: 'two' }), false);
+  assert.equal(await st({ ...state, ourTeam: { id: 't', name: 'x', level: 'NBA' } }), false);
+});

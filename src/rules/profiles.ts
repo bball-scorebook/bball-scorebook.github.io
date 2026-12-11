@@ -13,13 +13,12 @@
  * which is how every game saved before rule profiles reads. Rule changes get a new,
  * dated key, so games kept under the old rules keep reading the same way.
  *
- * Only COMSAC exists so far. The MHSAA varsity profile (four 8:00 quarters, more
- * than one overtime, 60/30-second time-outs, team fouls carrying from the 4th
- * quarter into overtime, a running clock at 40+ after halftime, no playing-time
- * rules) is planned for phase 2: see `claude/basketball-mhsaa-hs-version-plan.md`.
+ * Profiles: COMSAC (middle school) and MHSAA varsity (Berkley Bears first; plan in
+ * `claude/basketball-mhsaa-hs-version-plan.md`). A team's level picks the profile
+ * (`levelRules` in src/live/game.ts).
  */
 
-export type RulesKey = 'comsac-26-27';
+export type RulesKey = 'comsac-26-27' | 'mhsaa-26-27';
 
 /** COMSAC playing-time tier for the players on the game-day roster (see `PlayingTime`). */
 export interface Tier {
@@ -97,7 +96,7 @@ export interface RuleProfile {
   noPress: { lead: number; source: string } | null;
   playingTime: PlayingTime | null;
   /** Which printed book and filled-in sheet layout the game uses. */
-  book: 'middle-school';
+  book: 'middle-school' | 'high-school';
 }
 
 /** COMSAC basketball, 2026-27 (project file "COMSAC Basketball rules 26-27.pdf"). */
@@ -128,7 +127,28 @@ export const COMSAC: RuleProfile = {
   book: 'middle-school',
 };
 
-const PROFILES: Record<RulesKey, RuleProfile> = { 'comsac-26-27': COMSAC };
+/**
+ * MHSAA varsity basketball, 2026-27: four 8:00 quarters, 4:00 overtimes added with "+" as needed (up to 4 kept
+ * apart; paper and PDF use one OT column), three 60-second + two 30-second time-outs and one 60-second per overtime, team fouls
+ * carrying from the 4th quarter into overtime, running clock from a 40-point lead after halftime (stays on; verify
+ * the 2026-27 handbook), no playing-time rules, no no-press rule.
+ */
+export const MHSAA: RuleProfile = {
+  key: 'mhsaa-26-27',
+  name: 'MHSAA varsity 2026-27',
+  periodWord: 'quarter',
+  periodMinutes: [8, 8, 8, 8],
+  halftimeAfter: 1,
+  overtime: { minutes: 4, slots: 4, foulsCarryOver: true },
+  labels: ['1st', '2nd', '3rd', '4th', 'OT1', 'OT2', 'OT3', 'OT4'],
+  timeouts: { regulation: 5, perOvertime: 1, lengths: { long: 3, short: 2, longSeconds: 60, shortSeconds: 30 } },
+  runningClock: { lead: 40, fromPeriod: 2, stopsBelow: null, source: 'MHSAA' },
+  noPress: null,
+  playingTime: null,
+  book: 'high-school',
+};
+
+const PROFILES: Record<RulesKey, RuleProfile> = { 'comsac-26-27': COMSAC, 'mhsaa-26-27': MHSAA };
 
 /** The rules every game without a key is read under. */
 export const DEFAULT_RULES: RulesKey = COMSAC.key;
