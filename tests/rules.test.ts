@@ -138,3 +138,20 @@ test('no scoreboard-arrow card: the jump-ball flow is reminder enough', () => {
   g = G.recordJumpInbound(G.callJumpBall(g), '3:10');
   assert.equal(gameAlerts(g).length, 0);
 });
+
+test('bonus light: at the 4th team foul, prompt to light the bonus for the other team once the penalty is done', () => {
+  let g = G.setPeriod(game(10), 1);
+  for (let i = 0; i < 3; i++) g = G.addFoul(g, 'them', String(i + 1));
+  assert.equal(gameAlerts(g).filter(a => a.key.startsWith('bonuslight')).length, 0, 'nothing at 3');
+  g = G.addFoul(g, 'them', '4');
+  const card = gameAlerts(g).find(a => a.key.startsWith('bonuslight'))!;
+  assert.equal(card.level, 'table');
+  assert.equal(card.title, 'Bonus light for Norup');
+  assert.match(card.detail, /4 team fouls\. Once this foul's penalty is done/);
+  assert.match(card.key, /^[a-z]+(:[a-z0-9]+){0,4}$/, 'fits the backup check on acknowledged keys');
+  g = G.addFoul(g, 'them', '5');
+  assert.deepEqual(gameAlerts(g).filter(a => a.key.startsWith('bonus')).map(a => a.key), ['bonus:them:1'], 'at the 5th only the bonus card');
+  // A new period starts over.
+  g = G.setPeriod(g, 2);
+  assert.equal(gameAlerts(g).filter(a => a.key.startsWith('bonus')).length, 0);
+});

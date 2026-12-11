@@ -176,3 +176,15 @@ test('high-school past game: rules picked before entry, team-foul boxes follow, 
   assert.equal(G.setPastTeamFouls(short, 7, 2).past!.teamFouls.length, 8);
   assert.equal(G.teamFouls(G.setPastTeamFouls(short, 7, 2), 'us', 7), 2);
 });
+
+test('bonus light under MHSAA: a 4th foul in the 4th quarter is not prompted again in overtime', async () => {
+  const { gameAlerts } = await import('../src/live/rules.ts');
+  let g = G.setPeriod(varsity(), 3);
+  for (let i = 0; i < 4; i++) g = G.addFoul(g, 'them', i % 2 ? '10' : '11');
+  const key = gameAlerts(g).find(a => a.key.startsWith('bonuslight'))!.key;
+  g = G.ackAlert(g, key);
+  g = G.setPeriod(g, 4);
+  assert.equal(gameAlerts(g).filter(a => a.key.startsWith('bonuslight')).length, 0, 'same foul, already handled');
+  g = G.addFoul(g, 'them', '10');
+  assert.ok(gameAlerts(g).some(a => a.key.startsWith('bonus:them:')), 'the 5th, in overtime, is the bonus');
+});

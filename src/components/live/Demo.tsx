@@ -46,6 +46,17 @@ const TRIGGERS: { label: string; hint: string; run: (g: LiveGame) => LiveGame }[
     run: g => { const j = fresh(g, 'them'); return G.addTech(G.addTech(g, 'them', j), 'them', j); },
   },
   {
+    label: '4th team foul', hint: 'Owls are one short: light the bonus for the Hawks.',
+    run: g => {
+      const ids = allowed(g, 'them').slice(0, 5);
+      for (let i = 0; G.teamFouls(g, 'them', g.period) < 4 && i < 50; i++) {
+        const j = ids[i % ids.length];
+        if (foulCount(g, 'them', j) < 3) g = G.addFoul(g, 'them', j);
+      }
+      return g;
+    },
+  },
+  {
     label: '5th team foul', hint: 'Hawks reach the bonus this period.',
     run: g => {
       const ids = allowed(g, 'us').slice(0, 5);
