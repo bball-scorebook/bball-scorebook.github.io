@@ -489,14 +489,17 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
           {/* Fixed-width arrow slots on both sides, so the score never moves when the arrow flips. */}
           <div className="num grid grid-cols-[5.5rem_auto_5.5rem] items-center gap-2 text-2xl font-bold tracking-tight" aria-live="polite">
             <span className="flex justify-end">{arrow === 'us' && arrowPill('left')}</span>
-            <span>{us} <span className="text-accent">{G.score(g, 'us')}</span> – <span>{G.score(g, 'them')}</span> {them}</span>
-            <span className="flex justify-start">{arrow === 'them' && arrowPill('right')}</span>
-            {split && refPlace === 'split' && (
-              <span className="col-start-2 grid grid-cols-2 gap-6 text-xs">
-                <span className="flex justify-end"><TimeoutDots g={g} side="us" /></span>
-                <span className="flex justify-start"><TimeoutDots g={g} side="them" /></span>
+            {split && refPlace === 'split' ? (
+              // Prototype: each team's time-outs left right under its name, lined up with the name's inner edge.
+              <span className="grid grid-cols-[auto_auto_auto_auto_auto] items-baseline gap-x-2">
+                <span className="text-right">{us}</span><span className="text-accent">{G.score(g, 'us')}</span><span>–</span>
+                <span>{G.score(g, 'them')}</span><span>{them}</span>
+                <span className="flex justify-end text-xs font-normal leading-none"><TimeoutDots g={g} side="us" /></span>
+                <span /><span /><span />
+                <span className="flex justify-start text-xs font-normal leading-none"><TimeoutDots g={g} side="them" /></span>
               </span>
-            )}
+            ) : <span>{us} <span className="text-accent">{G.score(g, 'us')}</span> – <span>{G.score(g, 'them')}</span> {them}</span>}
+            <span className="flex justify-start">{arrow === 'them' && arrowPill('right')}</span>
           </div>
           {split && <span className="flex items-center gap-2">{refPlace === 'strip' && <TimeoutStrip g={g} />}<PlaceSwitch /></span>}
           <div role="radiogroup" aria-label="Current period" className="flex overflow-hidden rounded-lg border border-zinc-300">
