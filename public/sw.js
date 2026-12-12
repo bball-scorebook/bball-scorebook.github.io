@@ -4,7 +4,7 @@
 // can keep a live game in a gym with no Wi-Fi. Only this site's own files are
 // cached. Database and photo-scan requests always go to the network and are
 // never stored here.
-const CACHE = 'scorebook-v1';
+const CACHE = 'scorebook-v2';
 
 async function cacheApp() {
   const cache = await caches.open(CACHE);
@@ -13,7 +13,9 @@ async function cacheApp() {
   const html = await res.clone().text();
   await cache.put('/index.html', res);
   const assets = [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(m => m[1]))];
-  await cache.addAll(['/favicon.svg', '/favicon-vb.svg', ...assets]);
+  const home = ['/manifest.webmanifest', '/track.webmanifest', '/vb-track.webmanifest',
+    ...['scorebook', 'bb-tracker', 'vb-tracker'].flatMap(n => [180, 192, 512].map(s => `/icons/${n}-${s}.png`))];
+  await cache.addAll(['/favicon.svg', '/favicon-vb.svg', ...home, ...assets]);
 }
 
 self.addEventListener('install', event => {
