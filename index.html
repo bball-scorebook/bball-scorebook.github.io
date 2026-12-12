@@ -7,6 +7,11 @@
     <meta name="robots" content="noindex" />
     <meta name="description" content="Season totals for school basketball teams, from the scorebook." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Home-screen app (iPadOS before 26 opens it as an app only with a manifest). The tracker pages swap these
+         for their own (src/homeScreen.ts), so an icon added there opens straight to that tracker. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/scorebook-180.png" />
+    <meta name="apple-mobile-web-app-title" content="Scorebook" />
     <title>Scorebook</title>
   </head>
   <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
