@@ -25,7 +25,7 @@ items = [
     (2, "Roster", "List players in jersey-number order and write each number under NO. Use POS for position (G, F, C) or to star the five starters. Confirm the numbers with the coach."),
     ("H", "During the game"),
     (3, "Running score", "Every time the team scores, slash numbers up to the new total: two numbers for a basket, three for a three-pointer, one for a free throw (the grid runs 1 to 90). The last slashed number is always the team's score. Check it against the scoreboard at every stoppage."),
-    (4, "Period columns", "Find the shooter's row and the current period. Write <b>2</b> for a basket and <b>3</b> for a three-pointer above the dashed line. Below the line, draw an O for each free throw attempted and put an X inside it if it is made."),
+    (4, "Period columns", "Find the shooter's row and the current period. Write <b>2</b> for a basket and <b>3</b> for a three-pointer above the dashed line. Below the line, draw an O for each free throw attempted and put an X inside it if it is made. When two or three free throws are awarded together, link their circles with a small arc over the top (the NFHS symbol). A circle on its own is a single free throw, such as an and-one."),
     (5, "Periods played", "Slash the period number (1 to 5) the first time a player enters the game in that period. This shows at a glance who has and hasn't played."),
     (6, "Personal fouls", "Slash P1, P2, P3... in order as fouls are called on the player. Tell the officials at once when a player reaches the fifth foul. Slash a T for a technical foul on that player and write the period beside it (3P)."),
     (7, "Team fouls", "Every foul on any player also slashes the next team-foul box under the current period: 1 to 5 on the top row, then 6 to 10 below. The bold <b>5</b> is the reminder: on the fifth team foul of a period, and every foul after it, the fouled team shoots two free throws (offensive fouls excepted). Tell the officials. Start over at 1 in the next period."),
@@ -137,24 +137,33 @@ for k, s in enumerate(["P4", "P5"]):
 for k, s in enumerate(["T", "T"]):  # at the left, with room for the period
     c.setFont("Helvetica", 6.5); c.setFillGray(0.3); c.drawString(x + (k + 2) * w / 4 + 1.2, ry + .5 * half - 2.3, s); c.setFillGray(0)
 # period cells
-for name, marks, fts in [("1ST PER.", "2  2  3", [1, 0]), ("2ND PER.", "2", [1, 1])]:
+for name, marks, trips in [("1ST PER.", "2  2  3", [[0, 1]]), ("2ND PER.", "2", [[1]])]:
     x, w = pos[name]
     c.setLineWidth(0.35); c.setDash([2, 2], 0)
     c.line(x + 3, ry + half, x + w - 3, ry + half); c.setDash()
     c.setFont("Helvetica-Oblique", 10)
     c.drawString(x + 8, ry + half + 3.5, marks)
-    for k, made in enumerate(fts):
-        c.setLineWidth(0.9)
-        cxx, cyy = x + 13 + k * 13, ry + half / 2
-        c.circle(cxx, cyy, 4, stroke=1, fill=0)
-        if made:
-            c.line(cxx - 2.6, cyy - 2.6, cxx + 2.6, cyy + 2.6)
-            c.line(cxx - 2.6, cyy + 2.6, cxx + 2.6, cyy - 2.6)
+    k = 0
+    for t in trips:  # a trip = free throws awarded together, drawn as linked circles
+        for i, made in enumerate(t):
+            c.setLineWidth(0.9)
+            cxx, cyy = x + 13 + k * 11, ry + half / 2
+            if i:  # the small arc over the top that links it to the circle before
+                c.setLineWidth(0.7)
+                pth = c.beginPath(); pth.moveTo(cxx - 11 + 2.4, cyy + 3.2)
+                pth.curveTo(cxx - 11 + 4, cyy + 5.4, cxx - 4, cyy + 5.4, cxx - 2.4, cyy + 3.2)
+                c.drawPath(pth, stroke=1, fill=0); c.setLineWidth(0.9)
+            c.circle(cxx, cyy, 4, stroke=1, fill=0)
+            if made:
+                c.line(cxx - 2.6, cyy - 2.6, cxx + 2.6, cyy + 2.6)
+                c.line(cxx - 2.6, cyy + 2.6, cxx + 2.6, cyy - 2.6)
+            k += 1
+        k += 0.6
 
 note = ParagraphStyle("n", fontName="Helvetica", fontSize=8.3, leading=10.2)
 p = Paragraph("This player entered in periods 1 and 2 and has two fouls. 1st period: two baskets and a "
-              "three-pointer, plus 1 of 2 free throws = 8 points. 2nd period: one basket and 2 of 2 "
-              "free throws = 4 points. Total so far: 12.", note)
+              "three-pointer, plus 1 of 2 free throws (linked: one trip, missed then made) = 8 points. "
+              "2nd period: a basket and its and-one free throw, made = 3 points. Total so far: 11.", note)
 w, h = p.wrap(colw - 16, 100)
 p.drawOn(c, ex + 8, ey + 36 - h)
 
