@@ -21,6 +21,35 @@ export interface PanelActions {
   toggleInjured: (side: Side, jersey: string) => void;
   addCoachTech: (side: Side) => void;
   removeMark: (id: number) => void;
+  /** The trip a click in this player's free-throw area would add to right now (drawn as a dashed circle), if any. */
+  extendable?: (side: Side, jersey: string) => number | null;
+}
+
+/** A free-throw trip: its circles linked by a small arc over the top, like the NFHS symbol. */
+function Trip({ ms, ghost, onCycle }: { ms: Extract<Mark, { kind: 'ft' }>[]; ghost: boolean; onCycle: (id: number) => void }) {
+  const link = (dashed = false) => (
+    <span aria-hidden className={`-mx-0.5 mt-0.5 h-2.5 w-3 self-start rounded-t-full border-x-0 border-b-0 border-t-2 ${dashed ? 'border-dashed border-zinc-400' : 'border-zinc-800'}`} />
+  );
+  const n = ms.length;
+  return (
+    <span className="inline-flex items-center" title={n > 1 ? `${n} free throws awarded` : '1 free throw'}>
+      {ms.map((m, i) => (
+        <span key={m.id} className="inline-flex items-center">
+          {i > 0 && link()}
+          <button type="button" title={m.made ? 'Made. Click to remove.' : 'Missed. Click if made.'}
+            onClick={e => { e.stopPropagation(); onCycle(m.id); }}
+            aria-label={`Free throw ${i + 1} of ${n}: ${m.made ? 'made' : 'missed'}`}
+            className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-zinc-800 text-sm font-bold leading-none">{m.made ? '✕' : ''}</button>
+        </span>
+      ))}
+      {ghost && (
+        <span className="inline-flex items-center" title="Click here now for one more shot">
+          {link(true)}
+          <span className="flex h-6 w-6 animate-pulse items-center justify-center rounded-full border-2 border-dashed border-zinc-400 text-xs font-bold text-zinc-400">+</span>
+        </span>
+      )}
+    </span>
+  );
 }
 
 function Boxes({ marks, max, onAdd, onRemove, label, shadeLast, P }: {
@@ -245,13 +274,13 @@ export function TeamPanel({ g, side, act }: { g: LiveGame; side: Side; act: Pane
                       <div role="button" tabIndex={0} aria-label={`#${r.jersey}: add a free throw`}
                         onClick={() => act.addFreeThrow(side, r.jersey)}
                         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act.addFreeThrow(side, r.jersey); } }}
-                        className="flex min-h-7 cursor-pointer flex-wrap items-center gap-1 px-1 py-0.5 hover:bg-orange-50">
-                        {fts.map(m => (
-                          <button key={m.id} type="button" title={m.made ? 'Made. Click to remove.' : 'Missed. Click if made.'}
-                            onClick={e => { e.stopPropagation(); act.cycleFreeThrow(m.id); }}
-                            aria-label={m.made ? 'Free throw made' : 'Free throw missed'}
-                            className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-zinc-800 text-sm font-bold leading-none">{m.made ? '✕' : ''}</button>
-                        ))}
+                        className="flex min-h-7 cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 px-1 py-0.5 hover:bg-orange-50">
+                        {(() => {
+                          const ext = act.extendable?.(side, r.jersey) ?? null;
+                          return G.ftTrips(fts).map(t => (
+                            <Trip key={t[0].trip ?? t[0].id} ms={t} ghost={ext != null && (t[0].trip ?? t[0].id) === ext} onCycle={act.cycleFreeThrow} />
+                          ));
+                        })()}
                         {fts.length === 0 && <span className="text-[10px] text-zinc-400">click: free throw</span>}
                       </div>
                     </div>

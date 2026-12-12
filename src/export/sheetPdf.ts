@@ -94,6 +94,13 @@ function painter(doc: JsPDF) {
       if (made) { doc.line(x - r * 0.7, PH - y - r * 0.7, x + r * 0.7, PH - y + r * 0.7); doc.line(x - r * 0.7, PH - y + r * 0.7, x + r * 0.7, PH - y - r * 0.7); }
       p.unpen();
     },
+    /** The small arc over the top that links two free-throw circles (`y` is the arc's ends, `r` the circle radius). */
+    link(x1: number, x2: number, y: number, r: number) {
+      p.pen(0.7);
+      const w = x2 - x1, up = r * 0.55;
+      doc.lines([[w * 0.25, -up, w * 0.75, -up, w, 0]], x1, PH - y, [1, 1], 'S');
+      p.unpen();
+    },
     /** Write in pen at the largest size (down to `min`) that fits `maxW`, then cut it short if it still doesn't. */
     writeFit(x: number, y: number, s: string, maxW: number, size: number, min = 6, bold = true) {
       let z = size;
@@ -391,8 +398,19 @@ function fillTeam(p: P, L: Layout, g: LiveGame, side: Side, opts: SheetOptions) 
         p.write(px + 3, ry + half + 2.5, p.fit(fgs.join(' '), pw - 5, size), size);
       }
       const fts = here.filter((m): m is Extract<Mark, { kind: 'ft' }> => m.kind === 'ft');
-      const rr = Math.min(3, (pw - 6) / (fts.length * 2.6 || 1));
-      fts.forEach((f, k) => p.circle(px + 4 + rr + k * (rr * 2.4), ry + half / 2, rr, f.made));
+      // Free throws awarded together (a trip) are linked circles, like the NFHS symbol; trips are spaced apart.
+      const trips = G.ftTrips(fts);
+      const LINK = 0.5, GAP = 1.1; // in circle radii: between linked circles, between trips
+      const units = fts.length * 2 + (fts.length - trips.length) * LINK + Math.max(0, trips.length - 1) * GAP;
+      const rr = Math.min(3, (pw - 6) / (units || 1));
+      let x = px + 4 + rr;
+      trips.forEach((t, ti) => {
+        if (ti) x += rr * (2 + GAP);
+        t.forEach((f, k) => {
+          if (k) { p.link(x + rr * 0.6, x + rr * (2 + LINK) - rr * 0.6, ry + half / 2 + rr * 0.8, rr); x += rr * (2 + LINK); }
+          p.circle(x, ry + half / 2, rr, f.made);
+        });
+      });
     }
     // Scoring summary. A totals sheet that didn't keep shooting has just TP.
     const sum: [string, number][] = kept.shooting ? [['2s', line.fg2], ['3s', line.fg3], ['FTA', line.fta], ['FTM', line.ftm], ['TP', line.points]] : [['TP', line.points]];
