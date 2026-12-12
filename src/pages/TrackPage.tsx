@@ -260,7 +260,7 @@ function TrackView({ id }: { id: string }) {
     if (a.startsWith('hb:')) return dispatch({ t: 'held', side: ui!.side ?? null, by: ui!.by ?? null, to: a.slice(3) as Team });
     if (/^opp[123]$/.test(a)) return dispatch({ t: 'opp', pts: +a.slice(3) });
     switch (a) {
-      case 'cancel': return setUi(null);
+      case 'cancel': return setUi(st ? autoUI(st) : null);
       case 'skip': return setUi({ m: 'held2', side: ui!.side, by: null });
       case 'viol': return setUi({ m: 'viol' });
       case 'inbound': return setUi({ m: 'inSpot' });
@@ -304,7 +304,7 @@ function TrackView({ id }: { id: string }) {
       case 'inWho': txt = <>Who’s inbounding from {spotName(ui.spot!)}? <small>Tap another spot to change it.</small></>; btns = ui.auto ? [] : [cancel]; break;
       case 'sub1': txt = 'Sub: tap the bench player coming in.'; btns = [cancel]; break;
       case 'sub2': txt = `#${ui.in} coming in — tap the active player going out.`; btns = [cancel]; break;
-      case 'weFoul': txt = 'Who fouled? Tap our player.'; btns = [cancel]; break;
+      case 'weFoul': txt = st.andOneOpen ? 'Who fouled on their basket? Tap our player (they shoot 1).' : 'Who fouled? Tap our player.'; btns = [cancel]; break;
       case 'gain': txt = <>What did #{ui.j} do? <small>(Tap another player to change.)</small></>; btns = [...(Object.keys(DEF) as DefKind[]).map(k => [`gain:${k}`, DEF[k][0], ['reb', 'steal', 'loose'].includes(k) ? 'go' : ''] as Btn), cancel]; break;
       case 'fouled': {
         const n = theirFoulsNow + 1, bonus = n >= 5;
@@ -331,7 +331,8 @@ function TrackView({ id }: { id: string }) {
         btns = last ? [['ftRim', 'Missed the rim'], ['ftFoot', 'Foot fault']] : [['ftMiss', `Missed ${ord(pf!.n)}`, 'go'], ['ftFoot', 'Foot fault']];
         break;
       }
-      case 'theirs': txt = <><b className="otxt">On defense</b> — our defense box is on the right; their scoring and turnovers are on the left.</>; break;
+      case 'theirs': txt = st.theirFT ? <><b className="otxt">Their and-one free throw</b> — made: tap <b>+1</b> on the left (then it's our inbound). Missed: tap our rebounder under Our defense, or nothing if they got it.</>
+        : <><b className="otxt">On defense</b> — our defense box is on the right; their scoring and turnovers are on the left.</>; break;
       case 'needIn': txt = 'Our ball out of bounds — tap Inbound, then the spot.'; btns = [['inbound', 'Inbound', 'go']]; break;
     }
   }
@@ -465,7 +466,8 @@ function TrackView({ id }: { id: string }) {
           <div className="ours">
             <button type="button" className={`btn${st.phase === 'pregame' && (st.period === 1 || st.period > REG) && !ui ? ' pri' : ''}`} disabled={!canJump} onClick={startHeld} title="Opening tip, or a held ball any time">Jump ball</button>
             <B a="inbound" l="Inbound" d={on(!ui && ['pregame', 'ours', 'theirs', 'needIn', 'loose'].includes(st.phase))} />
-            <button type="button" className="btn" disabled={!!ui} onClick={() => setUi({ m: 'weFoul' })}>Our foul</button>
+            <button type="button" className={`btn${st.andOneOpen && ui?.auto ? ' pulse' : ''}`} disabled={!!ui && !ui.auto} onClick={() => setUi({ m: 'weFoul' })}
+              title={st.andOneOpen ? 'Fouled on their basket? Tap here for the and-one' : undefined}>Our foul{st.andOneOpen && ui?.auto ? ' · and-one' : ''}</button>
           </div>
           <div className="tf">Our team fouls {pshort(st.period, R)}: <b>{ourFoulsNow}</b>{ourFoulsNow >= 5 && <span className="bonus"> · they shoot 2</span>}</div>
         </div>

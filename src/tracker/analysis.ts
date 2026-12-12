@@ -108,6 +108,12 @@ export function analyzeGame(rec: TrackRecord, bookThem: BookScore[] = [], rules:
     }
     if (e.t === 'miss' && e.reb && /^\d/.test(e.reb)) { sawOreb = true; if (cur) cur.orebs++; }
     if (e.t === 'end') { end('period', e.at); liveGainAt = null; }
+    // Their and-one (our foul right after their basket): the free throw is part of the possession they just scored on.
+    // Drop the empty possession of ours that their basket opened, and reopen theirs.
+    if (e.t === 'weFoul' && s.theirFT > 0 && cur?.team === 'us' && cur.pts === 0 && poss.at(-2)?.team === 'them') {
+      poss.pop(); lineup(cur.five).possFor--;
+      cur = poss.at(-1)!; delete cur.end; delete cur.endAt;
+    }
     // Possession changes: when the team with the ball changes (a loose ball after a block belongs to nobody yet).
     const now = ballTeam(s.phase);
     if (now && (!cur || cur.team !== now)) {

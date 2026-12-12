@@ -66,6 +66,8 @@ export interface TrackState {
   active: string[]; bench: string[]; shots: Shot[]; fts: Shot[]; opp: { id: number; per: number; pts: number; adj?: boolean }[];
   log: LogLine[]; tf: Record<Team, Record<number, number>>; m: Record<string, PlayerCounts>; keeps: Set<string>;
   toKinds: Record<string, number>; oppTO: Record<string, number>; defl: number; time: TimeTotals; curHold: number;
+  /** Their and-one (Ben, 2026-12-12): our foul right after their basket gives them 1 free throw; shots left. */
+  theirFT: number; /** Their basket was the last thing tapped (subs aside): an Our foul now is an and-one. */ andOneOpen: boolean;
 }
 /** `rules`: the game's rule profile (COMSAC when left out). */
 export interface Replay { events: TEvent[]; roster: string[]; us: string; them: string; rules?: RuleProfile }
@@ -82,7 +84,7 @@ export function replay(g: Replay, stops: number[] = [], observe?: (s: Step) => v
   const st: TrackState = {
     period: 1, phase: 'pregame', handler: null, lastHandler: null, inbounding: null, pending: null, jumper: null, blocker: null, needSpot: null,
     lastPass: null, arrow: null, active: g.roster.slice(0, 5), bench: g.roster.slice(5).sort(jsort), shots: [], fts: [], opp: [], log: [],
-    tf: { us: {}, them: {} }, m: {}, keeps: new Set(), toKinds: {}, oppTO: {}, defl: 0, time: { us: 0, them: 0, hold: {}, touch: {}, longest: {} }, curHold: 0,
+    tf: { us: {}, them: {} }, m: {}, keeps: new Set(), toKinds: {}, oppTO: {}, defl: 0, time: { us: 0, them: 0, hold: {}, touch: {}, longest: {} }, curHold: 0, theirFT: 0, andOneOpen: false,
   };
   const US = g.us || 'Us', THEM = g.them || 'Opponent';
   const P = (j: string) => (st.m[j] ??= blank());
@@ -106,11 +108,12 @@ export function replay(g: Replay, stops: number[] = [], observe?: (s: Step) => v
       const dt = Math.min((stop ?? e.at) - lastAt, 60000);
       if (h0 != null) { T.us += dt; T.hold[h0] = (T.hold[h0] ?? 0) + dt; st.curHold += dt; }
       else if (st.phase === 'loose' || st.phase === 'shot') T.us += dt;
-      else if (st.phase === 'theirs') T.them += dt;
+      else if (st.phase === 'theirs' && !st.theirFT) T.them += dt; // their free throw: a dead ball, nobody's time
     }
     if (e.at) lastAt = e.at;
     const p = st.pending, per = st.period, L = (t: string) => st.log.push({ id: e.id, per, t, at: e.at });
     const ps = p?.kind === 'shot' ? p : null, pf = p?.kind === 'ft' ? p : null;
+    const andOne = st.andOneOpen; st.andOneOpen = e.t === 'sub' ? andOne : false;
     const reb = (r: string | undefined) => {
       if (r === 'opp') { L(`${THEM} rebound`); toTheirs(); }
       else if (r === 'outUs') { L('Out of bounds off us — their ball'); toTheirs(); }
@@ -179,7 +182,12 @@ export function replay(g: Replay, stops: number[] = [], observe?: (s: Step) => v
       case 'defl': st.lastHandler = st.handler; st.handler = null; st.phase = 'loose'; st.defl++; L(`Pass deflected by ${THEM} — loose`); break;
       case 'recover': P(e.j).loose++; L(`#${e.j} recovers — still our ball`); st.lastHandler = null; st.lastPass = null; ours(e.j); break;
       case 'inbound': startArrow('us'); L(`#${e.j} inbounds from ${spotName(e.spot)}`); st.lastPass = null; ours(e.j); st.inbounding = e.spot; break;
-      case 'opp': st.pending = null; st.opp.push({ id: e.id, per, pts: e.pts }); L(`${THEM} score ${e.pts}`); if (e.pts >= 2) needIn('end'); break;
+      case 'opp': {
+        st.pending = null; st.opp.push({ id: e.id, per, pts: e.pts }); L(`${THEM} score ${e.pts}`);
+        if (e.pts === 1 && st.theirFT > 0) { st.theirFT--; if (!st.theirFT) needIn('end'); } // their and-one made: our ball
+        else if (e.pts >= 2) { needIn('end'); st.andOneOpen = true; }
+        break;
+      }
       case 'def': {
         const s = P(e.j);
         if (e.k === 'reb') s.dreb++;
@@ -204,7 +212,11 @@ export function replay(g: Replay, stops: number[] = [], observe?: (s: Step) => v
         if (st.handler === e.out) st.handler = e.in;
         L(`Sub — #${e.in} in for #${e.out}`); break;
       }
-      case 'weFoul': foul('us'); P(e.j).pf++; L(`Foul on #${e.j}`); break;
+      case 'weFoul':
+        foul('us'); P(e.j).pf++;
+        if (andOne && st.phase === 'needIn') { toTheirs(); st.theirFT = 1; L(`Foul on #${e.j} on their basket — and-one: they shoot 1`); }
+        else L(`Foul on #${e.j}`);
+        break;
       case 'end': L(`End of ${pname(per, R)}`); st.period++; st.phase = 'pregame'; st.handler = st.inbounding = st.jumper = st.needSpot = null; st.pending = null; st.lastPass = null; break;
       case 'fixValue': { const s = find(e.sid); if (s) { L(`Fixed: #${s.j}'s basket was a ${e.v}, not a ${s.v}`); s.v = e.v; s.fixed = true; } break; }
       case 'fixShooter': { const s = find(e.sid); if (s) { L(`Fixed: basket goes to #${e.j}, not #${s.j}`); s.j = e.j; s.fixed = true; } break; }
@@ -213,6 +225,7 @@ export function replay(g: Replay, stops: number[] = [], observe?: (s: Step) => v
       case 'oppAdj': st.opp.push({ id: e.id, per: e.per, pts: e.pts, adj: true }); L(`${THEM} ${e.pts > 0 ? '+' : ''}${e.pts} to match the scorebook (${pshort(e.per, R)})`); break;
       case 'keep': st.keeps.add(e.key); break;
     }
+    if (st.phase !== 'theirs') st.theirFT = 0;
     const h1 = holder();
     if (h1 !== h0) {
       if (h0 != null) T.longest[h0] = Math.max(T.longest[h0] ?? 0, st.curHold);
