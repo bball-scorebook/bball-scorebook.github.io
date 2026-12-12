@@ -266,7 +266,9 @@ as $$
         select 1 from jsonb_array_elements(s->'marks') as m(entry)
         where jsonb_typeof(m.entry) <> 'object'
            or exists (select 1 from jsonb_object_keys(m.entry) k
-                      where k not in ('id', 'side', 'period', 'kind', 'jersey', 'value', 'made', 'clock', 'ap', 'at', 'len'))
+                      where k not in ('id', 'side', 'period', 'kind', 'jersey', 'value', 'made', 'clock', 'ap', 'at', 'len', 'trip'))
+           -- "trip": free throws awarded together share the trip's first circle id (linked circles, 2026-12-12).
+           or (m.entry->'trip' is not null and jsonb_typeof(m.entry->'trip') <> 'number')
            -- "len": a high-school time-out's length, 60 or 30 seconds (2026-12-11).
            or (m.entry->'len' is not null and m.entry->'len' not in ('60'::jsonb, '30'::jsonb))
            -- "at": when the mark was clicked (laptop clock, ms), for lining up with the action tracker.
