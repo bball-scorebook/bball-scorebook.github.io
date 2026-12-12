@@ -470,10 +470,31 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
   const navigate = useNavigate();
   const full = useFullscreen();
   const backup = useBackup(g, online);
+  const [timing, setTiming] = useTripTiming();
+  const [ftNote, setFtNote] = useState<string | null>(null);
+  const [, setTick] = useState(0);
+  const timers = useRef<number[]>([]);
+  useEffect(() => () => timers.current.forEach(t => window.clearTimeout(t)), []);
+  const clickFreeThrows = (s: Side, j: string) => {
+    let r: ReturnType<typeof G.clickFreeThrowArea> | undefined;
+    apply(x => { r = G.clickFreeThrowArea(x, s, j, Date.now(), timing); return r.g; });
+    if (!r) return;
+    const who = `${s === 'us' ? (g.usName || 'Us') : (g.themName || 'Them')} #${j}`;
+    const secs = Math.round(timing.extendMs / 1000);
+    const more = (n: number) => `Click the dashed circle within ${secs} s if it's ${n}.`;
+    const ag = r.guess;
+    setFtNote(r.extended ? `${who}: ${r.extended} shots.`
+      : ag?.why === 'tracker' ? `${who}: ${ag.shots} shot${ag.shots > 1 ? 's' : ''}, from the tracker.${ag.shots < 3 ? ` ${more(ag.shots + 1)}` : ''}`
+      : ag?.why === 'and-one' ? `${who}: 1 shot, an and-one (scored ${Math.round((ag.ago ?? 0) / 1000)} s ago). ${more(2)}`
+      : `${who}: 2 shots. ${more(3)}`);
+    timers.current.forEach(t => window.clearTimeout(t));
+    // Redraw when the dashed circle's time is up, and clear the note a little later.
+    timers.current = [window.setTimeout(() => setTick(n => n + 1), timing.extendMs + 60), window.setTimeout(() => setFtNote(null), Math.max(4000, timing.extendMs + 1500))];
+  };
   const act: PanelActions = {
     addFieldGoal: (s, j) => apply(x => G.addFieldGoal(x, s, j)),
     cycleFieldGoal: id => apply(x => G.cycleFieldGoal(x, id)),
-    addFreeThrow: (s, j) => apply(x => G.addFreeThrow(x, s, j)),
+    addFreeThrow: clickFreeThrows,
     cycleFreeThrow: id => apply(x => G.cycleFreeThrow(x, id)),
     addFoul: (s, j) => apply(x => G.addFoul(x, s, j)),
     addTech: (s, j) => apply(x => G.addTech(x, s, j)),
@@ -482,6 +503,7 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
     addCoachTech: s => apply(x => G.addCoachTech(x, s)),
     toggleInjured: (s, j) => apply(x => G.toggleInjured(x, s, j)),
     removeMark: id => apply(x => G.removeMark(x, id)),
+    extendable: (s, j) => G.extendableTrip(g, s, j, Date.now(), timing),
   };
   const us = g.usName || 'Our team', them = g.themName || 'Opponent';
   const periods = G.periodCount(g);
@@ -587,10 +609,55 @@ function Scoring({ g, apply, quiet, undo, canUndo, onSetup, saveFailed }: {
         <TeamPanel g={g} side="them" act={act} />
       </div>
       <p className="mt-3 text-xs text-zinc-500">
-        In the period column, click above the dashed line to add a 2 (click it again for a 3, again to remove) and below it to add a free throw
-        (click for made, again to remove). Click a foul or time-out to remove it. Undo reverses the last click, including possession entries.
+        In the period column, click above the dashed line to add a 2 (click it again for a 3, again to remove) and below it to award free throws:
+        2 linked circles, or 1 right after that player's basket (an and-one); click again at once for one more. Click a circle for made, again to
+        remove. Click a foul or time-out to remove it. Undo reverses the last click, including possession entries.
       </p>
+      <TripTimingBox timing={timing} onChange={setTiming} />
+      {ftNote && (
+        <div role="status" className="fixed bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-full bg-zinc-900 px-4 py-2 text-sm font-semibold text-white shadow-lg">{ftNote}</div>
+      )}
     </main>
+  );
+}
+
+// ------------------------------------------------------------------ free-throw trip timing (Ben, 2026-12-12)
+
+const TIMING_KEY = 'scorebook-ft-timing';
+
+/** The free-throw trip windows, kept on this laptop (light per-laptop setting; defaults if storage fails). */
+function useTripTiming(): [G.TripTiming, (t: G.TripTiming) => void] {
+  const [t, setT] = useState<G.TripTiming>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(TIMING_KEY) ?? 'null');
+      if (v && Number.isFinite(v.andOneMs) && Number.isFinite(v.extendMs)) return { andOneMs: v.andOneMs, extendMs: v.extendMs };
+    } catch { /* defaults */ }
+    return G.TRIP_TIMING;
+  });
+  const set = (n: G.TripTiming) => { setT(n); try { localStorage.setItem(TIMING_KEY, JSON.stringify(n)); } catch { /* this session only */ } };
+  return [t, set];
+}
+
+function TripTimingBox({ timing, onChange }: { timing: G.TripTiming; onChange: (t: G.TripTiming) => void }) {
+  const field = (label: string, key: keyof G.TripTiming, min: number, max: number, help: string) => (
+    <label className="flex items-center gap-2" title={help}>
+      <span>{label}</span>
+      <input type="number" min={min} max={max} step={1} value={Math.round(timing[key] / 1000)}
+        onChange={e => { const v = Number(e.target.value); if (Number.isFinite(v) && v >= min && v <= max) onChange({ ...timing, [key]: v * 1000 }); }}
+        className="w-16 rounded border border-zinc-300 px-2 py-1 text-right" />
+      <span>s</span>
+    </label>
+  );
+  return (
+    <details className="mt-2 text-xs text-zinc-600">
+      <summary className="cursor-pointer font-semibold">Free-throw trip timing</summary>
+      <div className="mt-2 flex flex-wrap items-center gap-6 rounded-lg border border-zinc-200 bg-white px-3 py-2">
+        {field('1 shot (and-one) if that player scored in the last', 'andOneMs', 3, 120, 'Free throws for the player who scored the last basket, this soon after it, start as 1 shot')}
+        {field('One more shot if clicked again within', 'extendMs', 1, 10, 'How long the dashed circle stays for adding a shot')}
+        <button type="button" className="underline" onClick={() => onChange(G.TRIP_TIMING)}>Reset</button>
+        <span className="text-zinc-400">When linked to the tracker, our team's trips follow the tracker when it has them.</span>
+      </div>
+    </details>
   );
 }
 

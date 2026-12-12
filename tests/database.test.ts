@@ -279,3 +279,13 @@ test('varsity games: the rules key and 60/30 time-out lengths are allowed, nothi
   assert.equal(await st({ ...state, overtimes: 'two' }), false);
   assert.equal(await st({ ...state, ourTeam: { id: 't', name: 'x', level: 'NBA' } }), false);
 });
+
+test('free-throw trips: a numeric trip id on marks is allowed, nothing else', async () => {
+  const db = await supabaseLike();
+  await db.exec(await setupSql());
+  const ok = (s: unknown) => db.query('select scorebook.sheet_has_no_names($1) as ok', [JSON.stringify(s)]).then(r => (r.rows[0] as { ok: boolean }).ok);
+  const ft = (id: number, trip: unknown) => ({ id, side: 'us', period: 0, kind: 'ft', jersey: '12', made: false, trip });
+  const sheet = { version: 1, usName: 'Norup', themName: 'Eastview', rosters: { us: [{ jersey: '12' }], them: [] }, marks: [ft(1, 1), ft(2, 1)] };
+  assert.equal(await ok(sheet), true);
+  assert.equal(await ok({ ...sheet, marks: [ft(1, 'Maya')] }), false, 'a name in trip refused');
+});

@@ -1,4 +1,4 @@
-import { parseTrackRecord, type TrackRecord } from '../tracker/track.ts';
+import { parseTrackRecord, replay, type TrackRecord } from '../tracker/track.ts';
 import type { Kept, PeriodLine, PlayerLine, TeamTotals } from '../stats/types.ts';
 import { BONUS_FOUL, TEAM_FOUL_BOXES } from '../stats/types.ts';
 import type { Draft } from '../scan/draft.ts';
@@ -49,7 +49,11 @@ export interface RosterEntry {
 interface Base { id: number; side: Side; period: Period; at?: number }
 export type Mark =
   | (Base & { kind: 'fg'; jersey: string; value: 2 | 3 })
-  | (Base & { kind: 'ft'; jersey: string; made: boolean })
+  /**
+   * `trip`: free throws awarded together (NFHS: two or three drawn as linked circles) share the id of the trip's
+   * first circle. No `trip` = a single free throw (and every free throw in games kept before trips).
+   */
+  | (Base & { kind: 'ft'; jersey: string; made: boolean; trip?: number })
   | (Base & { kind: 'foul'; jersey: string })
   | (Base & { kind: 'tech'; jersey: string })
   | (Base & { kind: 'played'; jersey: string })
@@ -417,6 +421,101 @@ export function cycleFreeThrow(g: LiveGame, id: number): LiveGame {
   if (!m || m.kind !== 'ft') return g;
   if (!m.made) return { ...g, marks: g.marks.map(x => (x.id === id ? { ...m, made: true } : x)) };
   return without(g, id);
+}
+
+// ------------------------------------------------------------------ free-throw trips (Ben, 2026-12-12)
+//
+// One click in the free-throw area awards a whole trip, drawn as linked circles like the NFHS symbol. How many:
+// - linked to the action tracker (our team): the tracker's own trip (fouled on a made shot = 1, on a missed 2 or 3 =
+//   2 or 3, bonus = its count), matched in order with this player's trips here;
+// - otherwise 1 when this player scored the last basket of the game within `andOneMs` (an and-one), else 2
+//   (NFHS has no one-and-one since 2023-24, so 2 is every other trip: missed 2, bonus, technical, intentional);
+// - clicking the same free-throw area again within `extendMs` of the trip's newest circle adds a circle (up to 3):
+//   2 → 3 for a missed three, or 1 → 2 when the and-one guess was wrong.
+
+export type FtMark = Extract<Mark, { kind: 'ft' }>;
+export interface TripTiming { andOneMs: number; extendMs: number }
+export const TRIP_TIMING: TripTiming = { andOneMs: 30_000, extendMs: 2_000 };
+export const MAX_TRIP = 3;
+export interface TripGuess { shots: 1 | 2 | 3; why: 'and-one' | 'usual' | 'tracker'; ago?: number }
+
+const tripKey = (m: FtMark) => m.trip ?? m.id;
+
+/** Free throws grouped into trips, in the order given; a free throw without a trip is a trip of its own. */
+export function ftTrips(marks: readonly Mark[]): FtMark[][] {
+  const out = new Map<number, FtMark[]>();
+  for (const m of marks) if (m.kind === 'ft') { const k = tripKey(m); out.set(k, [...(out.get(k) ?? []), m]); }
+  return [...out.values()];
+}
+
+/** The tracker's free-throw trips for one of our players, in order: how many shots each. */
+export function trackerTrips(track: TrackRecord, jersey: string): number[] {
+  const out: number[] = [];
+  const starts = new Set(['make', 'miss', 'fouled']);
+  replay({ events: track.events, roster: track.roster, us: track.us, them: track.them }, [], s => {
+    const p = s.st.pending;
+    if (starts.has(s.e.t) && s.before.phase !== 'ft' && p?.kind === 'ft' && p.n === 1 && p.j === jersey) out.push(p.total);
+  });
+  return out;
+}
+
+/** How many shots a new trip for this player should have, and why. Pure: `now` is the click time. */
+export function tripGuess(g: LiveGame, side: Side, jersey: string, now: number, t: TripTiming = TRIP_TIMING): TripGuess {
+  if (side === 'us' && g.track) {
+    const theirs = trackerTrips(g.track, jersey);
+    const mine = ftTrips(g.marks.filter(m => m.side === side && m.kind === 'ft' && m.jersey === jersey)).length;
+    const n = theirs[mine];
+    if (n) return { shots: Math.max(1, Math.min(MAX_TRIP, n)) as 1 | 2 | 3, why: 'tracker' };
+  }
+  let last: Mark | undefined;
+  for (const m of g.marks) if ((m.kind === 'fg' || m.kind === 'ft') && (!last || m.id > last.id)) last = m;
+  if (last?.kind === 'fg' && last.side === side && last.jersey === jersey && last.period === g.period && last.at != null) {
+    const ago = now - last.at;
+    if (ago >= 0 && ago <= t.andOneMs) return { shots: 1, why: 'and-one', ago };
+  }
+  return { shots: 2, why: 'usual' };
+}
+
+/** A new trip of `shots` linked circles (all still open: each is an attempt until marked made). */
+export function addFreeThrowTrip(g: LiveGame, side: Side, jersey: string, shots: number): LiveGame {
+  let out = ensurePlayed(g, side, jersey);
+  const trip = out.nextId;
+  for (let i = 0; i < Math.max(1, Math.min(MAX_TRIP, shots)); i++) out = push(out, { kind: 'ft', side, jersey, made: false, trip });
+  return out;
+}
+
+/**
+ * The trip that a click now in this player's free-throw area should add to: their newest trip in this period, if
+ * nothing has been scored since, it has room, and its newest circle is less than `extendMs` old. Else null.
+ */
+export function extendableTrip(g: LiveGame, side: Side, jersey: string, now: number, t: TripTiming = TRIP_TIMING): number | null {
+  let newest = -1;
+  for (const m of g.marks) if (m.kind === 'fg' || m.kind === 'ft') newest = Math.max(newest, m.id);
+  const trips = ftTrips(g.marks.filter(m => m.kind === 'ft' && m.side === side && m.jersey === jersey && m.period === g.period));
+  const trip = trips[trips.length - 1];
+  if (!trip || trip.length >= MAX_TRIP || trip.some(m => m.made)) return null;
+  if (Math.max(...trip.map(m => m.id)) !== newest) return null;
+  const at = Math.max(...trip.map(m => m.at ?? -Infinity));
+  return now - at >= 0 && now - at <= t.extendMs ? tripKey(trip[0]) : null;
+}
+
+/** One more linked circle on a trip (up to three). */
+export function extendTrip(g: LiveGame, trip: number): LiveGame {
+  const ms = g.marks.filter((m): m is FtMark => m.kind === 'ft' && tripKey(m) === trip);
+  if (!ms.length || ms.length >= MAX_TRIP) return g;
+  const first = ms[0];
+  return pushAt(g, first.period, { kind: 'ft', side: first.side, jersey: first.jersey, made: false, trip: first.trip ?? first.id });
+}
+
+/** A click in a player's free-throw area: add to a trip just started, or start a new one (how many: `tripGuess`). */
+export function clickFreeThrowArea(g: LiveGame, side: Side, jersey: string, now: number, t: TripTiming = TRIP_TIMING): { g: LiveGame; guess?: TripGuess; extended?: number } {
+  const ext = extendableTrip(g, side, jersey, now, t);
+  if (ext != null) {
+    const out = extendTrip(g, ext);
+    return { g: out, extended: out.marks.filter(m => m.kind === 'ft' && tripKey(m) === ext).length };
+  }
+  const guess = tripGuess(g, side, jersey, now, t);
+  return { g: addFreeThrowTrip(g, side, jersey, guess.shots), guess };
 }
 
 export function addFoul(g: LiveGame, side: Side, jersey: string): LiveGame {
@@ -896,7 +995,7 @@ export function parseSheetRecord(v: unknown): SheetRecord | undefined {
     const jersey = typeof m.jersey === 'string' && /^\d{1,2}$/.test(m.jersey) ? m.jersey : null;
     switch (m.kind) {
       case 'fg': if (jersey && (m.value === 2 || m.value === 3)) marks.push({ ...base, kind: 'fg', jersey, value: m.value }); break;
-      case 'ft': if (jersey) marks.push({ ...base, kind: 'ft', jersey, made: m.made === true }); break;
+      case 'ft': if (jersey) marks.push({ ...base, kind: 'ft', jersey, made: m.made === true, ...(Number.isInteger(m.trip) ? { trip: m.trip as number } : {}) }); break;
       case 'foul': case 'tech': case 'played': if (jersey) marks.push({ ...base, kind: m.kind, jersey }); break;
       case 'timeout': {
         const clock = typeof m.clock === 'string' && validClock(base.period, m.clock, rules) ? m.clock : null;
