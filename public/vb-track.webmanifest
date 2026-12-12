@@ -2,7 +2,7 @@
   "id": "/vb/track",
   "name": "Volleyball Tracker",
   "short_name": "VB Tracker",
-  "start_url": "/#/vb/track",
+  "start_url": "/vb/track/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#18181b",

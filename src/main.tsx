@@ -2,6 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import './styles.css';
+import { entryHash } from './homeScreen.ts';
+
+// A tracker's own page (/track/, the home-screen app's start): open the tracker.
+const entry = entryHash(location.pathname, location.hash);
+if (entry) history.replaceState(null, '', location.pathname + location.search + entry);
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
 

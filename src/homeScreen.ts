@@ -3,6 +3,11 @@
 // icon added from a tracker page opens straight to that tracker, with its own name and icon. Safari reads these
 // tags when "Add to Home Screen" is tapped, so they follow the page the scorekeeper is on.
 
+// The trackers also have real pages, /track/ and /vb/track/ (copies of index.html made by the build, see
+// vite.config.ts), whose own HTML names the tracker's manifest: Safari on iPadOS 17 opened home-screen icons added
+// from /#/track at the main page, since it reads the manifest before the swap below and/or drops the "#" part.
+// The manifests start there; the app then turns the page into its hash route (`entryHash`).
+
 export interface HomeApp { manifest: string; icon: string; title: string }
 
 const SCOREBOOK: HomeApp = { manifest: '/manifest.webmanifest', icon: '/icons/scorebook-180.png', title: 'Scorebook' };
@@ -14,6 +19,16 @@ export function homeAppFor(path: string): HomeApp {
   if (/^\/track(\/|$)/.test(path)) return BB_TRACKER;
   if (/^\/vb\/track(\/|$)/.test(path)) return VB_TRACKER;
   return SCOREBOOK;
+}
+
+/** Real pages and the hash route each opens. */
+export const ENTRY_PAGES: Record<string, string> = { '/track/': '#/track', '/vb/track/': '#/vb/track' };
+
+/** On a tracker's real page with no route yet, the route to open (e.g. "#/track"); else null. */
+export function entryHash(pathname: string, hash: string): string | null {
+  if (hash && hash !== '#' && hash !== '#/') return null;
+  const p = pathname.endsWith('/') ? pathname : `${pathname}/`;
+  return ENTRY_PAGES[p.replace(/index\.html\/$/, '')] ?? null;
 }
 
 /** Points the page's manifest, touch icon and app title at the app for this route. */

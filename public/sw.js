@@ -4,7 +4,9 @@
 // can keep a live game in a gym with no Wi-Fi. Only this site's own files are
 // cached. Database and photo-scan requests always go to the network and are
 // never stored here.
-const CACHE = 'scorebook-v2';
+const CACHE = 'scorebook-v3';
+
+const PAGES = ['/track/index.html', '/vb/track/index.html'];
 
 async function cacheApp() {
   const cache = await caches.open(CACHE);
@@ -16,6 +18,8 @@ async function cacheApp() {
   const home = ['/manifest.webmanifest', '/track.webmanifest', '/vb-track.webmanifest',
     ...['scorebook', 'bb-tracker', 'vb-tracker'].flatMap(n => [180, 192, 512].map(s => `/icons/${n}-${s}.png`))];
   await cache.addAll(['/favicon.svg', '/favicon-vb.svg', ...home, ...assets]);
+  // The trackers' home-screen pages (same app, their own manifest).
+  for (const page of PAGES) { const r = await fetch(page, { cache: 'no-cache' }); if (r.ok) await cache.put(page, r); }
 }
 
 self.addEventListener('install', event => {
@@ -48,7 +52,8 @@ self.addEventListener('fetch', event => {
         }
         return res;
       } catch {
-        return (await caches.match('/index.html')) ?? Response.error();
+        const own = url.pathname.endsWith('/') && url.pathname !== '/' ? await caches.match(`${url.pathname}index.html`) : undefined;
+        return own ?? (await caches.match('/index.html')) ?? Response.error();
       }
     })());
     return;
